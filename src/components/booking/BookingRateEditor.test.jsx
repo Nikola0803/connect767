@@ -85,8 +85,13 @@ describe("BookingRateEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /special rates/i }));
     fireEvent.change(screen.getByLabelText(/apply special rate to/i), { target: { value: "season" } });
 
-    const availableDays = screen.getAllByRole("button", { name: /\w+ \d+, \d{4}, \$200/i })
+    const selectableDays = () => screen.getAllByRole("button", { name: /\w+ \d+, \d{4}, \$200/i })
       .filter((button) => !button.disabled);
+    let availableDays = selectableDays();
+    if (availableDays.length < 4) {
+      fireEvent.click(screen.getByRole("button", { name: /next month/i }));
+      availableDays = selectableDays();
+    }
     const startDate = availableDays[0].getAttribute("data-date");
     const endDate = availableDays[3].getAttribute("data-date");
     fireEvent.click(availableDays[0]);
