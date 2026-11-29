@@ -25,7 +25,7 @@ import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
-import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -318,7 +318,7 @@ export default function CheckoutPage() {
             <span>Order Total</span>
             <span>{formatUsd(orderTotal)}</span>
           </div>
-          <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{USD_DISCLOSURE}</p>
+          <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>
           {!readyMadeShippingRate && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
           {hasReadyMadeDesigns && <label className="mt-4 block border-t border-background-200 pt-4 text-xs font-semibold text-foreground-800">
             Any Additional Details

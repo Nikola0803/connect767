@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { bookingRateForDate, bookingRateRuleForDate, checkoutAfterFlatRateSelection, checkoutForFlatRateStart, toDateKey } from "../../lib/bookingRates";
+import { formatUsdCents, getStoreCountry } from "../../lib/currency";
 
-const money = (cents) => `$${(Number(cents || 0) / 100).toFixed(Number(cents) % 100 ? 2 : 0)}`;
+const money = (cents) => formatUsdCents(cents, { decimals: Number(cents) % 100 ? 2 : 0, suffix: false });
 const monthTitle = (date) => date.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
 function monthCells(month) {
@@ -48,7 +49,7 @@ export default function BookingPriceCalendar({
         </button>
         <div className="text-center">
           <p className="font-heading text-base font-semibold text-foreground-950">{monthTitle(month)}</p>
-          <p className="text-[10px] uppercase tracking-[0.16em] text-primary-700 font-semibold">Prices shown in USD per {unitLabel}</p>
+          <p className="text-[10px] uppercase tracking-[0.16em] text-primary-700 font-semibold">Prices shown in {getStoreCountry().currency} per {unitLabel}</p>
         </div>
         <button type="button" className="w-9 h-9 rounded-full border border-background-200 hover:bg-primary-50" aria-label="Next month" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}>
           <i className="ri-arrow-right-s-line" />

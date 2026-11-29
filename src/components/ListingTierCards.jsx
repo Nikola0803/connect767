@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ShareMenu from "./ShareMenu";
+import { formatUsd } from "../lib/currency";
 
 const listingTierPlans = {
   free: {
     eyebrow: "Free plan",
     title: "Free Listing",
     description: "Get started and list your business for free.",
-    price: "$0 USD",
+    price: 0,
     cadence: "forever",
     action: "Start Free",
     href: "/listings/submit?tier=free",
@@ -23,7 +24,7 @@ const listingTierPlans = {
     eyebrow: "Featured plan",
     title: "Classified",
     description: "Stand out and reach more customers.",
-    price: "$40 USD",
+    price: 40,
     cadence: "/year",
     note: "One-time payment for 12 months.",
     action: "Go Classified",
@@ -122,7 +123,7 @@ function FullTierCard({ planKey, selected, onSelect }) {
       <div className="mb-5">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="font-heading text-5xl font-light leading-none text-primary-950">
-            {plan.price}
+            {formatUsd(plan.price, { decimals: 0 })}
           </span>
           <span className="text-sm text-foreground-700">{plan.cadence}</span>
         </div>
@@ -179,7 +180,7 @@ function CompactTierCard({ planKey, selected, onSelect }) {
             <span className="mt-1 hidden text-xs text-foreground-600 sm:block">{plan.description}</span>
           </span>
           <span className="shrink-0 text-right">
-            <span className="block font-heading text-2xl text-primary-950">{plan.price}</span>
+            <span className="block font-heading text-2xl text-primary-950">{formatUsd(plan.price, { decimals: 0 })}</span>
             <span className="block text-[10px] text-foreground-500">{plan.cadence}</span>
           </span>
         </span>

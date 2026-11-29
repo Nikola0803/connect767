@@ -73,7 +73,7 @@ import DemoModeNotice from "../components/DemoModeNotice";
 import PaypalButton from "../components/PaypalButton";
 import { isLiveApi } from "../lib/config";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
-import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { loadProtectedDesignPreview } from "../lib/designSecurity";
 import {
@@ -3454,7 +3454,7 @@ export function ReviewOrderTool({
         </div>
         <p className="mt-3 flex items-center gap-2 border-t border-white/15 pt-3 text-[11px] font-semibold text-background-50/80">
           <i className="ri-information-line text-sm" aria-hidden="true" />
-          <span><span className="block">{USD_DISCLOSURE}</span><span className="block">Custom design uniforms are non-refundable.</span></span>
+          <span><span className="block">{getCurrencyDisclosure()}</span><span className="block">Custom design uniforms are non-refundable.</span></span>
         </p>
       </div>
 

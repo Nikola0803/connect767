@@ -14,7 +14,7 @@ import {
 import { detectLegacySizeChart, explicitSizeChart } from "../lib/productSizeGuide";
 import { ReadyMadeCaptureShield, ReadyMadeImageWatermark } from "../components/ready-made/ReadyMadeImageProtection";
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
-import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
@@ -255,7 +255,7 @@ export default function ProductDetailPage() {
                 </span>
               )}
             </div>
-            <p className="-mt-4 mb-6 text-xs text-foreground-500">{USD_DISCLOSURE}</p>
+            <p className="-mt-4 mb-6 text-xs text-foreground-500">{getCurrencyDisclosure()}</p>
 
             {product.readyMade && (
               <div className="mb-6 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-950">

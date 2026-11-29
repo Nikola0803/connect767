@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useCart } from "../hooks/useCart";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
-import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 
 export default function CartDrawer() {
   const {
@@ -187,7 +187,7 @@ export default function CartDrawer() {
                   <span className="text-foreground-600 font-label">Subtotal</span>
                   <span className="font-semibold text-foreground-950">{formatUsd(total)}</span>
                 </div>
-                <p className="mb-3 text-center text-[11px] text-foreground-500">{USD_DISCLOSURE}</p>
+                <p className="mb-3 text-center text-[11px] text-foreground-500">{getCurrencyDisclosure()}</p>
                 <button
                   type="button"
                   onClick={goToCheckout}

@@ -8,7 +8,7 @@ import SimpleDesignPanel from "../components/product-customizer/SimpleDesignPane
 import SelectedLayerBar from "../components/product-customizer/SelectedLayerBar";
 import Button from "../components/ui/Button";
 import { Input, Textarea } from "../components/ui/FormField";
-import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 
 const Product3DStage = lazy(() => import("../components/product-customizer/garment3d/Product3DStage"));
 const DesignCapture = lazy(() => import("../components/product-customizer/garment3d/DesignCapture"));
@@ -436,7 +436,7 @@ export default function ProductCustomizerPage() {
                 <span>Total</span>
                 <span>{formatUsd(pricing.total)}</span>
               </div>
-              <p className="mt-2 text-[10px] text-background-200">{USD_DISCLOSURE}</p>
+              <p className="mt-2 text-[10px] text-background-200">{getCurrencyDisclosure()}</p>
             </div>
 
             <label className="block text-xs font-semibold text-background-100 mb-1.5" htmlFor="sizes">

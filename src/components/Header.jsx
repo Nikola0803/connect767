@@ -6,6 +6,7 @@ import BrandLogo from "./BrandLogo";
 import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
 import { prefetchNavigation, prefetchNavigationChunks } from "../lib/navigationPrefetch";
+import StoreCountrySelector from "./StoreCountrySelector";
 
 export function AccountAvatar({
   email,
@@ -202,6 +203,9 @@ export default function Header({ showQuickNavigation = true }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-1 sm:gap-2 md:gap-3">
+          <div className="hidden lg:block">
+            <StoreCountrySelector />
+          </div>
           <Link
             to="/saved"
             aria-label="Saved listings"
@@ -360,6 +364,12 @@ export default function Header({ showQuickNavigation = true }) {
             </Link>
 
             <div className="my-2 border-t border-background-200/70" />
+
+            <div className="px-1 py-1 lg:hidden">
+              <StoreCountrySelector compact />
+            </div>
+
+            <div className="my-2 border-t border-background-200/70 lg:hidden" />
 
             {isAuthenticated && (
               <Link
