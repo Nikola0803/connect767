@@ -237,6 +237,7 @@ export function mapWcProduct(wc) {
     readyMade: Boolean(wc.ready_made),
     uniformCategory: wc.uniform_category || "",
     minimumOrderQuantity: Math.max(1, Number(wc.minimum_order_quantity) || 1),
+    storeAvailability: wc.store_availability || "both",
     price: parseFloat(wc.price || wc.regular_price || 0),
     originalPrice: wc.on_sale && wc.regular_price ? parseFloat(wc.regular_price) : null,
     featured: Boolean(wc.featured),

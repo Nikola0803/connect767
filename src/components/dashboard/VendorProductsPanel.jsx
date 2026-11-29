@@ -42,6 +42,7 @@ const emptyForm = {
   pickupInstructions: "",
   sku: "",
   category: "",
+  storeAvailability: "both",
   productType: "simple",
   trackStock: false,
   stockQuantity: "",
@@ -179,6 +180,7 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
       pickupInstructions: product.pickupInstructions || "",
       sku: product.sku || "",
       category: product.category || "",
+      storeAvailability: product.storeAvailability || "both",
       productType: inferProductType(product),
       trackStock: product.trackStock === true,
       stockQuantity: product.stockQuantity ?? "",
@@ -233,6 +235,7 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
           name: form.name.trim(),
           priceCents,
           description: form.description.trim(),
+          storeAvailability: form.storeAvailability,
           fulfillmentMode: form.fulfillmentMode,
           shippingFeeCents,
           pickupInstructions: form.pickupInstructions.trim(),
@@ -245,6 +248,7 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
           name: form.name.trim(),
           priceCents,
           description: form.description.trim(),
+          storeAvailability: form.storeAvailability,
           fulfillmentMode: form.fulfillmentMode,
           shippingFeeCents,
           pickupInstructions: form.pickupInstructions.trim(),
@@ -401,6 +405,18 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
               <Input id="vp-category" value={form.category} onChange={update("category")} placeholder="e.g. Clothing, Food, Art" />
             </FormField>
           </div>
+          <FormField
+            label="Store availability"
+            htmlFor="vp-store-availability"
+            hint="Choose where customers can discover and purchase this product."
+            required
+          >
+            <Select id="vp-store-availability" value={form.storeAvailability} onChange={update("storeAvailability")}>
+              <option value="both">Both stores</option>
+              <option value="dominica">🇩🇲 Dominica only</option>
+              <option value="united_states">🇺🇸 United States only</option>
+            </Select>
+          </FormField>
           <ProductInventoryEditor form={form} setForm={setForm} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="Fulfillment" htmlFor="vp-fulfillment" required>

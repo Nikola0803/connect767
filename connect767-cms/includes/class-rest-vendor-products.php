@@ -24,6 +24,7 @@ class C767_Rest_Vendor_Products
 {
     const NAMESPACE_ = 'connect767/v1';
     const PLATFORM_FEE_PERCENT = 10;
+    const STORE_AVAILABILITY_META = 'store_availability';
 
     public static function init()
     {
@@ -167,7 +168,51 @@ class C767_Rest_Vendor_Products
             'variants' => array_values($variants),
             'reviewAverage' => (float) get_post_meta($post->ID, 'review_average', true),
             'reviewCount' => (int) get_post_meta($post->ID, 'review_count', true),
+            'storeAvailability' => self::store_availability($post->ID),
         ];
+    }
+
+    private static function sanitize_store_availability($value)
+    {
+        $value = sanitize_key((string) $value);
+        return in_array($value, ['both', 'dominica', 'united_states'], true) ? $value : 'both';
+    }
+
+    private static function store_availability($product_id)
+    {
+        return self::sanitize_store_availability(get_post_meta((int) $product_id, self::STORE_AVAILABILITY_META, true));
+    }
+
+    private static function normalize_store_market($value)
+    {
+        $value = strtoupper(sanitize_text_field((string) $value));
+        if (in_array($value, ['DM', 'DOMINICA'], true)) {
+            return 'dominica';
+        }
+        if (in_array($value, ['US', 'USA', 'UNITED_STATES', 'UNITED STATES'], true)) {
+            return 'united_states';
+        }
+        return '';
+    }
+
+    private static function is_available_in_store($product_id, $market)
+    {
+        $market = self::normalize_store_market($market);
+        $availability = self::store_availability($product_id);
+        return $market === '' || $availability === 'both' || $availability === $market;
+    }
+
+    private static function validate_store_purchase(WP_REST_Request $request, $product_id)
+    {
+        $shipping = self::sanitize_shipping_address($request->get_param('shipping'));
+        $market = self::normalize_store_market($shipping['country']);
+        if ($market === '') {
+            $market = self::normalize_store_market($request->get_param('storeCountry'));
+        }
+        if ($market !== '' && !self::is_available_in_store($product_id, $market)) {
+            return new WP_Error('c767_product_store_unavailable', 'This product is not available in the selected store.', ['status' => 409]);
+        }
+        return $market;
     }
 
     private static function sanitize_variants($value)
@@ -366,6 +411,13 @@ class C767_Rest_Vendor_Products
                 ['key' => 'active', 'value' => '1'],
             ],
         ]);
+
+        $market = self::normalize_store_market($request->get_param('store'));
+        if ($market !== '') {
+            $products = array_values(array_filter($products, function ($product) use ($market) {
+                return self::is_available_in_store($product->ID, $market);
+            }));
+        }
 
         return self::cached_public_response(array_map([__CLASS__, 'format_product'], $products));
     }
@@ -701,6 +753,7 @@ class C767_Rest_Vendor_Products
         update_post_meta($product_id, 'pickup_instructions', sanitize_textarea_field((string) $request->get_param('pickupInstructions')));
         update_post_meta($product_id, 'sku', sanitize_text_field((string) $request->get_param('sku')));
         update_post_meta($product_id, 'product_category', sanitize_text_field((string) $request->get_param('category')));
+        update_post_meta($product_id, self::STORE_AVAILABILITY_META, self::sanitize_store_availability($request->get_param('storeAvailability')));
         $product_type = sanitize_key((string) $request->get_param('productType'));
         $product_type = in_array($product_type, ['simple', 'variable'], true) ? $product_type : 'simple';
         $track_stock = filter_var($request->get_param('trackStock'), FILTER_VALIDATE_BOOLEAN) || $product_type === 'variable';
@@ -821,6 +874,9 @@ class C767_Rest_Vendor_Products
         if ($request->get_param('category') !== null) {
             update_post_meta($product_id, 'product_category', sanitize_text_field((string) $request->get_param('category')));
         }
+        if ($request->get_param('storeAvailability') !== null) {
+            update_post_meta($product_id, self::STORE_AVAILABILITY_META, self::sanitize_store_availability($request->get_param('storeAvailability')));
+        }
         if ($request->get_param('productType') !== null || $request->get_param('variants') !== null) {
             $current_type = sanitize_key((string) get_post_meta($product_id, 'product_type', true));
             $next_type = $request->get_param('productType') !== null
@@ -930,6 +986,11 @@ class C767_Rest_Vendor_Products
         $product = get_post($product_id);
         if (!$product || $product->post_type !== 'vendor_product' || get_post_meta($product_id, 'active', true) !== '1') {
             return new WP_Error('c767_product_not_found', 'Product not found or no longer available.', ['status' => 404]);
+        }
+
+        $store_check = self::validate_store_purchase($request, $product_id);
+        if (is_wp_error($store_check)) {
+            return $store_check;
         }
 
         $selection = self::purchase_selection($request, $product_id);
@@ -1092,6 +1153,11 @@ class C767_Rest_Vendor_Products
         $product = get_post($product_id);
         if (!$product || $product->post_type !== 'vendor_product' || get_post_meta($product_id, 'active', true) !== '1') {
             return new WP_Error('c767_product_not_found', 'Product not found or no longer available.', ['status' => 404]);
+        }
+
+        $store_check = self::validate_store_purchase($request, $product_id);
+        if (is_wp_error($store_check)) {
+            return $store_check;
         }
 
         $selection = self::purchase_selection($request, $product_id);

@@ -28,6 +28,7 @@ class C767_WooCommerce
     const READY_MADE_CATEGORY_SLUG = 'ready-made-designs';
     const READY_MADE_META = '_c767_ready_made';
     const UNIFORM_CATEGORY_META = '_c767_uniform_category';
+    const STORE_AVAILABILITY_META = '_c767_store_availability';
     const SHOP_CACHE_VERSION_OPTION = 'c767_shop_cache_version';
     const SHOP_CACHE_TTL = 300;
 
@@ -106,6 +107,15 @@ class C767_WooCommerce
             'cricket' => 'Cricket',
             'goalkeeper' => 'Goalkeeper',
             'other' => 'Clothing & Other',
+        ];
+    }
+
+    public static function store_availability_options()
+    {
+        return [
+            'both' => 'Both stores',
+            'dominica' => 'Dominica only',
+            'united_states' => 'United States only',
         ];
     }
 
@@ -266,6 +276,14 @@ class C767_WooCommerce
     public static function render_ready_made_product_fields()
     {
         echo '<div class="options_group">';
+        woocommerce_wp_select([
+            'id' => self::STORE_AVAILABILITY_META,
+            'label' => 'Store availability',
+            'description' => 'Choose which Connect767 storefront can display and sell this product. Existing products default to Both stores.',
+            'desc_tip' => true,
+            'options' => self::store_availability_options(),
+            'value' => self::store_availability_for_product(wc_get_product(get_the_ID())),
+        ]);
         woocommerce_wp_checkbox([
             'id' => self::READY_MADE_META,
             'label' => 'Ready-Made Uniform Design',
@@ -295,8 +313,16 @@ class C767_WooCommerce
             $category = '';
         }
 
+        $store_availability = isset($_POST[self::STORE_AVAILABILITY_META])
+            ? sanitize_key(wp_unslash($_POST[self::STORE_AVAILABILITY_META]))
+            : 'both';
+        if (!array_key_exists($store_availability, self::store_availability_options())) {
+            $store_availability = 'both';
+        }
+
         update_post_meta($product_id, self::READY_MADE_META, $ready_made);
         update_post_meta($product_id, self::UNIFORM_CATEGORY_META, $ready_made === 'yes' ? $category : '');
+        update_post_meta($product_id, self::STORE_AVAILABILITY_META, $store_availability);
 
         $term = term_exists(self::READY_MADE_CATEGORY_SLUG, 'product_cat');
         if (!$term && $ready_made === 'yes') {
@@ -318,6 +344,34 @@ class C767_WooCommerce
     private static function product_meta_id($product)
     {
         return $product && $product->is_type('variation') ? (int) $product->get_parent_id() : (int) $product->get_id();
+    }
+
+    private static function store_availability_for_product($product)
+    {
+        if (!$product) {
+            return 'both';
+        }
+        $value = sanitize_key((string) get_post_meta(self::product_meta_id($product), self::STORE_AVAILABILITY_META, true));
+        return array_key_exists($value, self::store_availability_options()) ? $value : 'both';
+    }
+
+    private static function normalize_store_market($value)
+    {
+        $value = strtoupper(sanitize_text_field((string) $value));
+        if (in_array($value, ['DM', 'DOMINICA'], true)) {
+            return 'dominica';
+        }
+        if (in_array($value, ['US', 'USA', 'UNITED_STATES', 'UNITED STATES'], true)) {
+            return 'united_states';
+        }
+        return '';
+    }
+
+    private static function product_is_available_in_market($product, $market)
+    {
+        $market = self::normalize_store_market($market);
+        $availability = self::store_availability_for_product($product);
+        return $market === '' || $availability === 'both' || $availability === $market;
     }
 
     private static function is_ready_made_product($product)
@@ -442,7 +496,9 @@ class C767_WooCommerce
     public static function list_products(WP_REST_Request $request)
     {
         $slug = $request->get_param('slug');
-        $cache_key = self::shop_cache_key($slug ? 'product:' . sanitize_title($slug) : 'products');
+        $market = self::normalize_store_market($request->get_param('store'));
+        $market_scope = $market !== '' ? ':' . $market : ':all';
+        $cache_key = self::shop_cache_key(($slug ? 'product:' . sanitize_title($slug) : 'products') . $market_scope);
         $cached = get_transient($cache_key);
         if ($cached !== false) {
             return self::public_shop_response($cached);
@@ -461,7 +517,7 @@ class C767_WooCommerce
         if ($slug) {
             $product_id = self::product_id_from_slug(sanitize_title($slug));
             $product = $product_id ? wc_get_product($product_id) : null;
-            $products = ($product && $product->get_status() === 'publish') ? [$product] : [];
+            $products = ($product && $product->get_status() === 'publish' && self::product_is_available_in_market($product, $market)) ? [$product] : [];
             $payload = array_map([__CLASS__, 'format_product'], $products);
             set_transient($cache_key, $payload, self::SHOP_CACHE_TTL);
             return self::public_shop_response($payload);
@@ -476,6 +532,11 @@ class C767_WooCommerce
             'orderby' => 'menu_order',
             'order' => 'ASC',
         ]);
+        if ($market !== '') {
+            $products = array_values(array_filter($products, function ($product) use ($market) {
+                return self::product_is_available_in_market($product, $market);
+            }));
+        }
         $payload = array_map([__CLASS__, 'format_product'], $products);
         set_transient($cache_key, $payload, self::SHOP_CACHE_TTL);
         return self::public_shop_response($payload);
@@ -579,6 +640,7 @@ class C767_WooCommerce
             'ready_made' => self::is_ready_made_product($product),
             'uniform_category' => self::ready_made_uniform_category($product),
             'minimum_order_quantity' => self::minimum_order_quantity_for_category(self::ready_made_uniform_category($product)),
+            'store_availability' => self::store_availability_for_product($product),
         ];
 
         // Real size/color (etc.) support — previously this endpoint only
@@ -863,6 +925,10 @@ class C767_WooCommerce
             if ($variation_id) {
                 $variation = wc_get_product($variation_id);
                 if ($variation && $variation->is_type('variation') && $variation->is_purchasable()) {
+                    if (!self::product_is_available_in_market($variation, $address['country'])) {
+                        $order->delete(true);
+                        return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $variation->get_name()), ['status' => 409]);
+                    }
                     $stock_check = self::validate_requested_stock($variation, $qty);
                     if (is_wp_error($stock_check)) {
                         $order->delete(true);
@@ -876,6 +942,10 @@ class C767_WooCommerce
             $product_id = self::product_id_from_slug($slug);
             $product = $product_id ? wc_get_product($product_id) : null;
             if ($product && $product->is_purchasable()) {
+                if (!self::product_is_available_in_market($product, $address['country'])) {
+                    $order->delete(true);
+                    return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $product->get_name()), ['status' => 409]);
+                }
                 $stock_check = self::validate_requested_stock($product, $qty);
                 if (is_wp_error($stock_check)) {
                     $order->delete(true);
@@ -1021,6 +1091,7 @@ class C767_WooCommerce
         }
         $order->set_address($billing, 'billing');
         $order->set_address($address, 'shipping');
+        $order->update_meta_data('Connect767 Store', self::normalize_store_market($address['country']) === 'dominica' ? 'Dominica' : 'United States');
         $order->calculate_totals(false);
 
         if ($allow_local_arrangement && $address['country'] === 'DM') {

@@ -17,6 +17,7 @@ import { refreshCurrentUser } from "../lib/authClient";
 import { allIndustries } from "./industries";
 import { createListingSearchText } from "../lib/listingSearch";
 import { AI_DESIGNER_FEE, uniformAiDesignerFee, uniformShippingRate } from "../lib/uniformShipping";
+import { getStoreCountryCode } from "../lib/currency";
 
 // Industry slugs from the canonical taxonomy. The Add Listing wizard submits
 // an *industry* slug (e.g. "accounting-and-bookkeeping"); a plugin bug
@@ -240,7 +241,7 @@ export async function reportCommunityPost(postId, reason) {
 
 export async function getProducts() {
   if (isLiveApi) {
-    const wc = await customClient.get("/shop/products");
+    const wc = await customClient.get("/shop/products", { store: getStoreCountryCode() });
     let featuredIds = null;
 
     // CMS releases before this fix did not expose WooCommerce's Featured
@@ -274,7 +275,7 @@ export async function getProducts() {
 
 export async function getProductBySlug(slug) {
   if (isLiveApi) {
-    const wc = await customClient.get("/shop/products", { slug });
+    const wc = await customClient.get("/shop/products", { slug, store: getStoreCountryCode() });
     if (!wc[0] || isHiddenShopProduct(wc[0])) return null;
 
     const product = mapWcProduct(wc[0]);
@@ -1167,7 +1168,7 @@ export async function getUnreadMessageCount() {
 /** Public "Buy" cards on a listing's profile — only ever active products. */
 export async function getListingProducts(slug) {
   if (!isLiveApi) return [];
-  return customClient.get(`/listings/${slug}/products`);
+  return customClient.get(`/listings/${slug}/products`, { store: getStoreCountryCode() });
 }
 
 export async function getStorefrontSettings(slug) {
@@ -1240,6 +1241,7 @@ export async function createVendorProduct(form) {
   if (form.pickupInstructions !== undefined) payload.append("pickupInstructions", form.pickupInstructions);
   if (form.sku !== undefined) payload.append("sku", form.sku);
   if (form.category !== undefined) payload.append("category", form.category);
+  if (form.storeAvailability !== undefined) payload.append("storeAvailability", form.storeAvailability);
   if (form.productType !== undefined) payload.append("productType", form.productType);
   if (form.trackStock !== undefined) payload.append("trackStock", form.trackStock ? "1" : "0");
   if (form.stockQuantity !== undefined) payload.append("stockQuantity", form.stockQuantity);
@@ -1264,6 +1266,7 @@ export async function updateVendorProduct(id, form) {
   if (form.pickupInstructions !== undefined) payload.append("pickupInstructions", form.pickupInstructions);
   if (form.sku !== undefined) payload.append("sku", form.sku);
   if (form.category !== undefined) payload.append("category", form.category);
+  if (form.storeAvailability !== undefined) payload.append("storeAvailability", form.storeAvailability);
   if (form.productType !== undefined) payload.append("productType", form.productType);
   if (form.trackStock !== undefined) payload.append("trackStock", form.trackStock ? "1" : "0");
   if (form.stockQuantity !== undefined) payload.append("stockQuantity", form.stockQuantity);
@@ -1327,6 +1330,7 @@ export async function createVendorProductCheckout(productId, { name, email, fulf
     shipping,
     quantity,
     variantId,
+    storeCountry: getStoreCountryCode(),
   });
 }
 
@@ -1347,6 +1351,7 @@ export async function createVendorProductPaypalOrder(productId, { name, email, f
     shipping,
     quantity,
     variantId,
+    storeCountry: getStoreCountryCode(),
   });
 }
 

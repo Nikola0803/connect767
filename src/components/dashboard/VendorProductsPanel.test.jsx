@@ -119,6 +119,9 @@ describe("VendorProductsPanel storefront fees", () => {
 
     expect(await screen.findByLabelText("Name")).toBeInTheDocument();
     expect(screen.getByText(/one Connect767 storefront, Kalinago Tours/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Store availability/i)).toHaveValue("both");
+    expect(screen.getByRole("option", { name: /Dominica only/i })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /United States only/i })).toBeInTheDocument();
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" }));
   });
 

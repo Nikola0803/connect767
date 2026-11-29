@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.11.0 =
+
+* Added per-product store availability for Both stores, Dominica only, or United States only.
+* Extended the same availability controls to products sold from every listing storefront.
+* Added store filtering to the public product APIs and enforced availability during Stripe, PayPal, and WooCommerce checkout.
+
 = 2.10.4 =
 
 * Added a dedicated customer email for quote requests with quote status, order summary, protected attachment names, file types, placement notes, secure order access, and clear next steps.
