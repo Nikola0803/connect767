@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useCart } from "../hooks/useCart";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
+import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
 
 export default function CartDrawer() {
   const {
@@ -105,7 +106,7 @@ export default function CartDrawer() {
                         {item.title}
                       </h4>
                       <p className="mt-0.5 text-xs text-foreground-500 font-label">
-                        ${item.price.toFixed(2)} each
+                        {formatUsd(item.price)} each
                       </p>
                       {item.variationOptions?.length > 0 && (
                         <label className="mt-2 block text-[10px] font-bold uppercase tracking-[0.12em] text-foreground-500">
@@ -184,8 +185,9 @@ export default function CartDrawer() {
                 )}
                 <div className="flex items-center justify-between mb-4 text-sm">
                   <span className="text-foreground-600 font-label">Subtotal</span>
-                  <span className="font-semibold text-foreground-950">${total.toFixed(2)}</span>
+                  <span className="font-semibold text-foreground-950">{formatUsd(total)}</span>
                 </div>
+                <p className="mb-3 text-center text-[11px] text-foreground-500">{USD_DISCLOSURE}</p>
                 <button
                   type="button"
                   onClick={goToCheckout}

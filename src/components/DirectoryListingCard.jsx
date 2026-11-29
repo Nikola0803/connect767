@@ -6,6 +6,7 @@ import { findIndustry } from "../data/industries";
 import { isRentalBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
 import DefaultListingCover from "./ui/DefaultListingCover";
 import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
+import { formatUsdCents } from "../lib/currency";
 
 const getCategoryLabel = (slug) =>
   directoryCategories.find((category) => category.slug === slug)?.label || "";
@@ -41,7 +42,7 @@ const industryLabel = (listing) => {
 function BookingSignal({ listing }) {
   if (!listing.bookingEnabled) return null;
   const price = Number(listing.bookingPriceCents) > 0
-    ? `$${(Number(listing.bookingPriceCents) / 100).toFixed(0)}`
+    ? formatUsdCents(listing.bookingPriceCents, { decimals: 0 })
     : "Free";
   const detail = isRentalBookingType(listing.bookingType)
     ? `${price} / ${normalizeRentalRateUnit(listing.bookingRentalRateUnit, listing.bookingType)}`

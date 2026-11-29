@@ -177,7 +177,7 @@ describe("DirectoryListingCard parent category", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Book · $200 / night")).toBeInTheDocument();
+    expect(screen.getByText("Book · $200 USD / night")).toBeInTheDocument();
     expect(screen.queryByText(/30 min/i)).not.toBeInTheDocument();
   });
 

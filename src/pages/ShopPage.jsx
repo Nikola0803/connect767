@@ -11,6 +11,7 @@ import { productMatchesCategory, productMatchesSearch } from "../lib/productCate
 import { sortShopProducts } from "../lib/productSorting";
 import { ReadyMadeCaptureShield } from "../components/ready-made/ReadyMadeImageProtection";
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
+import { USD_DISCLOSURE } from "../lib/currency";
 
 const shopBannerImage = "https://admin.connect767.com/wp-content/uploads/2026/10/portrait_500KB.jpg";
 const readyMadeBannerImage = "/uploads/ready-made-sports-banner.png";
@@ -229,6 +230,10 @@ export default function ShopPage() {
               )}
               <p className="mt-1 text-xs text-foreground-500">
                 {loading ? "Finding products…" : `${visibleProducts.length} product${visibleProducts.length === 1 ? "" : "s"}`}
+              </p>
+              <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary-700">
+                <i className="ri-money-dollar-circle-line" aria-hidden="true" />
+                {USD_DISCLOSURE}
               </p>
             </div>
             <label className="relative sm:ml-auto flex-shrink-0">

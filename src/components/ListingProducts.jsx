@@ -17,9 +17,10 @@ import { getStripe } from "../lib/stripeClient";
 import PaypalButton from "./PaypalButton";
 import Button from "./ui/Button";
 import { FormField, Input } from "./ui/FormField";
+import { formatUsdCents } from "../lib/currency";
 
 function formatPrice(cents) {
-  return `$${(cents / 100).toFixed(2)}`;
+  return formatUsdCents(cents);
 }
 
 function fulfillmentLabel(product) {

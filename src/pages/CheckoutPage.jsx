@@ -25,6 +25,7 @@ import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
+import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -289,10 +290,10 @@ export default function CheckoutPage() {
             <div key={item.key} className="flex items-start justify-between gap-4 py-1.5 text-sm">
               <span className="min-w-0 text-foreground-700">
                 <span className="block">{item.title} {item.variationLabel && `(${item.variationLabel})`} × {item.qty}</span>
-                <span className="block text-[11px] text-foreground-500">${Number(item.price).toFixed(2)} per unit</span>
+                <span className="block text-[11px] text-foreground-500">{formatUsd(item.price)} per unit</span>
               </span>
               <span className="font-semibold text-foreground-950">
-                ${(item.price * item.qty).toFixed(2)}
+                {formatUsd(item.price * item.qty)}
               </span>
             </div>
           ))}
@@ -304,19 +305,20 @@ export default function CheckoutPage() {
           {extrasStatus.insideCollarTotal > 0 && <CheckoutLineItem label="Inside-Collar Logo or Message" quantity={extrasStatus.kitQuantity} unitPrice={1} total={extrasStatus.insideCollarTotal} />}
           <div className="flex justify-between text-base font-semibold pt-3 mt-2 border-t border-background-200/70">
             <span>Subtotal</span>
-            <span>${total.toFixed(2)}</span>
+            <span>{formatUsd(total)}</span>
           </div>
           {hasReadyMadeDesigns && readyMadeShippingRate && <div className="flex items-start justify-between gap-4 py-2 text-sm text-foreground-700">
             <span className="min-w-0">
               <span className="block">Shipping</span>
               <span className="block text-[11px] text-foreground-500">{readyMadeShippingRate.zoneLabel}{readyMadeShippingRate.rangeLabel ? ` · ${readyMadeShippingRate.rangeLabel}` : ""}</span>
             </span>
-            <span className="shrink-0 font-semibold text-foreground-950">${shippingCost.toFixed(2)}</span>
+            <span className="shrink-0 font-semibold text-foreground-950">{formatUsd(shippingCost)}</span>
           </div>}
           <div className="flex justify-between border-t border-background-200/70 pt-3 text-lg font-bold text-foreground-950">
             <span>Order Total</span>
-            <span>${orderTotal.toFixed(2)}</span>
+            <span>{formatUsd(orderTotal)}</span>
           </div>
+          <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{USD_DISCLOSURE}</p>
           {!readyMadeShippingRate && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
           {hasReadyMadeDesigns && <label className="mt-4 block border-t border-background-200 pt-4 text-xs font-semibold text-foreground-800">
             Any Additional Details
@@ -555,9 +557,9 @@ function CheckoutLineItem({ label, quantity, unitPrice, total }) {
   return <div className="flex items-start justify-between gap-4 py-1.5 text-sm">
     <span className="min-w-0 text-foreground-700">
       <span className="block">{label} × {quantity}</span>
-      <span className="block text-[11px] text-foreground-500">${Number(unitPrice).toFixed(2)} per unit</span>
+      <span className="block text-[11px] text-foreground-500">{formatUsd(unitPrice)} per unit</span>
     </span>
-    <span className="shrink-0 font-semibold text-foreground-950">${Number(total).toFixed(2)}</span>
+    <span className="shrink-0 font-semibold text-foreground-950">{formatUsd(total)}</span>
   </div>;
 }
 

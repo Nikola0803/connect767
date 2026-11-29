@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { ReadyMadeImageWatermark } from "./ready-made/ReadyMadeImageProtection";
+import { formatUsd } from "../lib/currency";
 
 export default function ProductCard({ product, onAddToCart }) {
   const navigate = useNavigate();
@@ -53,11 +54,11 @@ export default function ProductCard({ product, onAddToCart }) {
         <div className="flex items-center justify-between">
           <div className="flex items-baseline gap-2">
             <span className="text-base font-semibold text-foreground-950">
-              ${product.price.toFixed(2)}
+              {formatUsd(product.price)}
             </span>
             {product.originalPrice && (
               <span className="text-xs text-foreground-400 line-through">
-                ${product.originalPrice.toFixed(2)}
+                {formatUsd(product.originalPrice)}
               </span>
             )}
           </div>

@@ -14,6 +14,7 @@ import {
 import { detectLegacySizeChart, explicitSizeChart } from "../lib/productSizeGuide";
 import { ReadyMadeCaptureShield, ReadyMadeImageWatermark } from "../components/ready-made/ReadyMadeImageProtection";
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
+import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
@@ -246,14 +247,15 @@ export default function ProductDetailPage() {
             </h1>
             <div className="flex items-baseline gap-3 mb-6">
               <span className="text-2xl font-semibold text-foreground-950">
-                ${displayPrice.toFixed(2)}
+                {formatUsd(displayPrice)}
               </span>
               {displayOriginalPrice && (
                 <span className="text-base text-foreground-400 line-through">
-                  ${displayOriginalPrice.toFixed(2)}
+                  {formatUsd(displayOriginalPrice)}
                 </span>
               )}
             </div>
+            <p className="-mt-4 mb-6 text-xs text-foreground-500">{USD_DISCLOSURE}</p>
 
             {product.readyMade && (
               <div className="mb-6 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-950">

@@ -21,8 +21,9 @@ import PaypalButton from "./PaypalButton";
 import BookingPriceCalendar from "./booking/BookingPriceCalendar";
 import Button from "./ui/Button";
 import { FormField, Input, Select, Textarea } from "./ui/FormField";
+import { formatUsdCents, USD_DISCLOSURE } from "../lib/currency";
 
-const formatPrice = (cents) => `$${(Number(cents || 0) / 100).toFixed(2)}`;
+const formatPrice = (cents) => formatUsdCents(cents);
 const pluralize = (unit, count) => `${unit}${count === 1 ? "" : "s"}`;
 const formatDuration = (minutes) => {
   const value = Number(minutes) || 0;
@@ -275,6 +276,7 @@ export default function BookingForm({
           ? isRental ? `Your total is calculated by the number of ${rateUnit}s. Date-specific prices are shown on the calendar before payment.` : "Choose a preferred time. Any date-specific rate is shown before secure payment and confirmation."
           : isRental ? "Send a request and the owner will confirm availability." : "Choose a preferred time; the business will confirm it with you."}
       </p>
+      {isPaid && <p className="-mt-3 mb-5 text-[11px] font-semibold text-primary-700">{USD_DISCLOSURE}</p>}
 
       {step === "details" && (
         <form onSubmit={handleSubmit}>

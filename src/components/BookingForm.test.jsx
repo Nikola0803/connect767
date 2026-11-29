@@ -31,7 +31,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText("$75.00")).toBeInTheDocument();
+    expect(screen.getByText("$75.00 USD")).toBeInTheDocument();
     expect(screen.getByText(/choose a meeting length from 1 hour to 2 hours/i)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /paid booking terms/i })).toBeRequired();
     expect(screen.getByRole("button", { name: /continue to payment · \$75.00/i })).toBeDisabled();
@@ -81,7 +81,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText("$125.00 / night")).toBeInTheDocument();
+    expect(screen.getByText("$125.00 USD / night")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/check-in/i), { target: { value: "2030-06-10" } });
     fireEvent.change(screen.getByLabelText(/check-out/i), { target: { value: "2030-06-13" } });
 
@@ -102,7 +102,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText("$40.00 / day")).toBeInTheDocument();
+    expect(screen.getByText("$40.00 USD / day")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/start date/i), { target: { value: "2030-06-10" } });
     fireEvent.change(screen.getByLabelText(/end date/i), { target: { value: "2030-06-13" } });
     expect(screen.getByText(/3 days · rates shown on calendar/i)).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText("$1200.00 / month")).toBeInTheDocument();
+    expect(screen.getByText("$1200.00 USD / month")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/start date/i), { target: { value: "2030-01-01" } });
     fireEvent.change(screen.getByLabelText(/end date/i), { target: { value: "2030-03-02" } });
     expect(screen.getByText(/2 months · rates shown on calendar/i)).toBeInTheDocument();
@@ -137,8 +137,8 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText("$950.00 / week")).toBeInTheDocument();
-    expect(screen.getByText(/prices shown per week/i)).toBeInTheDocument();
+    expect(screen.getByText("$950.00 USD / week")).toBeInTheDocument();
+    expect(screen.getByText(/prices shown in USD per week/i)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/start date/i), { target: { value: "2030-06-01" } });
     fireEvent.change(screen.getByLabelText(/end date/i), { target: { value: "2030-06-15" } });
     expect(screen.getByText(/2 weeks · rates shown on calendar/i)).toBeInTheDocument();
@@ -246,7 +246,7 @@ describe("BookingForm", () => {
       expect.objectContaining({ quotedAmountCents: 80000 }),
     );
     expect(screen.getByText(/jan 1–8, 2030 · 7 nights/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /pay \$800\.00 with card/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /pay \$800\.00 USD with card/i })).toBeInTheDocument();
     expect(screen.queryByText(/Connect767 fee/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Owner payout/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/from \$200\.00 \/ night/i)).not.toBeInTheDocument();
@@ -307,7 +307,7 @@ describe("BookingForm", () => {
         maxDurationMinutes={120}
       />,
     );
-    expect(screen.getByText("$120.00 / hour")).toBeInTheDocument();
+    expect(screen.getByText("$120.00 USD / hour")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2030-07-03" } });
     fireEvent.change(screen.getByLabelText(/meeting length/i), { target: { value: "90" } });
     expect(screen.getAllByText(/1 hr 30 min/i).length).toBeGreaterThan(0);

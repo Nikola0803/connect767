@@ -73,6 +73,7 @@ import DemoModeNotice from "../components/DemoModeNotice";
 import PaypalButton from "../components/PaypalButton";
 import { isLiveApi } from "../lib/config";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
+import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { loadProtectedDesignPreview } from "../lib/designSecurity";
 import {
@@ -3417,7 +3418,7 @@ export function ReviewOrderTool({
               Full order total
             </p>
             <p className="mt-1 font-heading text-3xl font-semibold">
-              {totals ? `${totals.currency} $${totals.total.toFixed(2)}` : "Calculate below"}
+              {totals ? formatUsd(totals.total) : "Calculate below"}
             </p>
           </div>
           <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-background-50/75">
@@ -3453,7 +3454,7 @@ export function ReviewOrderTool({
         </div>
         <p className="mt-3 flex items-center gap-2 border-t border-white/15 pt-3 text-[11px] font-semibold text-background-50/80">
           <i className="ri-information-line text-sm" aria-hidden="true" />
-          Custom design uniforms are non-refundable.
+          <span><span className="block">{USD_DISCLOSURE}</span><span className="block">Custom design uniforms are non-refundable.</span></span>
         </p>
       </div>
 

@@ -8,6 +8,7 @@ import SimpleDesignPanel from "../components/product-customizer/SimpleDesignPane
 import SelectedLayerBar from "../components/product-customizer/SelectedLayerBar";
 import Button from "../components/ui/Button";
 import { Input, Textarea } from "../components/ui/FormField";
+import { formatUsd, USD_DISCLOSURE } from "../lib/currency";
 
 const Product3DStage = lazy(() => import("../components/product-customizer/garment3d/Product3DStage"));
 const DesignCapture = lazy(() => import("../components/product-customizer/garment3d/DesignCapture"));
@@ -420,7 +421,7 @@ export default function ProductCustomizerPage() {
             <div className="rounded-xl bg-gradient-to-br from-primary-900 to-primary-800 border border-primary-700 p-3.5 mb-4">
               <div className="flex items-center justify-between text-xs text-background-200 font-label mb-1">
                 <span>Base price</span>
-                <span>${product.basePrice.toFixed(2)} / unit</span>
+                <span>{formatUsd(product.basePrice)} / unit</span>
               </div>
               {pricing.tier.discount > 0 && (
                 <div className="flex items-center justify-between text-xs text-primary-200 font-label mb-1 font-semibold">
@@ -433,8 +434,9 @@ export default function ProductCustomizerPage() {
               )}
               <div className="flex items-center justify-between text-sm font-semibold text-background-50 pt-1.5 mt-1.5 border-t border-primary-700">
                 <span>Total</span>
-                <span>${pricing.total.toFixed(2)}</span>
+                <span>{formatUsd(pricing.total)}</span>
               </div>
+              <p className="mt-2 text-[10px] text-background-200">{USD_DISCLOSURE}</p>
             </div>
 
             <label className="block text-xs font-semibold text-background-100 mb-1.5" htmlFor="sizes">
