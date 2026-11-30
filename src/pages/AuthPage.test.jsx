@@ -16,6 +16,8 @@ describe("AuthPage minimalist authentication layout", () => {
     expect(screen.getByRole("button", { name: "Sign In" })).toHaveClass("bg-primary-600", "text-white");
     expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveTextContent("→");
     expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/auth/register");
+    expect(screen.getByLabelText("Email")).toHaveClass("pl-10", "sm:pl-10");
+    expect(screen.getByLabelText("Password")).toHaveClass("pl-10", "sm:pl-10", "pr-10", "sm:pr-10");
   });
 
   it("keeps Account Name and simplifies registration copy", () => {

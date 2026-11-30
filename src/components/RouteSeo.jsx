@@ -131,7 +131,11 @@ function generatedRouteMeta(canonical) {
     if (!page) return null;
     const breadcrumb = graph.find((entry) => entry?.["@type"] === "BreadcrumbList");
     const label = breadcrumb?.itemListElement?.at(-1)?.name || page.name;
-    return { title: page.name, description: page.description, label };
+    return {
+      title: page["@type"] === "Product" ? document.title : page.name,
+      description: page.description,
+      label,
+    };
   } catch {
     return null;
   }
@@ -221,7 +225,8 @@ export default function RouteSeo() {
     // A direct request to a generated dynamic route already contains its
     // CMS-specific title and description. Keep those values during hydration
     // instead of replacing them with generic client-side placeholders.
-    const meta = generatedRouteMeta(canonical) || pageMeta(normalizedPath);
+    const generatedMeta = generatedRouteMeta(canonical);
+    const meta = generatedMeta || pageMeta(normalizedPath);
     const privateOrMissing = !meta || NOINDEX_PREFIXES.some(
       (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`),
     ) || /^\/listings\/[^/]+\/edit$/.test(normalizedPath);
@@ -249,23 +254,28 @@ export default function RouteSeo() {
       content: resolvedMeta.description,
     });
     setMeta('meta[property="og:url"]', { property: "og:url", content: canonical });
-    setMeta('meta[property="og:type"]', { property: "og:type", content: "website" });
-    setMeta('meta[property="og:site_name"]', { property: "og:site_name", content: "Connect767" });
-    setMeta('meta[property="og:image"]', { property: "og:image", content: SOCIAL_IMAGE });
-    setMeta('meta[property="og:image:width"]', { property: "og:image:width", content: "512" });
-    setMeta('meta[property="og:image:height"]', { property: "og:image:height", content: "512" });
-    setMeta('meta[property="og:image:alt"]', {
-      property: "og:image:alt",
-      content: "Connect767 C logo",
-    });
-    setMeta('meta[name="twitter:card"]', { name: "twitter:card", content: "summary" });
+    // Generated dynamic pages already contain CMS-specific Product/Article
+    // schema and social images. Do not replace that richer data with the
+    // generic client-side WebPage metadata during hydration.
+    if (!generatedMeta) {
+      setMeta('meta[property="og:type"]', { property: "og:type", content: "website" });
+      setMeta('meta[property="og:site_name"]', { property: "og:site_name", content: "Connect767" });
+      setMeta('meta[property="og:image"]', { property: "og:image", content: SOCIAL_IMAGE });
+      setMeta('meta[property="og:image:width"]', { property: "og:image:width", content: "512" });
+      setMeta('meta[property="og:image:height"]', { property: "og:image:height", content: "512" });
+      setMeta('meta[property="og:image:alt"]', {
+        property: "og:image:alt",
+        content: "Connect767 C logo",
+      });
+      setMeta('meta[name="twitter:card"]', { name: "twitter:card", content: "summary" });
+    }
     setMeta('meta[name="twitter:title"]', { name: "twitter:title", content: resolvedMeta.title });
     setMeta('meta[name="twitter:description"]', {
       name: "twitter:description",
       content: resolvedMeta.description,
     });
     setCanonical(canonical);
-    setStructuredData(normalizedPath, resolvedMeta, canonical);
+    if (!generatedMeta) setStructuredData(normalizedPath, resolvedMeta, canonical);
   }, [pathname, search]);
 
   return null;

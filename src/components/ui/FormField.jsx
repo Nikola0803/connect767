@@ -46,8 +46,8 @@ export function Input({ className = "", icon, error, type, ...props }) {
         )}
         <input
           type={effectiveType}
-          className={`${baseFieldClass} ${icon ? "pl-10" : ""} ${
-            isPassword ? "pr-10" : ""
+          className={`${baseFieldClass} ${icon ? "pl-10 sm:pl-10" : ""} ${
+            isPassword ? "pr-10 sm:pr-10" : ""
           } ${error ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
           {...props}
         />

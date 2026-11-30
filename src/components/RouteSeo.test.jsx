@@ -137,6 +137,46 @@ describe("RouteSeo", () => {
     expect(canonical()).toBe("https://connect767.com/listings/matrix-capital-group");
   });
 
+  it("preserves generated Product offers and images during hydration", async () => {
+    document.title = "Unisex Basketball Jerseys | Connect767 Shop";
+    document.head.innerHTML += `
+      <meta property="og:type" content="product" />
+      <meta property="og:image" content="https://admin.connect767.com/product.jpg" />
+      <link rel="canonical" href="https://connect767.com/shop/unisex-basketball-jerseys" />
+      <script id="connect767-route-schema" type="application/ld+json">${JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Product",
+            url: "https://connect767.com/shop/unisex-basketball-jerseys",
+            name: "Unisex Basketball Jerseys",
+            description: "Basketball jerseys available from Connect767.",
+            image: ["https://admin.connect767.com/product.jpg"],
+            sku: "1077",
+            offers: { "@type": "Offer", price: "25.00", priceCurrency: "USD" },
+          },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [{ position: 2, name: "Unisex Basketball Jerseys" }],
+          },
+        ],
+      })}</script>
+    `;
+
+    renderRoute("/shop/unisex-basketball-jerseys");
+    await waitFor(() =>
+      expect(document.title).toBe("Unisex Basketball Jerseys | Connect767 Shop"),
+    );
+    const product = schemaGraph().find((entry) => entry["@type"] === "Product");
+    expect(product?.offers).toMatchObject({ price: "25.00", priceCurrency: "USD" });
+    expect(product?.image).toEqual(["https://admin.connect767.com/product.jpg"]);
+    expect(document.head.querySelector('meta[property="og:type"]')).toHaveAttribute("content", "product");
+    expect(document.head.querySelector('meta[property="og:image"]')).toHaveAttribute(
+      "content",
+      "https://admin.connect767.com/product.jpg",
+    );
+  });
+
   it("marks unknown routes as not found and prevents indexing", async () => {
     renderRoute("/this-page-does-not-exist");
     await waitFor(() => expect(document.title).toBe("Page Not Found | Connect767"));

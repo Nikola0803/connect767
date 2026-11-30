@@ -100,10 +100,25 @@ function structuredData(route, meta, canonical) {
       "@type": "SiteNavigationElement", name, url: `${siteUrl}${path}`,
     })));
   } else {
-    graph.push({
+    const pageNode = {
       "@type": meta.schemaType || "WebPage", "@id": `${canonical}#webpage`, url: canonical,
       name: meta.title, description: meta.description, isPartOf: { "@id": `${siteUrl}/#website` },
-    });
+    };
+    if (meta.schemaType === "Product" && meta.product) {
+      pageNode.name = meta.label;
+      pageNode.image = meta.product.images;
+      pageNode.sku = meta.product.sku;
+      pageNode.offers = {
+        "@type": "Offer",
+        url: canonical,
+        priceCurrency: "USD",
+        price: meta.product.price,
+        availability: `https://schema.org/${meta.product.availability}`,
+        itemCondition: "https://schema.org/NewCondition",
+        seller: { "@type": "Organization", name: "Connect767", url: `${siteUrl}/` },
+      };
+    }
+    graph.push(pageNode);
     graph.push({
       "@type": "BreadcrumbList",
       itemListElement: [
@@ -120,6 +135,12 @@ function render(html, route, meta, { index = true } = {}) {
   const title = escapeHtml(meta.title);
   const metaDescription = escapeHtml(meta.description);
   const robots = index ? "index, follow, max-image-preview:large" : "noindex, nofollow";
+  const socialImage = escapeHtml(meta.image || `${siteUrl}/connect767-favicon.png`);
+  const socialImageAlt = escapeHtml(meta.imageAlt || (meta.schemaType === "Product" ? meta.label : "Connect767 C logo"));
+  const socialImageDimensions = meta.imageWidth && meta.imageHeight
+    ? `    <meta property="og:image:width" content="${escapeHtml(meta.imageWidth)}" />\n` +
+      `    <meta property="og:image:height" content="${escapeHtml(meta.imageHeight)}" />\n`
+    : "";
   const rendered = html
     .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
     .replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${metaDescription}" />`)
@@ -129,15 +150,15 @@ function render(html, route, meta, { index = true } = {}) {
       `    <meta property="og:title" content="${title}" />\n` +
       `    <meta property="og:description" content="${metaDescription}" />\n` +
       `    <meta property="og:url" content="${canonical}" />\n` +
-      `    <meta property="og:type" content="${meta.schemaType === "Article" ? "article" : "website"}" />\n` +
+      `    <meta property="og:type" content="${meta.schemaType === "Article" ? "article" : meta.schemaType === "Product" ? "product" : "website"}" />\n` +
       `    <meta property="og:site_name" content="Connect767" />\n` +
-      `    <meta property="og:image" content="${siteUrl}/connect767-favicon.png" />\n` +
-      `    <meta property="og:image:width" content="512" />\n` +
-      `    <meta property="og:image:height" content="512" />\n` +
-      `    <meta property="og:image:alt" content="Connect767 C logo" />\n` +
-      `    <meta name="twitter:card" content="summary" />\n` +
+      `    <meta property="og:image" content="${socialImage}" />\n` +
+      socialImageDimensions +
+      `    <meta property="og:image:alt" content="${socialImageAlt}" />\n` +
+      `    <meta name="twitter:card" content="${meta.schemaType === "Product" ? "summary_large_image" : "summary"}" />\n` +
       `    <meta name="twitter:title" content="${title}" />\n` +
       `    <meta name="twitter:description" content="${metaDescription}" />\n` +
+      `    <meta name="twitter:image" content="${socialImage}" />\n` +
       `    <script id="connect767-route-schema" type="application/ld+json">${structuredData(route, meta, canonical)}</script>\n` +
       "  </head>");
 
@@ -225,6 +246,16 @@ for (const product of products) {
   if (!validSlug(product.slug)) continue;
   const name = plainText(product.name) || "Shop Product";
   const productDescription = product.short_description || product.description;
+  const productImages = Array.isArray(product.images)
+    ? product.images.map((image) => image?.src).filter(Boolean).slice(0, 10)
+    : [];
+  const primaryImage = Array.isArray(product.images) ? product.images.find((image) => image?.src) : null;
+  const availability = product.stock_status === "outofstock"
+    ? "OutOfStock"
+    : product.stock_status === "onbackorder"
+      ? "BackOrder"
+      : "InStock";
+  const hasRichProductData = Boolean(product.price && productImages.length);
   const productDetails = [
     productDescription,
     Array.isArray(product.categories) && product.categories.length
@@ -237,7 +268,17 @@ for (const product of products) {
     meta: {
       title: `${name} | Connect767 Shop`,
       description: description(productDescription, `Shop ${name} and view available options through the Connect767 Shop.`),
-      label: name, heading: name, schemaType: "Product",
+      label: name, heading: name, schemaType: hasRichProductData ? "Product" : "WebPage",
+      image: primaryImage?.src || "",
+      imageAlt: primaryImage?.alt || name,
+      imageWidth: primaryImage?.width || "",
+      imageHeight: primaryImage?.height || "",
+      product: hasRichProductData ? {
+        sku: String(product.id),
+        price: String(product.price),
+        availability,
+        images: productImages,
+      } : null,
       bodyText: bodyText(productDetails, `Shop ${name} and view available options through the Connect767 Shop.`),
     },
   });
