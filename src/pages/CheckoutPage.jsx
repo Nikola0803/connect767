@@ -47,6 +47,10 @@ function getStripe(publishableKey) {
   return stripePromise;
 }
 
+export function cartAllowsQuoteRequest(items = []) {
+  return items.length > 0 && items.every((item) => item.readyMade === true);
+}
+
 export default function CheckoutPage() {
   const { items, clearCart } = useCart();
   const navigate = useNavigate();
@@ -86,6 +90,7 @@ export default function CheckoutPage() {
   const productTotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const minimumIssues = readyMadeCartIssues(items);
   const hasReadyMadeDesigns = items.some((item) => item.readyMade);
+  const canRequestQuote = cartAllowsQuoteRequest(items);
   const readyMadeItemKeys = items.filter((item) => item.readyMade).map((item) => item.key).sort().join("|");
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
   const artworkError = readyMadeArtworkIssue(readyMadeArtwork, items.filter((item) => item.readyMade));
@@ -210,6 +215,7 @@ export default function CheckoutPage() {
   };
 
   const requestQuote = async () => {
+    if (!canRequestQuote) return;
     if (!requireShipping()) return;
     setRequestingQuote(true);
     setError(null);
@@ -508,18 +514,20 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            <div className="my-4 flex items-center gap-3 text-xs text-foreground-500 font-label">
-              <span className="h-px flex-1 bg-background-200" />or<span className="h-px flex-1 bg-background-200" />
-            </div>
-            <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-4">
-              <div className="mb-3 flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-primary-700"><i className="ri-file-list-3-line" aria-hidden="true" /></span>
-                <span><strong className="block text-sm text-primary-950">Need approval before paying?</strong><span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Submit the complete order details for a formal quote. Payment and production will not begin yet.</span></span>
+            {canRequestQuote && <>
+              <div className="my-4 flex items-center gap-3 text-xs text-foreground-500 font-label">
+                <span className="h-px flex-1 bg-background-200" />or<span className="h-px flex-1 bg-background-200" />
               </div>
-              <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || requestingQuote || !shippingComplete}>
-                {requestingQuote ? "Submitting Quote Request…" : "Request Quote"}
-              </Button>
-            </div>
+              <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-4">
+                <div className="mb-3 flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-primary-700"><i className="ri-file-list-3-line" aria-hidden="true" /></span>
+                  <span><strong className="block text-sm text-primary-950">Need approval before paying?</strong><span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Submit the complete order details for a formal quote. Payment and production will not begin yet.</span></span>
+                </div>
+                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || requestingQuote || !shippingComplete}>
+                  {requestingQuote ? "Submitting Quote Request…" : "Request Quote"}
+                </Button>
+              </div>
+            </>}
 
             {!config?.stripeEnabled && !config?.paypalEnabled && (
               <>
