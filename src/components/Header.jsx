@@ -225,27 +225,6 @@ export default function Header({ showQuickNavigation = true }) {
           <div className="hidden lg:block">
             <StoreCountrySelector />
           </div>
-          <Link
-            to="/saved"
-            aria-label="Saved listings"
-            className="hidden sm:flex w-10 h-10 items-center justify-center rounded-lg hover:bg-background-100 cursor-pointer"
-          >
-            <i className={`ri-heart-line text-lg ${iconBtnText}`} />
-          </Link>
-          {isAuthenticated && (
-            <Link
-              to="/messages"
-              aria-label="Messages"
-              className="relative hidden sm:flex w-10 h-10 items-center justify-center rounded-lg hover:bg-background-100 cursor-pointer"
-            >
-              <i className={`ri-chat-3-line text-lg ${iconBtnText}`} />
-              {unreadMessages > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-500 px-1 text-[9px] font-bold text-background-50">
-                  {unreadMessages > 9 ? "9+" : unreadMessages}
-                </span>
-              )}
-            </Link>
-          )}
           <button
             type="button"
             aria-label="Open cart"
@@ -298,11 +277,26 @@ export default function Header({ showQuickNavigation = true }) {
                     Dashboard
                   </Link>
                   <Link
+                    to="/saved"
+                    className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
+                  >
+                    <i className="ri-heart-line" />
+                    Saved
+                  </Link>
+                  <Link
                     to="/messages"
                     className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
                   >
                     <i className="ri-chat-3-line" />
-                    Messages
+                    <span className="flex-1">Messages</span>
+                    {unreadMessages > 0 && (
+                      <span
+                        aria-label={`${unreadMessages} unread messages`}
+                        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent-500 px-1 text-[10px] font-bold text-background-50"
+                      >
+                        {unreadMessages > 9 ? "9+" : unreadMessages}
+                      </span>
+                    )}
                   </Link>
                   <Link
                     to="/listings/submit"

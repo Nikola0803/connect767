@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { CartProvider } from "../hooks/useCart";
 import { describe, expect, it } from "vitest";
@@ -25,6 +25,24 @@ it("does not mark Shop active while the Ready-Made storefront is selected", () =
   expect(within(mainNavigation).getByRole("link", { name: "Shop" })).not.toHaveClass("bg-primary-50");
   const quickNavigation = screen.getByRole("navigation", { name: "Mobile quick navigation" });
   expect(within(quickNavigation).getByRole("link", { name: "Shop" })).not.toHaveAttribute("aria-current");
+});
+
+it("keeps Saved and Messages only in the signed-in profile menu on desktop", async () => {
+  localStorage.setItem("c767_auth_token", "test-token");
+  localStorage.setItem("c767_auth_user", JSON.stringify({
+    email: "owner@example.com",
+    profilePhoto: "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+  }));
+
+  render(<MemoryRouter><CartProvider><Header /></CartProvider></MemoryRouter>);
+
+  await waitFor(() => {
+    expect(screen.getAllByRole("link", { name: "Saved", exact: true })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Messages", exact: true })).toHaveLength(1);
+  });
+  expect(screen.queryByRole("link", { name: "Saved listings" })).not.toBeInTheDocument();
+
+  localStorage.clear();
 });
 
 describe("AccountAvatar", () => {
