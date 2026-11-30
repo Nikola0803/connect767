@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.1 =
+* Uses the listing cover photo as the signed-in account avatar when no Profile Photo is available, including a broken-image fallback with saved crop positioning.
+
+= 2.12.0 =
+* Adds an authenticated account-state endpoint for securely syncing saved listings and cart contents across a customer's signed-in devices.
+
 = 2.11.0 =
 
 * Added per-product store availability for Both stores, Dominica only, or United States only.

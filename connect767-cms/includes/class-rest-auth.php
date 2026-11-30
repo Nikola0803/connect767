@@ -289,6 +289,9 @@ class C767_REST_Auth
             'profilePhoto' => $profile_photo['url'],
             'profilePhotoPosition' => $profile_photo['position'],
             'profilePhotoZoom' => $profile_photo['zoom'],
+            'profilePhotoFallback' => $profile_photo['fallback_url'],
+            'profilePhotoFallbackPosition' => $profile_photo['fallback_position'],
+            'profilePhotoFallbackZoom' => $profile_photo['fallback_zoom'],
         ];
     }
 
@@ -303,6 +306,9 @@ class C767_REST_Auth
         $url = esc_url_raw((string) get_user_meta($user_id, 'c767_profile_photo_url', true));
         $position = sanitize_text_field((string) get_user_meta($user_id, 'c767_profile_photo_position', true));
         $zoom = (float) get_user_meta($user_id, 'c767_profile_photo_zoom', true);
+        $fallback_url = '';
+        $fallback_position = 'center';
+        $fallback_zoom = 1;
 
         if ($url === '') {
             $listing_ids = get_posts([
@@ -334,10 +340,47 @@ class C767_REST_Auth
             }
         }
 
+        // A cover is a useful account avatar when no dedicated Profile Photo
+        // exists. Keep it as a separate fallback too, so the React header can
+        // recover if a previously saved profile-photo URL no longer loads.
+        $cover_listing_ids = get_posts([
+            'post_type' => 'listing',
+            'post_status' => ['publish', 'pending', 'draft'],
+            'author' => $user_id,
+            'posts_per_page' => 5,
+            'orderby' => 'modified',
+            'order' => 'DESC',
+            'fields' => 'ids',
+            'meta_query' => [[
+                'key' => '_thumbnail_id',
+                'compare' => 'EXISTS',
+            ]],
+        ]);
+
+        foreach ($cover_listing_ids as $listing_id) {
+            $candidate = esc_url_raw((string) get_the_post_thumbnail_url($listing_id, 'large'));
+            if ($candidate === '') {
+                continue;
+            }
+            $fallback_url = $candidate;
+            $fallback_position = sanitize_text_field((string) get_post_meta($listing_id, 'cover_position', true)) ?: 'center';
+            $fallback_zoom = (float) get_post_meta($listing_id, 'cover_zoom', true) ?: 1;
+            break;
+        }
+
+        if ($url === '' && $fallback_url !== '') {
+            $url = $fallback_url;
+            $position = $fallback_position;
+            $zoom = $fallback_zoom;
+        }
+
         return [
             'url' => $url,
             'position' => $position ?: 'center',
             'zoom' => max(1, min(2.5, $zoom ?: 1)),
+            'fallback_url' => $fallback_url,
+            'fallback_position' => $fallback_position ?: 'center',
+            'fallback_zoom' => max(1, min(2.5, $fallback_zoom ?: 1)),
         ];
     }
 

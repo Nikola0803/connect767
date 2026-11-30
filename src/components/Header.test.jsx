@@ -53,4 +53,30 @@ describe("AccountAvatar", () => {
     expect(screen.queryByRole("img", { name: "Profile photo" })).not.toBeInTheDocument();
     expect(screen.getByText("O")).toBeInTheDocument();
   });
+
+  it("uses the listing cover when the profile photo is missing", () => {
+    render(
+      <AccountAvatar
+        email="owner@example.com"
+        fallbackSrc="https://example.com/cover.jpg"
+        fallbackPosition="60% 35%"
+        fallbackZoom={1.2}
+      />,
+    );
+    const image = screen.getByRole("img", { name: "Profile photo" });
+    expect(image).toHaveAttribute("src", "https://example.com/cover.jpg");
+    expect(image).toHaveStyle({ objectPosition: "60% 35%", transform: "scale(1.2)" });
+  });
+
+  it("switches to the listing cover when the saved profile photo fails", () => {
+    render(
+      <AccountAvatar
+        email="owner@example.com"
+        src="https://example.com/missing.jpg"
+        fallbackSrc="https://example.com/cover.jpg"
+      />,
+    );
+    fireEvent.error(screen.getByRole("img", { name: "Profile photo" }));
+    expect(screen.getByRole("img", { name: "Profile photo" })).toHaveAttribute("src", "https://example.com/cover.jpg");
+  });
 });

@@ -12,6 +12,9 @@ function readAuthState() {
     profilePhoto: "",
     profilePhotoPosition: "center",
     profilePhotoZoom: 1,
+    profilePhotoFallback: "",
+    profilePhotoFallbackPosition: "center",
+    profilePhotoFallbackZoom: 1,
   };
   const user = getStoredUser();
   return {
@@ -22,6 +25,9 @@ function readAuthState() {
     profilePhoto: user?.profilePhoto || "",
     profilePhotoPosition: user?.profilePhotoPosition || "center",
     profilePhotoZoom: Number(user?.profilePhotoZoom) || 1,
+    profilePhotoFallback: user?.profilePhotoFallback || "",
+    profilePhotoFallbackPosition: user?.profilePhotoFallbackPosition || "center",
+    profilePhotoFallbackZoom: Number(user?.profilePhotoFallbackZoom) || 1,
   };
 }
 
@@ -40,10 +46,17 @@ export function useAuth() {
   }, []);
 
   useEffect(() => {
-    if (!state.isAuthenticated || state.profilePhoto || refreshAttempted.current) return;
+    // Refresh once when either avatar source is absent. This upgrades an
+    // already-signed-in browser from older cached user data and gives broken
+    // saved profile-photo URLs a listing-cover fallback without a new login.
+    if (
+      !state.isAuthenticated
+      || refreshAttempted.current
+      || (state.profilePhoto && state.profilePhotoFallback)
+    ) return;
     refreshAttempted.current = true;
     refreshCurrentUser().catch(() => {});
-  }, [state.isAuthenticated, state.profilePhoto]);
+  }, [state.isAuthenticated, state.profilePhoto, state.profilePhotoFallback]);
 
   return { ...state, logout: authLogout };
 }

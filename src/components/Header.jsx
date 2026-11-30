@@ -13,24 +13,40 @@ export function AccountAvatar({
   src,
   position = "center",
   zoom = 1,
+  fallbackSrc = "",
+  fallbackPosition = "center",
+  fallbackZoom = 1,
   className = "w-7 h-7",
 }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+  const [usingFallback, setUsingFallback] = useState(!src && Boolean(fallbackSrc));
+  useEffect(() => {
+    setFailed(false);
+    setUsingFallback(!src && Boolean(fallbackSrc));
+  }, [fallbackSrc, src]);
   const initial = (email || "?")[0]?.toUpperCase();
+  const activeSrc = usingFallback ? fallbackSrc : src;
+  const activePosition = usingFallback ? fallbackPosition : position;
+  const activeZoom = usingFallback ? fallbackZoom : zoom;
 
   return (
     <div
       className={`${className} relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-500 text-xs font-bold text-background-50`}
     >
       <span aria-hidden="true">{initial}</span>
-      {src && !failed && (
+      {activeSrc && !failed && (
         <img
-          src={src}
+          src={activeSrc}
           alt="Profile photo"
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (!usingFallback && fallbackSrc && fallbackSrc !== src) {
+              setUsingFallback(true);
+              return;
+            }
+            setFailed(true);
+          }}
           className="absolute inset-0 h-full w-full object-cover"
-          style={imageCropStyle(position, zoom)}
+          style={imageCropStyle(activePosition, activeZoom)}
         />
       )}
     </div>
@@ -54,6 +70,9 @@ export default function Header({ showQuickNavigation = true }) {
     profilePhoto,
     profilePhotoPosition,
     profilePhotoZoom,
+    profilePhotoFallback,
+    profilePhotoFallbackPosition,
+    profilePhotoFallbackZoom,
     logout,
   } = useAuth();
   const { count: cartCount, setIsOpen: setCartOpen } = useCart();
@@ -262,6 +281,9 @@ export default function Header({ showQuickNavigation = true }) {
                   src={profilePhoto}
                   position={profilePhotoPosition}
                   zoom={profilePhotoZoom}
+                  fallbackSrc={profilePhotoFallback}
+                  fallbackPosition={profilePhotoFallbackPosition}
+                  fallbackZoom={profilePhotoFallbackZoom}
                 />
                 <span className="hidden xl:inline">{email}</span>
                 <i className="ri-arrow-down-s-line" />
@@ -389,6 +411,9 @@ export default function Header({ showQuickNavigation = true }) {
                     src={profilePhoto}
                     position={profilePhotoPosition}
                     zoom={profilePhotoZoom}
+                    fallbackSrc={profilePhotoFallback}
+                    fallbackPosition={profilePhotoFallbackPosition}
+                    fallbackZoom={profilePhotoFallbackZoom}
                     className="h-8 w-8"
                   />
                   <span className="text-sm text-foreground-700 truncate">{email}</span>
