@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { heroImage } from "../data/content";
+import { getListings, getProducts } from "../data/repository";
 export default function Hero() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [searchScope, setSearchScope] = useState("directory");
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   // The trending-category pills that used to sit under the search bar were
   // removed. Their getHomeCategories() fetch went with them — leaving it
   // would have been a request on every homepage load feeding nothing. The
@@ -31,6 +35,71 @@ export default function Hero() {
     ? "Search products & apparel"
     : "Search businesses & services";
 
+  useEffect(() => {
+    const value = query.trim();
+    setActiveSuggestion(-1);
+    if (value.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const records = searchScope === "shop"
+          ? await getProducts()
+          : await getListings({ search: value });
+        if (!active) return;
+        const normalizedQuery = value.toLowerCase();
+        const matches = records
+          .filter((record) => {
+            const haystack = [record.title, record.category, record.location, record.description]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            return haystack.includes(normalizedQuery);
+          })
+          .slice(0, 6)
+          .map((record) => ({
+            slug: record.slug,
+            title: record.title,
+            meta: searchScope === "shop"
+              ? record.category || "Shop"
+              : [record.category, record.location].filter(Boolean).join(" · "),
+            href: searchScope === "shop" ? `/shop/${record.slug}` : `/listings/${record.slug}`,
+          }));
+        setSuggestions(matches);
+        setSuggestionsOpen(true);
+      } catch {
+        if (active) setSuggestions([]);
+      }
+    }, 240);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, searchScope]);
+
+  const selectSuggestion = (suggestion) => {
+    setSuggestionsOpen(false);
+    navigate(suggestion.href);
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (!suggestionsOpen || suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSuggestion((current) => (current + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestion((current) => (current <= 0 ? suggestions.length - 1 : current - 1));
+    } else if (event.key === "Enter" && activeSuggestion >= 0) {
+      event.preventDefault();
+      selectSuggestion(suggestions[activeSuggestion]);
+    } else if (event.key === "Escape") {
+      setSuggestionsOpen(false);
+    }
+  };
+
   return (
     <section className="relative flex min-h-[560px] w-full items-center overflow-hidden sm:min-h-[680px] md:min-h-[820px]">
       <div className="absolute inset-0">
@@ -52,7 +121,7 @@ export default function Hero() {
             Discover Dominican Talent Worldwide
           </p>
           <form onSubmit={handleSubmit} className="mx-auto mt-5 max-w-5xl">
-            <div className="flex flex-col overflow-hidden rounded-[1.35rem] bg-background-50 p-1.5 shadow-[0_14px_45px_rgba(0,0,0,0.25)] transition-shadow focus-within:shadow-[0_18px_55px_rgba(0,0,0,0.34)] lg:flex-row lg:items-center lg:rounded-full">
+            <div className="flex flex-col rounded-[1.35rem] bg-background-50 p-1.5 shadow-[0_14px_45px_rgba(0,0,0,0.25)] transition-shadow focus-within:shadow-[0_18px_55px_rgba(0,0,0,0.34)] lg:flex-row lg:items-center lg:rounded-full">
               <div className="flex items-center gap-1 rounded-full bg-background-100 p-1 lg:mr-1 flex-shrink-0">
                 {[
                   { value: "directory", label: "Directory", icon: "ri-map-pin-2-line" },
@@ -82,8 +151,43 @@ export default function Hero() {
                   placeholder={placeholder}
                   type="text"
                   value={query}
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={suggestionsOpen && suggestions.length > 0}
+                  aria-controls="home-search-suggestions"
                   onChange={(e) => setQuery(e.target.value)}
+                  onFocus={() => suggestions.length > 0 && setSuggestionsOpen(true)}
+                  onBlur={() => window.setTimeout(() => setSuggestionsOpen(false), 140)}
+                  onKeyDown={handleSearchKeyDown}
                 />
+                {suggestionsOpen && suggestions.length > 0 && (
+                  <div
+                    id="home-search-suggestions"
+                    role="listbox"
+                    className="absolute left-0 right-0 top-[calc(100%+0.65rem)] z-30 overflow-hidden rounded-2xl border border-background-200 bg-background-50 p-1.5 text-left shadow-[0_18px_45px_rgba(8,43,27,0.22)]"
+                  >
+                    {suggestions.map((suggestion, index) => (
+                      <button
+                        key={`${suggestion.href}-${index}`}
+                        type="button"
+                        role="option"
+                        aria-selected={activeSuggestion === index}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => selectSuggestion(suggestion)}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${activeSuggestion === index ? "bg-primary-50" : "hover:bg-background-100"}`}
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-100 text-primary-800">
+                          <i className={searchScope === "shop" ? "ri-shopping-bag-3-line" : "ri-map-pin-2-line"} aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-foreground-950">{suggestion.title}</span>
+                          <span className="block truncate text-[11px] text-foreground-500">{suggestion.meta}</span>
+                        </span>
+                        <i className="ri-arrow-right-up-line ml-auto text-primary-700" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex items-center justify-end gap-2 border-t border-background-200 pt-2 lg:border-t-0 lg:pl-2 lg:pt-0">
                 <Link

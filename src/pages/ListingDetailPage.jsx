@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
 import { getListingBySlug, getListings } from "../data/repository";
 import { Spinner, ErrorState } from "../components/ui/States";
 import ListingProfile from "../components/ListingProfile";
+import { rememberRecentlyViewed } from "../lib/recentlyViewed";
 
 const genericAmenities = ["Free Wi-Fi", "Wheelchair accessible", "Parking"];
 const genericHours = ["Mon–Sat 9:00 AM – 6:00 PM", "Sun Closed"];
@@ -20,6 +22,17 @@ export default function ListingDetailPage() {
 
   const loading = loadingFull || loadingList;
   const summary = allListings?.find((l) => l.slug === slug) || null;
+
+  useEffect(() => {
+    const listing = full || summary;
+    if (!listing) return;
+    rememberRecentlyViewed({
+      type: "listing",
+      slug: listing.slug || slug,
+      title: listing.title,
+      image: listing.image || listing.coverPhoto || listing.gallery?.[0]?.src || "",
+    });
+  }, [full, slug, summary]);
 
   if (loading) {
     return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;

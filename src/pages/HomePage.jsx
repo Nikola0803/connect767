@@ -6,11 +6,13 @@ import ShopTeaser from "../components/ShopTeaser";
 import Pricing from "../components/Pricing";
 import Blog from "../components/Blog";
 import CtaPartners from "../components/CtaPartners";
+import RecentlyViewed from "../components/RecentlyViewed";
 
 export default function HomePage() {
   return (
     <>
       <Hero />
+      <RecentlyViewed />
       <Featured />
       <div className="[content-visibility:auto] [contain-intrinsic-size:850px]">
         <Categories />

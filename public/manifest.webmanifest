@@ -1,0 +1,18 @@
+{
+  "name": "Connect767 — Dominica's Online Directory",
+  "short_name": "Connect767",
+  "description": "Discover Dominican businesses, professionals, services, products and opportunities worldwide.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffaf4",
+  "theme_color": "#082b1b",
+  "icons": [
+    {
+      "src": "/connect767-favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

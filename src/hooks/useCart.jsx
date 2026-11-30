@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { getAccountState, updateAccountState } from "../data/repository";
+import { getStoredToken } from "../lib/apiClient";
 
 /**
  * Cart state used to live entirely inside ShopPage.jsx's own useState —
@@ -44,8 +46,43 @@ export function CartProvider({ children }) {
   const itemsRef = useRef(items);
   const [isOpen, setIsOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
+  const [accountReady, setAccountReady] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    const hydrate = async () => {
+      setAccountReady(false);
+      if (!getStoredToken()) {
+        if (active) setAccountReady(true);
+        return;
+      }
+      try {
+        const state = await getAccountState();
+        if (!active) return;
+        const merged = [...(state?.cartItems || [])];
+        itemsRef.current.forEach((item) => {
+          const index = merged.findIndex((candidate) => candidate.key === item.key);
+          if (index === -1) merged.push(item);
+          else merged[index] = { ...merged[index], ...item, qty: Math.max(merged[index].qty || 1, item.qty || 1) };
+        });
+        itemsRef.current = merged;
+        setItems(merged);
+      } catch {
+        // Local cart remains fully usable while the CMS endpoint rolls out.
+      } finally {
+        if (active) setAccountReady(true);
+      }
+    };
+    hydrate();
+    window.addEventListener("c767-auth-changed", hydrate);
+    return () => {
+      active = false;
+      window.removeEventListener("c767-auth-changed", hydrate);
+    };
+  }, []);
+
+  useEffect(() => {
+    itemsRef.current = items;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     } catch {
@@ -53,6 +90,14 @@ export function CartProvider({ children }) {
          that case, same as before this fix, not worse */
     }
   }, [items]);
+
+  useEffect(() => {
+    if (!accountReady || !getStoredToken()) return undefined;
+    const timer = window.setTimeout(() => {
+      updateAccountState({ cartItems: itemsRef.current }).catch(() => {});
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [items, accountReady]);
 
   const addItem = (product, variation, qty = 1) => {
     const key = lineKey(product.slug, variation?.id);

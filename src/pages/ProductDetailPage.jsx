@@ -15,6 +15,7 @@ import { detectLegacySizeChart, explicitSizeChart } from "../lib/productSizeGuid
 import { ReadyMadeCaptureShield, ReadyMadeImageWatermark } from "../components/ready-made/ReadyMadeImageProtection";
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import { rememberRecentlyViewed } from "../lib/recentlyViewed";
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
@@ -35,6 +36,12 @@ export default function ProductDetailPage() {
 
   useEffect(() => {
     if (!product) return undefined;
+    rememberRecentlyViewed({
+      type: "product",
+      slug: product.slug || slug,
+      title: product.title,
+      image: product.image || product.gallery?.[0]?.src || "",
+    });
     let cancelled = false;
     const knownChart = product.sizeChart || explicitSizeChart(product.gallery);
     if (knownChart) {
@@ -48,7 +55,7 @@ export default function ProductDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [product]);
+  }, [product, slug]);
 
   const sizeChart = product?.sizeChart || detectedSizeChart;
 

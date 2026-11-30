@@ -214,6 +214,19 @@ export async function markCommunityNotificationsRead(ids = []) {
   return customClient.post("/community/notifications/read", { ids });
 }
 
+// Private account state keeps guest-friendly local cart/saves available on
+// every device after sign-in. The endpoint updates only fields supplied by a
+// caller so independent providers cannot overwrite one another.
+export async function getAccountState() {
+  if (!isLiveApi) return { savedListings: [], cartItems: [], updatedAt: "" };
+  return customClient.get("/account/state");
+}
+
+export async function updateAccountState(payload) {
+  if (!isLiveApi) return payload;
+  return customClient.post("/account/state", payload);
+}
+
 export async function deleteCommunityPost(postId) {
   if (!isLiveApi) return { deleted: true, id: postId };
   return customClient.del(`/community/posts/${postId}`);

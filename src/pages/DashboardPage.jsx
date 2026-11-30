@@ -16,6 +16,8 @@ import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
+import AccountOverview from "../components/dashboard/AccountOverview";
+import { bookingCalendarDownload } from "../lib/bookingCalendar";
 import {
   DASHBOARD_EYEBROW,
   DASHBOARD_PANEL,
@@ -245,6 +247,10 @@ export default function DashboardPage() {
 
           {error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
 
+          {(isDesignPreview || (!loading && !error)) && (
+            <AccountOverview listings={listings || []} bookings={bookings || []} />
+          )}
+
           {(isDesignPreview || (!loading && !error)) && showSellerWorkspace && (
             <VendorProductsPanel
               listings={storefrontListings}
@@ -469,6 +475,7 @@ export default function DashboardPage() {
                 {bookings.map((booking) => {
                   const paid = booking.paymentStatus === "paid";
                   const requiresPayment = booking.amountCents > 0;
+                  const calendarDownload = bookingCalendarDownload(booking);
                   return (
                     <div
                       key={booking.id}
@@ -543,6 +550,15 @@ export default function DashboardPage() {
                               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-primary-600 text-background-50 text-xs font-semibold"
                             >
                               <i className="ri-video-chat-line" /> Join meeting
+                            </a>
+                          )}
+                          {booking.status === "confirmed" && calendarDownload && (
+                            <a
+                              href={calendarDownload.href}
+                              download={calendarDownload.filename}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 transition hover:bg-primary-100"
+                            >
+                              <i className="ri-calendar-2-line" aria-hidden="true" /> Add to calendar
                             </a>
                           )}
                           {booking.status === "pending" && (!requiresPayment || paid) && (
