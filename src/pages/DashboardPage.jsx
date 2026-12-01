@@ -11,19 +11,16 @@ import {
   setBookingStatus,
 } from "../data/repository";
 import { isLiveApi } from "../lib/config";
-import Button from "../components/ui/Button";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
 import AccountOverview from "../components/dashboard/AccountOverview";
 import { bookingCalendarDownload } from "../lib/bookingCalendar";
-import {
-  DASHBOARD_EYEBROW,
-  DASHBOARD_PANEL,
-  DASHBOARD_SECTION_HEADING,
-  DASHBOARD_SECTION_SUBTITLE,
-} from "../components/dashboard/dashboardStyles";
+import { decodeEntities } from "../lib/mappers";
+import { DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
+
+const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(13rem,auto)]";
 
 const statusMeta = {
   publish: { label: "Live", className: "bg-primary-100 text-primary-800" },
@@ -188,14 +185,15 @@ export default function DashboardPage() {
 
   return (
     <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 pt-16 md:pt-20">
-      <div className="mx-auto grid max-w-7xl items-start gap-6 px-4 py-6 sm:px-6 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10 md:py-10 lg:px-10">
+      <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:py-9 lg:px-10">
         <AccountOverview showStorefront={showSellerWorkspace} />
         <div className="min-w-0 space-y-8" aria-labelledby="dashboard-title">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <h1 id="dashboard-title" className="text-3xl font-bold tracking-tight text-foreground-950">Dashboard</h1>
-            <Button to="/listings/submit" variant="primary" icon="ri-add-line">
+            <h1 id="dashboard-title" className="font-body text-3xl font-extrabold tracking-tight text-foreground-950 md:text-4xl">Dashboard</h1>
+            <Link to="/listings/submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
+              <i className="ri-add-line text-lg" aria-hidden="true" />
               Add listing
-            </Button>
+            </Link>
           </div>
           {!isLiveApi && !isDesignPreview && (
             <div className="mb-6 px-3.5 py-2.5 rounded-lg bg-secondary-100 border border-secondary-200 text-xs text-secondary-900 flex items-start gap-2">
@@ -213,48 +211,47 @@ export default function DashboardPage() {
           {error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
 
           <section id="my-listings" className="scroll-mt-24" aria-labelledby="my-listings-heading">
-            <h2 id="my-listings-heading" className="mb-3 text-xl font-semibold text-foreground-950">Your listings</h2>
+            <h2 id="my-listings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Your listings</h2>
 
           {(isDesignPreview || (!loading && !error)) && listings.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-background-300 p-10 text-center">
-              <div className="w-12 h-12 mx-auto flex items-center justify-center rounded-full bg-background-100 text-foreground-400 mb-4">
-                <i className="ri-store-2-line text-xl" />
-              </div>
-              <h3 className="font-heading text-lg font-medium text-foreground-950 mb-1.5">
-                No listings yet
-              </h3>
-              <p className="text-sm text-foreground-600 max-w-sm mx-auto mb-5">
-                Once you submit a business, it'll show up here — including anything still
-                awaiting review.
-              </p>
-
+            <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+              <h3 className="font-body font-semibold text-foreground-950">No listings yet</h3>
+              <p className="mt-1 text-sm text-foreground-600">Your submitted listings and their review status will appear here.</p>
             </div>
           )}
 
           {(isDesignPreview || (!loading && !error)) && listings.length > 0 && (
-            <ul className="divide-y divide-background-200 rounded-xl border border-background-200">
+            <div className={DASHBOARD_OVERVIEW_SURFACE}>
+            <div aria-hidden="true" className={`hidden gap-3 rounded-t-md border-b border-background-400 bg-background-100 px-4 py-2.5 text-sm font-bold text-foreground-950 lg:grid ${listingColumns}`}>
+              <span>Listing</span><span>Status</span><span>Location</span><span>Actions</span>
+            </div>
+            <ul className="divide-y divide-background-300">
               {listings.map((item) => {
                 const status = statusMeta[item.status] || statusMeta.draft;
                 return (
-                  <li key={item.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                  <li key={item.id} className={`grid gap-3 px-4 py-3 lg:items-center ${listingColumns}`}>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="break-words text-base font-semibold text-foreground-950">{item.title}</h3>
+                        <h3 className="break-words font-body text-base font-bold text-foreground-950">{item.title}</h3>
                         <TierBadge tier={item.tier} featured={item.featured} />
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span>
                       </div>
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-foreground-600">
-                        {item.location && <span><i className="ri-map-pin-line mr-1" aria-hidden="true" />{item.location}</span>}
-                        {item.category && <span>{item.category}</span>}
+                        {item.category && <span>{decodeEntities(item.category)}</span>}
                         {item.reviewCount > 0 && <span><i className="ri-star-fill mr-1 text-accent-500" aria-hidden="true" />{item.rating} ({item.reviewCount})</span>}
                       </div>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm font-semibold">
+                    <div><span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span></div>
+                    <div className={`min-w-0 break-words text-sm text-foreground-700 ${item.location ? "" : "hidden lg:block"}`}>
+                      {item.location ? <><i className="ri-map-pin-line mr-1 text-primary-700 lg:hidden" aria-hidden="true" />{item.location}</> : <span className="hidden lg:inline">—</span>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
                       <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}/edit`}>Edit listing</Link>
                       {item.viewUrl && <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}`}>View listing</Link>}
                       <details className="relative">
-                        <summary className="flex min-h-11 cursor-pointer items-center text-foreground-700">More actions</summary>
-                        <div className="w-36 rounded-lg border border-background-200 bg-background-50 p-1 lg:absolute lg:right-0 lg:z-10 lg:shadow-md">
+                        <summary className="flex min-h-11 min-w-8 cursor-pointer items-center justify-center rounded-md text-foreground-800 hover:bg-background-100" aria-label={`More actions for ${item.title}`}>
+                          <span aria-hidden="true" className="text-xl leading-none">⋯</span>
+                        </summary>
+                        <div className="absolute right-0 z-10 w-36 rounded-md border border-background-300 bg-background-50 p-1 shadow-sm">
                           <Link className="block rounded-md px-3 py-2 text-primary-800 hover:bg-primary-50" to={`/listings/${item.slug}/edit?managePlan=1`}>Manage plan</Link>
                         </div>
                       </details>
@@ -263,6 +260,7 @@ export default function DashboardPage() {
                 );
               })}
             </ul>
+            </div>
           )}
           </section>
 
@@ -278,27 +276,22 @@ export default function DashboardPage() {
 
           {!showScheduling && (isDesignPreview || (!loading && !error)) && (
             <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
-              <h2 id="dashboard-bookings-heading" className="mb-3 text-xl font-semibold text-foreground-950">Bookings</h2>
-              <p className="rounded-xl border border-background-200 p-4 text-sm text-foreground-600">Booking tools appear here once you enable bookings on a listing.</p>
+              <h2 id="dashboard-bookings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Bookings</h2>
+              <p className={`flex items-start gap-3 px-4 py-3 text-sm text-foreground-700 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+                <i className="ri-calendar-event-line text-lg leading-none text-primary-800" aria-hidden="true" />
+                Enable bookings on a listing to manage them here.
+              </p>
             </section>
           )}
 
           {showScheduling && (
-          <section id="bookings-rentals" className={`${DASHBOARD_PANEL} mt-6 scroll-mt-24 overflow-hidden`}>
-            <div className="flex items-start justify-between gap-4 border-b border-secondary-200 bg-gradient-to-r from-secondary-100/80 via-background-50 to-primary-50/70 px-5 py-6 sm:px-7">
-              <div>
-                <p className={DASHBOARD_EYEBROW}>Scheduling</p>
-                <h2 className={DASHBOARD_SECTION_HEADING}>Bookings &amp; rentals</h2>
-                <p className={DASHBOARD_SECTION_SUBTITLE}>
-                  Paid bookings confirm automatically. Free requests need your approval.
-                </p>
-              </div>
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-secondary-200 bg-secondary-100 text-xl text-secondary-900 shadow-sm">
-                <i className="ri-calendar-event-line" aria-hidden="true" />
-              </span>
+          <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
+            <div className="mb-3">
+              <h2 id="dashboard-bookings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Bookings &amp; rentals</h2>
+              <p className="mt-1 text-sm text-foreground-600">Paid bookings confirm automatically. Free requests need your approval.</p>
             </div>
 
-            <div className="p-5 sm:p-7">
+            <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
               <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {bookingListings.map((listing) => (
                   <Link
@@ -522,7 +515,7 @@ export default function DashboardPage() {
           </section>
           )}
           <section id="dashboard-settings" className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
-            <h2 id="dashboard-settings-heading" className="text-xl font-semibold text-foreground-950">Account settings</h2>
+            <h2 id="dashboard-settings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Account settings</h2>
             <div className="flex flex-col items-start text-sm font-semibold text-primary-800">
               <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
               {planListings.length === 1 && (

@@ -1,3 +1,7 @@
+export const DASHBOARD_OVERVIEW_HEADING = "font-body text-xl font-extrabold tracking-tight text-foreground-950";
+
+export const DASHBOARD_OVERVIEW_SURFACE = "rounded-md border border-background-400";
+
 export const DASHBOARD_EYEBROW =
   "font-label text-[10px] font-bold uppercase tracking-[0.2em] text-primary-700";
 

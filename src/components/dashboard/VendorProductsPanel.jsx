@@ -21,6 +21,8 @@ import {
 } from "../../lib/productInventory";
 import {
   DASHBOARD_EYEBROW,
+  DASHBOARD_OVERVIEW_HEADING,
+  DASHBOARD_OVERVIEW_SURFACE,
   DASHBOARD_PANEL,
   DASHBOARD_SECTION_HEADING,
   DASHBOARD_SECTION_SUBTITLE,
@@ -697,13 +699,13 @@ function SellerCenterSummary({ storefrontListing, products, orders, analytics, l
   return (
     <section aria-labelledby="storefront-heading">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id="storefront-heading" className="text-xl font-semibold text-foreground-950">Storefront</h2>
+        <h2 id="storefront-heading" className={DASHBOARD_OVERVIEW_HEADING}>Storefront</h2>
         <button type="button" aria-expanded={managementOpen} onClick={onToggleManagement} className="min-h-11 text-sm font-semibold text-primary-800 underline underline-offset-4">
           {managementOpen ? "Hide storefront tools" : "Manage storefront"}
         </button>
       </div>
 
-      <div className="grid grid-cols-3 divide-x divide-background-200 rounded-xl border border-background-200">
+      <div className={`grid grid-cols-3 divide-x divide-background-400 ${DASHBOARD_OVERVIEW_SURFACE}`}>
         <div className={metricClass}><strong className={valueClass}>{loading ? "…" : activeProducts}</strong><span className={labelClass}>Active products</span></div>
         <button type="button" onClick={onOpenOrders} className={`${metricClass} text-left hover:bg-primary-50 focus-visible:outline-primary-600`}>
           <strong className={valueClass}>{loading ? "…" : openOrders}</strong><span className={`${labelClass} underline underline-offset-4`}>Open orders</span>
