@@ -203,8 +203,8 @@ export default function DashboardPage() {
   }
 
   return (
-    <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 pt-16 md:pt-20">
-      <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:py-9 lg:px-10">
+    <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 px-3 pb-8 pt-16 sm:px-6 md:pt-20">
+      <div className={`mx-auto mt-4 grid max-w-7xl gap-5 p-3 sm:p-5 md:mt-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:p-7 ${DASHBOARD_OVERVIEW_SURFACE}`}>
         <AccountOverview showStorefront={showSellerWorkspace} activeHash={activeHash} />
         <div className="min-w-0 space-y-8">
           <div className="space-y-8" hidden={bookingsSelected}>
@@ -242,7 +242,7 @@ export default function DashboardPage() {
 
           {(isDesignPreview || (!loading && !error)) && listings.length > 0 && (
             <div className={DASHBOARD_OVERVIEW_SURFACE}>
-            <div aria-hidden="true" className={`hidden gap-3 rounded-t-md border-b border-background-400 bg-background-100 px-4 py-2.5 text-sm font-bold text-foreground-950 lg:grid ${listingColumns}`}>
+            <div aria-hidden="true" className={`hidden gap-3 rounded-t-[1.5rem] border-b border-background-200 bg-background-100 px-4 py-3 text-sm font-bold text-foreground-950 lg:grid ${listingColumns}`}>
               <span>Listing</span><span>Status</span><span>Location</span><span>Actions</span>
             </div>
             <ul className="divide-y divide-background-300">
@@ -292,7 +292,6 @@ export default function DashboardPage() {
             </div>
           )}
 
-          <AccountOrderHistory key={email || "preview"} preview={isDesignPreview} />
           </div>
 
           <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
@@ -539,9 +538,12 @@ export default function DashboardPage() {
           </>
           )}
           </section>
-          <section id="dashboard-settings" hidden={bookingsSelected} className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
-            <h2 id="dashboard-settings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Account settings</h2>
-            <div className="flex flex-col items-start text-sm font-semibold text-primary-800">
+          <div hidden={bookingsSelected}>
+            <AccountOrderHistory key={email || "preview"} preview={isDesignPreview} />
+          </div>
+          <section id="dashboard-settings" hidden={bookingsSelected} className="scroll-mt-24" aria-labelledby="dashboard-settings-heading">
+            <h2 id="dashboard-settings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Account settings</h2>
+            <div className={`flex flex-col items-start px-4 py-2 text-sm font-semibold text-primary-800 ${DASHBOARD_OVERVIEW_SURFACE}`}>
               <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
               {planListings.length === 1 && (
                 <Link

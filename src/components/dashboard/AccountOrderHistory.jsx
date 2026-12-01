@@ -30,7 +30,7 @@ function OrderRow({ order, preview }) {
 
   return (
     <details open={preview || undefined} className="group">
-      <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-background-100 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:text-primary-800 [&::-webkit-details-marker]:hidden">
         <span className="font-bold text-foreground-950">Order #{order.number}</span>
         {dateLabel && <time className="text-foreground-600" dateTime={order.date}>{dateLabel}</time>}
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge}`}>{decodeEntities(order.statusLabel)}</span>

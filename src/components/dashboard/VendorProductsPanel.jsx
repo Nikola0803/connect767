@@ -705,7 +705,7 @@ function SellerCenterSummary({ storefrontListing, products, orders, analytics, l
         </button>
       </div>
 
-      <div className={`grid grid-cols-3 divide-x divide-background-400 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+      <div className={`grid grid-cols-3 divide-x divide-background-200 ${DASHBOARD_OVERVIEW_SURFACE}`}>
         <div className={metricClass}><strong className={valueClass}>{loading ? "…" : activeProducts}</strong><span className={labelClass}>Active products</span></div>
         <button type="button" onClick={onOpenOrders} className={`${metricClass} text-left hover:bg-primary-50 focus-visible:outline-primary-600`}>
           <strong className={valueClass}>{loading ? "…" : openOrders}</strong><span className={`${labelClass} underline underline-offset-4`}>Open orders</span>
