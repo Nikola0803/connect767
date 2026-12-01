@@ -16,11 +16,13 @@ import TierBadge from "../components/ui/TierBadge";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
 import AccountOverview from "../components/dashboard/AccountOverview";
+import AccountOrderHistory from "../components/dashboard/AccountOrderHistory";
 import { bookingCalendarDownload } from "../lib/bookingCalendar";
 import { decodeEntities } from "../lib/mappers";
 import { DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
 
 const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(13rem,auto)]";
+const emptyBookings = [];
 
 const statusMeta = {
   publish: { label: "Live", className: "bg-primary-100 text-primary-800" },
@@ -47,15 +49,22 @@ const sellerCenterPreviewListing = {
 
 export default function DashboardPage() {
   const { isAuthenticated, email } = useAuth();
+  const [activeHash, setActiveHash] = useState(() => window.location.hash);
+  const bookingsSelected = activeHash === "#bookings-rentals";
+  const showBookingsView = bookingsSelected || !activeHash || activeHash === "#dashboard-overview";
+  const [searchParams] = useSearchParams();
+  const isDesignPreview = import.meta.env.DEV && searchParams.get("designPreview") === "1";
   const { data: loadedListings, loading, error, reload } = useAsync(() => getMyListings(), []);
   const {
-    data: bookings,
+    data: loadedBookings,
     loading: bookingsLoading,
     error: bookingsError,
     reload: reloadBookings,
-  } = useAsync(() => getMyBookings(), []);
-  const [searchParams] = useSearchParams();
-  const isDesignPreview = import.meta.env.DEV && searchParams.get("designPreview") === "1";
+  } = useAsync(
+    () => showBookingsView && isAuthenticated && !isDesignPreview ? getMyBookings() : Promise.resolve(emptyBookings),
+    [showBookingsView, isAuthenticated, isDesignPreview, email],
+  );
+  const bookings = loadedBookings || emptyBookings;
   const storefrontPreviewEnabled = searchParams.get("storefrontPreview") !== "0";
   const bookingPreviewEnabled = searchParams.get("bookingPreview") === "1";
   const listings = useMemo(
@@ -87,6 +96,17 @@ export default function DashboardPage() {
   );
   const allRejectedSelected = deletableRejectedBookings.length > 0
     && deletableRejectedBookings.every((booking) => selectedBookingIds.includes(booking.id));
+
+  useEffect(() => {
+    const updateActiveHash = () => setActiveHash(window.location.hash);
+    window.addEventListener("hashchange", updateActiveHash);
+    return () => window.removeEventListener("hashchange", updateActiveHash);
+  }, []);
+
+  useEffect(() => {
+    if (!activeHash) return;
+    document.getElementById(activeHash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [activeHash, loading, showScheduling, isDesignPreview]);
 
   useEffect(() => {
     if (!productListingId || !listings?.length) return;
@@ -186,8 +206,9 @@ export default function DashboardPage() {
   return (
     <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 pt-16 md:pt-20">
       <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:py-9 lg:px-10">
-        <AccountOverview showStorefront={showSellerWorkspace} />
-        <div className="min-w-0 space-y-8" aria-labelledby="dashboard-title">
+        <AccountOverview showStorefront={showSellerWorkspace} activeHash={activeHash} />
+        <div className="min-w-0 space-y-8">
+          <div className="space-y-8" hidden={bookingsSelected}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <h1 id="dashboard-title" className="font-body text-3xl font-extrabold tracking-tight text-foreground-950 md:text-4xl">Dashboard</h1>
             <Link to="/listings/submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
@@ -274,18 +295,25 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {!showScheduling && (isDesignPreview || (!loading && !error)) && (
-            <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
+          <AccountOrderHistory key={email || "preview"} preview={isDesignPreview} />
+          </div>
+
+          {showBookingsView && (
+          <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
+            {bookingsSelected && loading && !isDesignPreview && <CardSkeleton count={2} className="space-y-3" />}
+            {bookingsSelected && error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
+            {!showScheduling && (isDesignPreview || (!loading && !error)) && (
+              <>
               <h2 id="dashboard-bookings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Bookings</h2>
               <p className={`flex items-start gap-3 px-4 py-3 text-sm text-foreground-700 ${DASHBOARD_OVERVIEW_SURFACE}`}>
                 <i className="ri-calendar-event-line text-lg leading-none text-primary-800" aria-hidden="true" />
                 Enable bookings on a listing to manage them here.
               </p>
-            </section>
-          )}
+              </>
+            )}
 
           {showScheduling && (
-          <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
+          <>
             <div className="mb-3">
               <h2 id="dashboard-bookings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Bookings &amp; rentals</h2>
               <p className="mt-1 text-sm text-foreground-600">Paid bookings confirm automatically. Free requests need your approval.</p>
@@ -512,9 +540,11 @@ export default function DashboardPage() {
               </div>
             )}
             </div>
+          </>
+          )}
           </section>
           )}
-          <section id="dashboard-settings" className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
+          <section id="dashboard-settings" hidden={bookingsSelected} className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
             <h2 id="dashboard-settings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Account settings</h2>
             <div className="flex flex-col items-start text-sm font-semibold text-primary-800">
               <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
@@ -523,12 +553,12 @@ export default function DashboardPage() {
                   className="inline-flex min-h-11 items-center underline underline-offset-4"
                   to={`/listings/${planListings[0].slug}/edit?managePlan=1`}
                 >
-                  Upgrade or downgrade plan
+                  Upgrade or downgrade listing plan
                 </Link>
               )}
               {planListings.length > 1 && (
                 <details className="max-w-full">
-                  <summary className="cursor-pointer py-3 underline underline-offset-4">Upgrade or downgrade plan</summary>
+                  <summary className="cursor-pointer py-3 underline underline-offset-4">Upgrade or downgrade listing plan</summary>
                   <ul className="ml-3 border-l border-background-200 pl-3">
                     {planListings.map((listing) => (
                       <li key={listing.id || listing.slug}>

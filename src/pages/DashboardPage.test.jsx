@@ -1,0 +1,53 @@
+import { act, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import DashboardPage from "./DashboardPage";
+
+vi.mock("../hooks/useAuth", () => ({
+  useAuth: () => ({ isAuthenticated: false }),
+}));
+
+vi.mock("../data/repository", async (importOriginal) => ({
+  ...await importOriginal(),
+  getMyListings: vi.fn().mockResolvedValue([]),
+}));
+
+function selectSection(hash) {
+  act(() => {
+    window.history.replaceState(null, "", `/${hash}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+afterEach(() => window.history.replaceState(null, "", "/"));
+
+it("shows booking tools in Overview and Bookings and hides them in other sections", async () => {
+  render(
+    <MemoryRouter initialEntries={["/dashboard?designPreview=1&storefrontPreview=0&bookingPreview=1"]}>
+      <DashboardPage />
+    </MemoryRouter>,
+  );
+  await screen.findByText("Classic Connect767 T-Shirt");
+  const bookingHeading = () => screen.queryByRole("heading", { name: "Bookings & rentals" });
+  const editBookingLink = () => screen.queryByRole("link", { name: /edit appointments and bookings/i });
+
+  expect(bookingHeading()).toBeVisible();
+  expect(editBookingLink()).toBeVisible();
+  expect(screen.getByRole("link", { name: "Upgrade or downgrade listing plan" })).toHaveAttribute("href", "/listings/james-local-fruits/edit?managePlan=1");
+
+  for (const hash of ["#my-listings", "#shop-orders", "#uniform-orders", "#dashboard-settings"]) {
+    selectSection(hash);
+    expect(bookingHeading()).not.toBeInTheDocument();
+    expect(editBookingLink()).not.toBeInTheDocument();
+  }
+
+  selectSection("#bookings-rentals");
+  expect(bookingHeading()).toBeVisible();
+  expect(editBookingLink()).toBeVisible();
+  expect(screen.getByRole("link", { name: "Bookings" })).toHaveAttribute("aria-current", "location");
+  expect(screen.queryByRole("heading", { name: "Shop orders" })).not.toBeInTheDocument();
+
+  selectSection("#dashboard-overview");
+  expect(bookingHeading()).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Shop orders" })).toBeVisible();
+});

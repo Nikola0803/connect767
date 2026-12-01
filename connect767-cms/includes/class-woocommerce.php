@@ -68,6 +68,7 @@ class C767_WooCommerce
         C767_Ready_Made_Artwork::init();
 
         add_filter('woocommerce_email_enabled_customer_on_hold_order', [__CLASS__, 'disable_standard_quote_on_hold_email'], 20, 2);
+        add_action('woocommerce_order_status_changed', [__CLASS__, 'link_paid_hosted_order'], 10, 4);
 
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
     }
@@ -462,6 +463,12 @@ class C767_WooCommerce
      */
     public static function register_routes()
     {
+        register_rest_route(self::NAMESPACE_, '/account/orders', [
+            'methods' => 'GET',
+            'callback' => [__CLASS__, 'account_orders'],
+            'permission_callback' => [__CLASS__, 'can_view_account_orders'],
+        ]);
+
         register_rest_route(self::NAMESPACE_, '/checkout', [
             'methods' => 'POST',
             'callback' => [__CLASS__, 'checkout'],
@@ -491,6 +498,79 @@ class C767_WooCommerce
             'callback' => [__CLASS__, 'list_categories'],
             'permission_callback' => '__return_true',
         ]);
+    }
+
+    public static function can_view_account_orders(WP_REST_Request $request)
+    {
+        $user = C767_REST_Auth::user_from_request($request);
+        return is_wp_error($user) ? $user : true;
+    }
+
+    public static function account_orders(WP_REST_Request $request)
+    {
+        $user = C767_REST_Auth::user_from_request($request);
+        if (is_wp_error($user)) return $user;
+
+        $page = max(1, (int) $request->get_param('page'));
+        $result = wc_get_orders([
+            'customer_id' => (int) $user->ID,
+            'type' => 'shop_order',
+            'limit' => 15,
+            'paged' => $page,
+            'paginate' => true,
+            'orderby' => 'ID',
+            'order' => 'DESC',
+        ]);
+        $orders = [];
+        foreach ($result->orders as $order) {
+            if ((int) $order->get_customer_id() !== (int) $user->ID) continue;
+            $created = $order->get_date_created();
+            $items = [];
+            foreach ($order->get_items() as $item) {
+                $items[] = [
+                    'id' => $item->get_id(),
+                    'name' => $item->get_name(),
+                    'quantity' => $item->get_quantity(),
+                ];
+            }
+            $orders[] = [
+                'id' => $order->get_id(),
+                'number' => $order->get_order_number(),
+                'kind' => $order->get_meta('_c767_uniform_order') ? 'uniform' : 'shop',
+                'status' => $order->get_status(),
+                'statusLabel' => $order->get_meta('_c767_quote_request') === 'yes' && $order->has_status('on-hold')
+                    ? 'Quote requested'
+                    : wc_get_order_status_name($order->get_status()),
+                'date' => $created ? $created->date(DATE_ATOM) : null,
+                'total' => $order->get_total(),
+                'currency' => $order->get_currency(),
+                'shippingMethod' => $order->get_shipping_method(),
+                'items' => $items,
+            ];
+        }
+        $response = rest_ensure_response(['orders' => $orders, 'hasMore' => $page < $result->max_num_pages]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
+    }
+
+    public static function checkout_customer_id(WP_REST_Request $request)
+    {
+        if (!C767_JWT::bearer_token_from_request($request)) return 0;
+        $user = C767_REST_Auth::user_from_request($request);
+        return is_wp_error($user) ? 0 : (int) $user->ID;
+    }
+
+    // Keep WooCommerce's hosted payment page payable as a guest until it has been paid.
+    public static function link_paid_hosted_order($order_id, $from_status, $to_status, $order)
+    {
+        if (!$order instanceof WC_Order || !$order->is_paid()) return;
+        $customer_id = (int) $order->get_meta('_c767_hosted_checkout_customer');
+        if (!$customer_id) return;
+        if (!$order->get_customer_id() && get_user_by('id', $customer_id)) {
+            $order->set_customer_id($customer_id);
+        }
+        $order->delete_meta_data('_c767_hosted_checkout_customer');
+        $order->save();
     }
 
     public static function list_products(WP_REST_Request $request)
@@ -896,7 +976,7 @@ class C767_WooCommerce
      * Stripe, PayPal, and the hosted WooCommerce fallback all call this method
      * so customer addresses, shipping lines, taxes, and totals stay identical.
      */
-    public static function build_pending_order(array $items, $email, array $shipping, $allow_local_arrangement = false, array $order_context = [])
+    public static function build_pending_order(array $items, $email, array $shipping, $allow_local_arrangement = false, array $order_context = [], $customer_id = 0)
     {
         if (empty($items)) {
             return new WP_Error('c767_empty_cart', 'Cart is empty.', ['status' => 400]);
@@ -912,7 +992,7 @@ class C767_WooCommerce
             return $address;
         }
 
-        $order = wc_create_order();
+        $order = wc_create_order(['customer_id' => (int) $customer_id]);
         if (is_wp_error($order)) {
             return new WP_Error('c767_order_failed', $order->get_error_message(), ['status' => 400]);
         }
@@ -1539,6 +1619,11 @@ class C767_WooCommerce
             return $order;
         }
 
+        $customer_id = self::checkout_customer_id($request);
+        if ($customer_id) {
+            $order->update_meta_data('_c767_hosted_checkout_customer', $customer_id);
+            $order->save();
+        }
         do_action('c767_checkout_order_created', $order);
 
         return rest_ensure_response([
@@ -1573,7 +1658,8 @@ class C767_WooCommerce
                 'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
                 'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
                 'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
-            ]
+            ],
+            self::checkout_customer_id($request)
         );
         if (is_wp_error($order)) {
             return $order;
@@ -1633,7 +1719,8 @@ class C767_WooCommerce
                 'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
                 'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
                 'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
-            ]
+            ],
+            self::checkout_customer_id($request)
         );
         if (is_wp_error($order)) {
             return $order;

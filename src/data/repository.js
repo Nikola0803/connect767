@@ -1301,6 +1301,11 @@ export async function getMyVendorOrders() {
   return customClient.get("/vendor-orders/mine");
 }
 
+export async function getMyAccountOrders(page = 1) {
+  if (!isLiveApi) return { orders: [], hasMore: false };
+  return customClient.get("/account/orders", { page });
+}
+
 export async function updateMyVendorOrder(id, form) {
   if (!isLiveApi) return { id, ...form };
   return customClient.post(`/vendor-orders/${id}`, form);

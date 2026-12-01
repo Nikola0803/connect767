@@ -170,7 +170,7 @@ class C767_PayPal_Checkout
             'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
             'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
             'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
-        ]);
+        ], C767_WooCommerce::checkout_customer_id($request));
         if (is_wp_error($order)) {
             return $order;
         }
