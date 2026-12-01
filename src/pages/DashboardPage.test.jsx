@@ -37,6 +37,8 @@ it("keeps booking tools visible under every dashboard section and provides a ded
 
   expect(bookingHeading()).toBeVisible();
   expect(editBookingLink()).toBeVisible();
+  expect(screen.getByRole("link", { name: "Manage Plan", exact: true })).toHaveAttribute("href", "/listings/james-local-fruits/edit?managePlan=1");
+  expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Upgrade or downgrade listing plan" })).toHaveAttribute("href", "/listings/james-local-fruits/edit?managePlan=1");
 
   for (const hash of ["#my-listings", "#dashboard-storefront", "#shop-orders", "#uniform-orders", "#dashboard-settings"]) {

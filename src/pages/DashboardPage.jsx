@@ -21,7 +21,7 @@ import { bookingCalendarDownload } from "../lib/bookingCalendar";
 import { decodeEntities } from "../lib/mappers";
 import { DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
 
-const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(13rem,auto)]";
+const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(17rem,auto)]";
 const emptyBookings = [];
 
 const statusMeta = {
@@ -264,17 +264,15 @@ export default function DashboardPage() {
                     <div className={`min-w-0 break-words text-sm text-foreground-700 ${item.location ? "" : "hidden lg:block"}`}>
                       {item.location ? <><i className="ri-map-pin-line mr-1 text-primary-700 lg:hidden" aria-hidden="true" />{item.location}</> : <span className="hidden lg:inline">—</span>}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold">
                       <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}/edit`}>Edit listing</Link>
                       {item.viewUrl && <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}`}>View listing</Link>}
-                      <details className="relative">
-                        <summary className="flex min-h-11 min-w-8 cursor-pointer items-center justify-center rounded-md text-foreground-800 hover:bg-background-100" aria-label={`More actions for ${item.title}`}>
-                          <span aria-hidden="true" className="text-xl leading-none">⋯</span>
-                        </summary>
-                        <div className="absolute right-0 z-10 w-36 rounded-md border border-background-300 bg-background-50 p-1 shadow-sm">
-                          <Link className="block rounded-md px-3 py-2 text-primary-800 hover:bg-primary-50" to={`/listings/${item.slug}/edit?managePlan=1`}>Manage plan</Link>
-                        </div>
-                      </details>
+                      <Link
+                        className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md border border-primary-300 bg-primary-100 px-3 font-bold text-primary-900 hover:bg-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700"
+                        to={`/listings/${item.slug}/edit?managePlan=1`}
+                      >
+                        Manage Plan
+                      </Link>
                     </div>
                   </li>
                 );
