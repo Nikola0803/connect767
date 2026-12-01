@@ -51,7 +51,6 @@ export default function DashboardPage() {
   const { isAuthenticated, email } = useAuth();
   const [activeHash, setActiveHash] = useState(() => window.location.hash);
   const bookingsSelected = activeHash === "#bookings-rentals";
-  const showBookingsView = bookingsSelected || !activeHash || activeHash === "#dashboard-overview";
   const [searchParams] = useSearchParams();
   const isDesignPreview = import.meta.env.DEV && searchParams.get("designPreview") === "1";
   const { data: loadedListings, loading, error, reload } = useAsync(() => getMyListings(), []);
@@ -61,8 +60,8 @@ export default function DashboardPage() {
     error: bookingsError,
     reload: reloadBookings,
   } = useAsync(
-    () => showBookingsView && isAuthenticated && !isDesignPreview ? getMyBookings() : Promise.resolve(emptyBookings),
-    [showBookingsView, isAuthenticated, isDesignPreview, email],
+    () => isAuthenticated && !isDesignPreview ? getMyBookings() : Promise.resolve(emptyBookings),
+    [isAuthenticated, isDesignPreview, email],
   );
   const bookings = loadedBookings || emptyBookings;
   const storefrontPreviewEnabled = searchParams.get("storefrontPreview") !== "0";
@@ -298,7 +297,6 @@ export default function DashboardPage() {
           <AccountOrderHistory key={email || "preview"} preview={isDesignPreview} />
           </div>
 
-          {showBookingsView && (
           <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
             {bookingsSelected && loading && !isDesignPreview && <CardSkeleton count={2} className="space-y-3" />}
             {bookingsSelected && error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
@@ -543,7 +541,6 @@ export default function DashboardPage() {
           </>
           )}
           </section>
-          )}
           <section id="dashboard-settings" hidden={bookingsSelected} className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
             <h2 id="dashboard-settings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Account settings</h2>
             <div className="flex flex-col items-start text-sm font-semibold text-primary-800">

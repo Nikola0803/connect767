@@ -7,6 +7,10 @@ vi.mock("../hooks/useAuth", () => ({
   useAuth: () => ({ isAuthenticated: false }),
 }));
 
+vi.mock("../components/dashboard/VendorProductsPanel", () => ({
+  default: () => <h2>Storefront</h2>,
+}));
+
 vi.mock("../data/repository", async (importOriginal) => ({
   ...await importOriginal(),
   getMyListings: vi.fn().mockResolvedValue([]),
@@ -21,9 +25,9 @@ function selectSection(hash) {
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
-it("shows booking tools in Overview and Bookings and hides them in other sections", async () => {
+it("keeps booking tools visible under every dashboard section and provides a dedicated Bookings view", async () => {
   render(
-    <MemoryRouter initialEntries={["/dashboard?designPreview=1&storefrontPreview=0&bookingPreview=1"]}>
+    <MemoryRouter initialEntries={["/dashboard?designPreview=1&bookingPreview=1"]}>
       <DashboardPage />
     </MemoryRouter>,
   );
@@ -35,10 +39,10 @@ it("shows booking tools in Overview and Bookings and hides them in other section
   expect(editBookingLink()).toBeVisible();
   expect(screen.getByRole("link", { name: "Upgrade or downgrade listing plan" })).toHaveAttribute("href", "/listings/james-local-fruits/edit?managePlan=1");
 
-  for (const hash of ["#my-listings", "#shop-orders", "#uniform-orders", "#dashboard-settings"]) {
+  for (const hash of ["#my-listings", "#dashboard-storefront", "#shop-orders", "#uniform-orders", "#dashboard-settings"]) {
     selectSection(hash);
-    expect(bookingHeading()).not.toBeInTheDocument();
-    expect(editBookingLink()).not.toBeInTheDocument();
+    expect(bookingHeading()).toBeVisible();
+    expect(editBookingLink()).toBeVisible();
   }
 
   selectSection("#bookings-rentals");
