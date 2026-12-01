@@ -73,6 +73,7 @@ export default function DashboardPage() {
   );
   const storefrontListings = listings?.filter((listing) => listing?.sellProducts === true) || [];
   const bookingListings = listings?.filter((listing) => listing?.bookingEnabled === true) || [];
+  const planListings = listings?.filter((listing) => listing?.slug) || [];
   const showSellerWorkspace = storefrontListings.length > 0;
   const showScheduling = bookingListings.length > 0;
   const productListingId = searchParams.get("products") || "";
@@ -522,7 +523,34 @@ export default function DashboardPage() {
           )}
           <section id="dashboard-settings" className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
             <h2 id="dashboard-settings-heading" className="text-xl font-semibold text-foreground-950">Account settings</h2>
-            <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-800 underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
+            <div className="flex flex-col items-start text-sm font-semibold text-primary-800">
+              <Link className="inline-flex min-h-11 items-center underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
+              {planListings.length === 1 && (
+                <Link
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
+                  to={`/listings/${planListings[0].slug}/edit?managePlan=1`}
+                >
+                  Upgrade or downgrade plan
+                </Link>
+              )}
+              {planListings.length > 1 && (
+                <details className="max-w-full">
+                  <summary className="cursor-pointer py-3 underline underline-offset-4">Upgrade or downgrade plan</summary>
+                  <ul className="ml-3 border-l border-background-200 pl-3">
+                    {planListings.map((listing) => (
+                      <li key={listing.id || listing.slug}>
+                        <Link
+                          className="inline-flex min-h-11 items-center break-words py-2 underline underline-offset-4"
+                          to={`/listings/${listing.slug}/edit?managePlan=1`}
+                        >
+                          {listing.title}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           </section>
         </div>
       </div>
