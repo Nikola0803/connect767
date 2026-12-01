@@ -75,6 +75,7 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [analytics, setAnalytics] = useState(null);
+  const [managementOpen, setManagementOpen] = useState(Boolean(initialListingId || initialStorefrontListingId));
   const [activeTab, setActiveTab] = useState(initialStorefrontListingId ? "design" : initialListingId ? "products" : "overview");
   const productFormRef = useRef(null);
   const storefrontCandidates = useMemo(
@@ -124,8 +125,9 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
   }, [initialListingId, storefrontCandidates]);
 
   useEffect(() => {
-    if (initialStorefrontListingId) setActiveTab("design");
-    else if (initialListingId) setActiveTab("products");
+    if (!initialListingId && !initialStorefrontListingId) return;
+    setManagementOpen(true);
+    setActiveTab(initialStorefrontListingId ? "design" : "products");
   }, [initialListingId, initialStorefrontListingId]);
 
   useEffect(() => {
@@ -306,21 +308,18 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
         products={storefrontProducts}
         orders={orders}
         analytics={analytics}
+        loading={loading}
         activeTab={activeTab}
         onTabChange={setActiveTab}
+        managementOpen={managementOpen}
+        onToggleManagement={() => setManagementOpen((open) => !open)}
+        onOpenOrders={() => {
+          setActiveTab("orders");
+          setManagementOpen(true);
+        }}
       />
 
-      {activeTab === "overview" && (
-        <div className="mt-6 rounded-2xl border border-primary-100 bg-gradient-to-r from-primary-50/70 via-background-50 to-secondary-50/50 px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
-            <span className="inline-flex items-center gap-2 font-semibold text-primary-900">
-              <i className="ri-sparkling-2-line text-primary-700" />
-              Your storefront is ready to manage
-            </span>
-            <span>Use the tabs above to update products, design, readiness, and payouts.</span>
-          </div>
-        </div>
-      )}
+      <div hidden={!managementOpen}>
 
       {activeTab === "readiness" && (
         <div className="mt-8">
@@ -584,12 +583,11 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
           mode="payouts"
         />
       </div>
+      </>}
 
-      <div className="mb-5">
-        <p className={DASHBOARD_EYEBROW}>Transactions</p>
-        <h2 id="seller-orders" className={`scroll-mt-24 ${DASHBOARD_SECTION_HEADING}`}>Orders &amp; sales</h2>
-        <p className={DASHBOARD_SECTION_SUBTITLE}>Review purchases, fulfillment progress, and storefront payouts.</p>
-      </div>
+      {activeTab === "orders" && <section aria-labelledby="seller-orders" className="mt-6">
+        <h3 id="seller-orders" className="mb-3 text-lg font-semibold text-foreground-950">Store orders</h3>
+        {loading && <p role="status" className="text-sm text-foreground-600">Loading orders…</p>}
 
       {!loading && orders.length === 0 && (
         <p className="text-sm text-foreground-500 font-label">
@@ -607,9 +605,13 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
               className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5 rounded-xl border border-background-200/70 bg-background-50 p-4 sm:p-5"
             >
               <div className="flex-1 min-w-0">
-                <h3 className="font-heading text-base font-medium text-foreground-950">
-                  {o.productName}
-                </h3>
+                <p className="text-xs font-semibold text-foreground-600">Order #{o.id}</p>
+                <h4 className="mt-1 text-base font-semibold text-foreground-950">
+                  {o.productName || "Product unavailable"}
+                </h4>
+                <p className="mt-1 text-sm text-foreground-600">
+                  Quantity: {o.quantity || 1}{o.variantLabel && ` · ${o.variantLabel}`}
+                </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-600 font-label mt-1">
                   <span>{o.buyerName}</span>
                   <span>{o.buyerEmail}</span>
@@ -664,92 +666,82 @@ export default function VendorProductsPanel({ listings = [], initialListingId = 
           ))}
         </div>
       )}
-      </>}
+      </section>}
+      </div>
     </>
   );
 }
 
-function SellerCenterSummary({ storefrontListing, products, orders, analytics, activeTab, onTabChange }) {
+function SellerCenterSummary({ storefrontListing, products, orders, analytics, loading, activeTab, onTabChange, managementOpen, onToggleManagement, onOpenOrders }) {
   const activeProducts = products.filter((product) => product.active).length;
   const openOrders = orders.filter((order) => !["completed", "cancelled"].includes(order.fulfillmentStatus)).length;
   const grossSales = orders.reduce((total, order) => total + Number(order.amountCents || 0), 0);
   const tabs = [
-    ["overview", "Storefront Overview", "ri-store-2-line"],
-    ["products", "Products", "ri-box-3-line"],
-    ["design", "Edit Storefront", "ri-edit-line"],
-    ["readiness", "Store Readiness", "ri-checkbox-circle-line"],
-    ["payouts", "Payouts", "ri-wallet-3-line"],
+    ["overview", "Storefront Overview"],
+    ["orders", "Orders"],
+    ["products", "Products"],
+    ["design", "Edit Storefront"],
+    ["readiness", "Store Readiness"],
+    ["payouts", "Payouts"],
   ];
-  const metrics = [
-    ["ri-box-3-line", activeProducts, "Active Products"],
-    ["ri-shopping-bag-3-line", openOrders, "Open Orders"],
-    ["ri-eye-line", analytics?.storeViews ?? 0, "Store Visits"],
-    ["ri-bar-chart-line", analytics?.productViews ?? 0, "Product Views"],
-    ["ri-checkbox-circle-line", analytics?.orders ?? 0, "Paid Orders"],
-    ["ri-wallet-3-line", formatPrice(analytics?.payoutsCents ?? 0), "Your Payouts"],
+  const overviewMetrics = [
+    ["Store visits", analytics?.storeViews ?? 0],
+    ["Product views", analytics?.productViews ?? 0],
+    ["Paid orders", analytics?.orders ?? 0],
+    ["Your payouts", formatPrice(analytics?.payoutsCents ?? 0)],
   ];
-  const metricStyle = {
-    panel: "border-background-200 bg-background-50 hover:border-background-300 hover:shadow-[0_14px_34px_rgba(83,55,35,0.08)]",
-    icon: "bg-background-100 text-primary-800",
-  };
+  const valueClass = "block break-words text-lg font-semibold tabular-nums text-foreground-950 sm:text-xl";
+  const metricClass = "min-w-0 px-3 py-3 sm:px-4";
+  const labelClass = "mt-0.5 block text-xs text-foreground-600 sm:text-sm";
 
   return (
-    <section className={`${DASHBOARD_PANEL} mt-6 overflow-hidden border-secondary-200`}>
-      <div className="flex items-start justify-between gap-4 border-b border-secondary-200 bg-gradient-to-r from-secondary-100/80 via-background-50 to-primary-50/80 px-5 py-6 sm:px-7">
-        <div>
-          <p className={DASHBOARD_EYEBROW}>Seller workspace</p>
-          <h2 className={DASHBOARD_SECTION_HEADING}>Storefront overview</h2>
-          <p className={DASHBOARD_SECTION_SUBTITLE}>Manage your business and storefront in one place.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="hidden rounded-2xl border border-secondary-200 bg-background-50/85 px-4 py-2.5 text-right shadow-sm sm:block">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-foreground-400">Gross sales</p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums text-foreground-950">{formatPrice(grossSales)}</p>
-          </div>
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-primary-200 bg-primary-100 text-xl text-primary-800 shadow-sm"><i className="ri-store-2-line" /></span>
-        </div>
+    <section aria-labelledby="storefront-heading">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="storefront-heading" className="text-xl font-semibold text-foreground-950">Storefront</h2>
+        <button type="button" aria-expanded={managementOpen} onClick={onToggleManagement} className="min-h-11 text-sm font-semibold text-primary-800 underline underline-offset-4">
+          {managementOpen ? "Hide storefront tools" : "Manage storefront"}
+        </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 border-b border-secondary-200 bg-background-50/55 p-5 sm:grid-cols-3 sm:p-7 xl:grid-cols-6">
-        {metrics.map(([icon, value, label]) => (
-          <div key={label} className={`group flex min-h-24 flex-col justify-between rounded-2xl border p-3.5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 ${metricStyle.panel}`}>
-            <span className={`flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${metricStyle.icon}`}><i className={`${icon} text-lg`} /></span>
-            <div className="mt-3">
-              <p className="text-xl font-semibold tabular-nums text-foreground-950">{value}</p>
-              <p className="mt-1 text-xs font-medium text-foreground-500">{label}</p>
+      <div className="grid grid-cols-3 divide-x divide-background-200 rounded-xl border border-background-200">
+        <div className={metricClass}><strong className={valueClass}>{loading ? "…" : activeProducts}</strong><span className={labelClass}>Active products</span></div>
+        <button type="button" onClick={onOpenOrders} className={`${metricClass} text-left hover:bg-primary-50 focus-visible:outline-primary-600`}>
+          <strong className={valueClass}>{loading ? "…" : openOrders}</strong><span className={`${labelClass} underline underline-offset-4`}>Open orders</span>
+        </button>
+        <div className={metricClass}><strong className={valueClass}>{loading ? "…" : formatPrice(grossSales)}</strong><span className={labelClass}>Gross sales</span></div>
+      </div>
+
+      {managementOpen && (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Storefront management">
+              {tabs.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === id}
+                  onClick={() => onTabChange(id)}
+                  className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${activeTab === id ? "bg-primary-100 text-primary-900" : "text-foreground-700 hover:bg-background-100"}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
+            {storefrontListing?.slug && <Link to={`/listings/${storefrontListing.slug}/shop`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-primary-800 underline underline-offset-4">View Storefront</Link>}
           </div>
-        ))}
-      </div>
-
-      <div className="overflow-x-auto border-t border-secondary-200 bg-background-50/80 px-4 py-4 sm:px-7" role="tablist" aria-label="Storefront management">
-        <div className="flex min-w-max items-center gap-2">
-          {tabs.map(([id, label, icon]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === id}
-              onClick={() => onTabChange(id)}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition ${activeTab === id ? "bg-primary-600 text-white shadow-[0_8px_20px_rgba(31,112,78,0.22)]" : "border border-transparent text-foreground-600 hover:border-primary-200 hover:bg-primary-50 hover:text-primary-900"}`}
-            >
-              <i className={icon} />
-              {label}
-            </button>
-          ))}
-          {storefrontListing?.slug && (
-            <Link
-              to={`/listings/${storefrontListing.slug}/shop`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-primary-200 bg-primary-50 px-4 py-2.5 text-sm font-semibold text-primary-800 transition hover:border-primary-300 hover:bg-primary-100 hover:text-primary-950"
-            >
-              <i className="ri-external-link-line" />
-              View Storefront
-            </Link>
+          {activeTab === "overview" && (
+            <dl className="mt-2 grid grid-cols-2 gap-3 rounded-xl border border-background-200 p-4 sm:grid-cols-4">
+              {overviewMetrics.map(([label, value]) => (
+                <div key={label}>
+                  <dt className={labelClass}>{label}</dt>
+                  <dd className={valueClass}>{loading ? "…" : value}</dd>
+                </div>
+              ))}
+            </dl>
           )}
-        </div>
-      </div>
+        </>
+      )}
     </section>
   );
 }

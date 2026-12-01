@@ -29,7 +29,7 @@ describe("VendorProductsPanel storefront fees", () => {
     );
 
     expect(screen.queryByText(/shop dog/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Manage your business and storefront in one place.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Storefront" })).toBeInTheDocument();
   });
 
   const renderPanel = (props) => render(<MemoryRouter><VendorProductsPanel {...props} /></MemoryRouter>);
@@ -75,14 +75,17 @@ describe("VendorProductsPanel storefront fees", () => {
   it("discloses the fee and shows the seller's net payout", async () => {
     renderPanel({ listings: [{ id: 7, title: "Kalinago Tours", slug: "kalinago-tours", payoutConfigured: true, sellProducts: true }] });
 
+    fireEvent.click(screen.getByRole("button", { name: "Manage storefront" }));
     fireEvent.click(screen.getByRole("tab", { name: /^Products$/i }));
     expect(screen.getByText(/Connect767 retains 10% of each product price/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Payouts/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Open orders/i }));
+    expect(screen.getByRole("tab", { name: "Orders" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Island Gift Box")).toBeInTheDocument();
     const order = within(screen.getByRole("article", { name: "Order Island Gift Box" }));
     expect(order.getByText("−$10.00")).toBeInTheDocument();
     expect(order.getByText("$102.00")).toBeInTheDocument();
     expect(order.getByText(/Payout pending/i)).toBeInTheDocument();
+    expect(order.getByRole("combobox", { name: /Fulfillment status/i })).toBeInTheDocument();
   });
 
   it("warns sellers to configure payouts before offering products", async () => {
@@ -94,6 +97,8 @@ describe("VendorProductsPanel storefront fees", () => {
   it("switches between the storefront management tabs", async () => {
     renderPanel({ listings: [{ id: 7, title: "Kalinago Tours", slug: "kalinago-tours", payoutConfigured: true, sellProducts: true }] });
 
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Manage storefront" }));
     expect(screen.getByRole("tab", { name: /Storefront Overview/i })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -149,6 +154,6 @@ describe("VendorProductsPanel storefront fees", () => {
     });
 
     expect(container).toBeEmptyDOMElement();
-    expect(screen.queryByRole("heading", { name: /Storefront overview/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Storefront" })).not.toBeInTheDocument();
   });
 });

@@ -186,52 +186,16 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background-100/60 via-background-50 to-background-50 pt-16 md:pt-20">
-      <div className="relative w-full overflow-hidden border-b border-secondary-200 bg-gradient-to-br from-secondary-100 via-background-50 to-primary-50 px-4 py-7 md:px-8 md:py-8 lg:px-12">
-        <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-primary-200/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-28 left-1/3 h-56 w-56 rounded-full bg-secondary-300/25 blur-3xl" />
-        <div className="relative mx-auto flex max-w-6xl flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-4">
-            <span className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary-200 bg-primary-100 text-lg text-primary-800 shadow-sm">
-              <i className="ri-dashboard-line" aria-hidden="true" />
-            </span>
-            <div>
-              <p className={DASHBOARD_EYEBROW}>Account workspace</p>
-              <h1 className="mt-1 font-heading text-2xl font-semibold tracking-[-0.025em] text-foreground-950 md:text-3xl">Dashboard</h1>
-              <p className="mt-1 max-w-xl text-sm leading-relaxed text-foreground-600">
-                Manage your directory listings, storefront, and bookings in one place.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {(email || isDesignPreview) && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-secondary-200 bg-background-50/80 px-2.5 py-1 font-label text-[11px] font-medium text-foreground-600 shadow-sm">
-                    <i className="ri-user-line text-primary-700" aria-hidden="true" />
-                    {email || "seller@connect767.com"}
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50/90 px-2.5 py-1 text-[11px] font-semibold text-primary-800">
-                  <i className="ri-profile-line" /> {listings?.length || 0} listing{listings?.length === 1 ? "" : "s"}
-                </span>
-                {showSellerWorkspace && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50/90 px-2.5 py-1 text-[11px] font-semibold text-primary-800">
-                    <i className="ri-store-2-line" /> Storefront active
-                  </span>
-                )}
-                {showScheduling && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-secondary-200 bg-secondary-50/90 px-2.5 py-1 text-[11px] font-semibold text-secondary-900">
-                    <i className="ri-calendar-event-line" /> Bookings active
-                  </span>
-                )}
-              </div>
-            </div>
+    <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 pt-16 md:pt-20">
+      <div className="mx-auto grid max-w-7xl items-start gap-6 px-4 py-6 sm:px-6 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10 md:py-10 lg:px-10">
+        <AccountOverview showStorefront={showSellerWorkspace} />
+        <div className="min-w-0 space-y-8" aria-labelledby="dashboard-title">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <h1 id="dashboard-title" className="text-3xl font-bold tracking-tight text-foreground-950">Dashboard</h1>
+            <Button to="/listings/submit" variant="primary" icon="ri-add-line">
+              Add listing
+            </Button>
           </div>
-          <Button to="/listings/submit" variant="primary" icon="ri-add-line" className="shadow-[0_10px_26px_rgba(31,112,78,0.18)]">
-            Add another listing
-          </Button>
-        </div>
-      </div>
-
-      <div className="w-full px-4 py-8 md:px-8 md:py-10 lg:px-12">
-        <div className="mx-auto max-w-6xl">
           {!isLiveApi && !isDesignPreview && (
             <div className="mb-6 px-3.5 py-2.5 rounded-lg bg-secondary-100 border border-secondary-200 text-xs text-secondary-900 flex items-start gap-2">
               <i className="ri-flask-line mt-0.5 flex-shrink-0" />
@@ -247,28 +211,8 @@ export default function DashboardPage() {
 
           {error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
 
-          {(isDesignPreview || (!loading && !error)) && (
-            <AccountOverview listings={listings || []} bookings={bookings || []} />
-          )}
-
-          {(isDesignPreview || (!loading && !error)) && showSellerWorkspace && (
-            <VendorProductsPanel
-              listings={storefrontListings}
-              initialListingId={productListingId}
-              initialStorefrontListingId={storefrontListingId}
-            />
-          )}
-
-          <section id="my-listings" className={`${DASHBOARD_PANEL} mt-6 scroll-mt-24 overflow-hidden`}>
-            <div className="flex items-start justify-between gap-4 border-b border-secondary-200 bg-gradient-to-r from-secondary-100/80 via-background-50 to-primary-50/70 px-5 py-6 sm:px-7">
-              <div>
-                <p className={DASHBOARD_EYEBROW}>Directory listings</p>
-                <h2 className={DASHBOARD_SECTION_HEADING}>Directory listings overview</h2>
-                <p className={DASHBOARD_SECTION_SUBTITLE}>Edit your public directory information or open the published profile.</p>
-              </div>
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-secondary-200 bg-secondary-100 text-xl text-secondary-900 shadow-sm"><i className="ri-profile-line" /></span>
-            </div>
-            <div className="p-5 sm:p-7">
+          <section id="my-listings" className="scroll-mt-24" aria-labelledby="my-listings-heading">
+            <h2 id="my-listings-heading" className="mb-3 text-xl font-semibold text-foreground-950">Your listings</h2>
 
           {(isDesignPreview || (!loading && !error)) && listings.length === 0 && (
             <div className="rounded-2xl border border-dashed border-background-300 p-10 text-center">
@@ -282,104 +226,61 @@ export default function DashboardPage() {
                 Once you submit a business, it'll show up here — including anything still
                 awaiting review.
               </p>
-              <Button to="/listings/submit" variant="primary" icon="ri-add-line">
-                Add your first listing
-              </Button>
+
             </div>
           )}
 
           {(isDesignPreview || (!loading && !error)) && listings.length > 0 && (
-            <div className="space-y-3">
+            <ul className="divide-y divide-background-200 rounded-xl border border-background-200">
               {listings.map((item) => {
                 const status = statusMeta[item.status] || statusMeta.draft;
                 return (
-                  <div
-                    key={item.id}
-                    className="flex flex-col gap-5 rounded-2xl border border-background-200 bg-background-50 p-4 transition duration-200 hover:-translate-y-0.5 hover:border-background-300 hover:shadow-[0_18px_48px_rgba(83,55,35,0.08)] sm:p-5"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                        <h3 className="font-heading text-base font-medium text-foreground-950 truncate">
-                          {item.title}
-                        </h3>
+                  <li key={item.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="break-words text-base font-semibold text-foreground-950">{item.title}</h3>
                         <TierBadge tier={item.tier} featured={item.featured} />
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${status.className}`}
-                        >
-                          {status.label}
-                        </span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-600 font-label">
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-foreground-600">
+                        {item.location && <span><i className="ri-map-pin-line mr-1" aria-hidden="true" />{item.location}</span>}
                         {item.category && <span>{item.category}</span>}
-                        {item.location && (
-                          <span className="flex items-center gap-1">
-                            <i className="ri-map-pin-line" />
-                            {item.location}
-                          </span>
-                        )}
-                        <span className="flex items-center gap-1">
-                          <i className="ri-star-fill text-accent-500" />
-                          {item.rating} ({item.reviewCount})
-                        </span>
+                        {item.reviewCount > 0 && <span><i className="ri-star-fill mr-1 text-accent-500" aria-hidden="true" />{item.rating} ({item.reviewCount})</span>}
                       </div>
                     </div>
-                    <div className="grid w-full gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <Link
-                        to={`/listings/${item.slug}/edit`}
-                        className="group flex min-h-20 flex-col justify-between rounded-2xl border border-background-200 bg-background-50 p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-background-300 hover:shadow-[0_14px_34px_rgba(83,55,35,0.08)]"
-                      >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-100 text-lg text-primary-800"><i className="ri-file-edit-line" /></span>
-                        <span className="mt-3 flex items-center justify-between gap-3 text-sm font-semibold text-foreground-950">
-                          Edit directory
-                          <i className="ri-arrow-right-line text-primary-700 transition group-hover:translate-x-0.5" />
-                        </span>
-                      </Link>
-                      {item.viewUrl ? (
-                        <Link
-                          to={`/listings/${item.slug}`}
-                          className="group flex min-h-20 flex-col justify-between rounded-2xl border border-background-200 bg-background-50 p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-background-300 hover:shadow-[0_14px_34px_rgba(83,55,35,0.08)]"
-                        >
-                          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondary-100 text-lg text-secondary-800"><i className="ri-eye-line" /></span>
-                          <span className="mt-3 flex items-center justify-between gap-3 text-sm font-semibold text-foreground-950">
-                            View listing
-                            <i className="ri-arrow-right-line text-secondary-700 transition group-hover:translate-x-0.5" />
-                          </span>
-                        </Link>
-                      ) : (
-                        <span className="flex min-h-24 flex-col justify-between rounded-2xl border border-background-200 bg-background-100/70 p-4 text-foreground-500">
-                          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-background-200 text-lg"><i className="ri-time-line" /></span>
-                          <span className="mt-3 text-sm font-semibold">Pending review</span>
-                        </span>
-                      )}
-                      <Link
-                        to={`/listings/${item.slug}/edit?managePlan=1`}
-                        className="group flex min-h-20 flex-col justify-between rounded-2xl border border-background-200 bg-background-50 p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-background-300 hover:shadow-[0_14px_34px_rgba(83,55,35,0.08)]"
-                      >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-200/70 text-lg text-primary-900"><i className="ri-arrow-up-down-line" /></span>
-                        <span className="mt-3 flex items-center justify-between gap-3 text-sm font-semibold text-foreground-950">
-                          Upgrade or Downgrade Listing
-                          <i className="ri-arrow-right-line text-primary-700 transition group-hover:translate-x-0.5" />
-                        </span>
-                      </Link>
-                      <Link
-                        to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}
-                        className="group flex min-h-20 flex-col justify-between rounded-2xl border border-background-200 bg-background-50 p-3.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-background-300 hover:shadow-[0_14px_34px_rgba(83,55,35,0.08)]"
-                      >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondary-200/70 text-lg text-secondary-900"><i className="ri-lock-password-line" /></span>
-                        <span className="mt-3 flex items-center justify-between gap-3 text-sm font-semibold text-foreground-950">
-                          Reset Account Password
-                          <i className="ri-arrow-right-line text-secondary-700 transition group-hover:translate-x-0.5" />
-                        </span>
-                      </Link>
+                    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm font-semibold">
+                      <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}/edit`}>Edit listing</Link>
+                      {item.viewUrl && <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}`}>View listing</Link>}
+                      <details className="relative">
+                        <summary className="flex min-h-11 cursor-pointer items-center text-foreground-700">More actions</summary>
+                        <div className="w-36 rounded-lg border border-background-200 bg-background-50 p-1 lg:absolute lg:right-0 lg:z-10 lg:shadow-md">
+                          <Link className="block rounded-md px-3 py-2 text-primary-800 hover:bg-primary-50" to={`/listings/${item.slug}/edit?managePlan=1`}>Manage plan</Link>
+                        </div>
+                      </details>
                     </div>
-                  </div>
+                  </li>
                 );
               })}
+            </ul>
+          )}
+          </section>
+
+          {showSellerWorkspace && (
+            <div id="dashboard-storefront" className="scroll-mt-24">
+              <VendorProductsPanel
+                listings={storefrontListings}
+                initialListingId={productListingId}
+                initialStorefrontListingId={storefrontListingId}
+              />
             </div>
           )}
 
-            </div>
-          </section>
+          {!showScheduling && (isDesignPreview || (!loading && !error)) && (
+            <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
+              <h2 id="dashboard-bookings-heading" className="mb-3 text-xl font-semibold text-foreground-950">Bookings</h2>
+              <p className="rounded-xl border border-background-200 p-4 text-sm text-foreground-600">Booking tools appear here once you enable bookings on a listing.</p>
+            </section>
+          )}
 
           {showScheduling && (
           <section id="bookings-rentals" className={`${DASHBOARD_PANEL} mt-6 scroll-mt-24 overflow-hidden`}>
@@ -619,6 +520,10 @@ export default function DashboardPage() {
             </div>
           </section>
           )}
+          <section id="dashboard-settings" className="scroll-mt-24 border-t border-background-200 pt-5" aria-labelledby="dashboard-settings-heading">
+            <h2 id="dashboard-settings-heading" className="text-xl font-semibold text-foreground-950">Account settings</h2>
+            <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-800 underline underline-offset-4" to={`/auth/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ""}`}>Reset account password</Link>
+          </section>
         </div>
       </div>
     </div>
