@@ -3,7 +3,34 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const shopDirectory = path.join(root, "dist", "shop");
+const dist = path.join(root, "dist");
+const shopDirectory = path.join(dist, "shop");
+const publicPages = JSON.parse(await fs.readFile(path.join(root, "src", "data", "seo-pages.json"), "utf8"));
+const schemaPattern = /<script id="connect767-route-schema" type="application\/ld\+json">(.*?)<\/script>/s;
+
+function schemaGraph(html, file) {
+  const match = html.match(schemaPattern);
+  if (!match) throw new Error(`Missing structured data in ${file}`);
+  return JSON.parse(match[1])["@graph"] || [];
+}
+
+function checkBreadcrumb(html, file) {
+  const breadcrumb = schemaGraph(html, file).find((node) => node["@type"] === "BreadcrumbList");
+  const entries = breadcrumb?.itemListElement;
+  if (!Array.isArray(entries) || entries.length < 2) throw new Error(`Missing breadcrumb trail in ${file}`);
+  for (const [index, entry] of entries.entries()) {
+    const name = entry?.name?.trim() || entry?.item?.name?.trim();
+    if (!name) throw new Error(`Missing breadcrumb name at position ${index + 1} in ${file}`);
+  }
+}
+
+const breadcrumbRoutes = Object.keys(publicPages).filter((route) => route !== "/");
+for (const route of breadcrumbRoutes) {
+  const file = path.join(dist, route.slice(1), "index.html");
+  checkBreadcrumb(await fs.readFile(file, "utf8"), file);
+}
+console.log(`Validated breadcrumb names for ${breadcrumbRoutes.length} generated public pages.`);
+
 const entries = await fs.readdir(shopDirectory, { withFileTypes: true });
 let checked = 0;
 
@@ -17,10 +44,7 @@ for (const entry of entries) {
     if (error?.code === "ENOENT") continue;
     throw error;
   }
-  const match = html.match(/<script id="connect767-route-schema" type="application\/ld\+json">(.*?)<\/script>/s);
-  if (!match) throw new Error(`Missing structured data in ${file}`);
-  const schema = JSON.parse(match[1]);
-  const product = schema["@graph"]?.find((node) => node["@type"] === "Product");
+  const product = schemaGraph(html, file).find((node) => node["@type"] === "Product");
   if (!product) continue;
   const missing = [
     !product.name && "name",

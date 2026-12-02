@@ -208,7 +208,7 @@ function setStructuredData(pathname, meta, canonical) {
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: "Connect767", item: `${SITE_URL}/` },
-        { "@type": "ListItem", position: 2, name: meta.label, item: canonical },
+        { "@type": "ListItem", position: 2, name: meta.label?.trim() || meta.title, item: canonical },
       ],
     });
   }

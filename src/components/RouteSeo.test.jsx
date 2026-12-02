@@ -32,6 +32,15 @@ afterEach(() => {
 });
 
 describe("RouteSeo", () => {
+  it("names the Community breadcrumb", () => {
+    renderRoute("/community");
+    const breadcrumb = schemaGraph().find((item) => item["@type"] === "BreadcrumbList");
+    expect(breadcrumb.itemListElement).toEqual([
+      { "@type": "ListItem", position: 1, name: "Connect767", item: "https://connect767.com/" },
+      { "@type": "ListItem", position: 2, name: "Community", item: "https://connect767.com/community" },
+    ]);
+  });
+
   it("publishes one consistently named shop destination in primary navigation metadata", async () => {
     renderRoute("/");
     await waitFor(() => expect(document.title).toBe("Connect767 | Dominica’s Online Directory"));

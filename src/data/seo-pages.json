@@ -11,7 +11,8 @@
   },
   "/community": {
     "title": "Business Community | Connect767",
-    "description": "Share business updates, offers, events and conversations with the Connect767 community."
+    "description": "Share business updates, offers, events and conversations with the Connect767 community.",
+    "label": "Community"
   },
   "/shop": {
     "title": "Shop Dominican Products & Apparel | Connect767",
