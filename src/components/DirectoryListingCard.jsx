@@ -151,7 +151,7 @@ function Cover({ listing, listView = false }) {
   const imageAlt = `${listing.title} — ${industryLabel(listing)}`;
   return (
     <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64" : "m-2 mb-0"}`}>
-      <div className={`w-full overflow-hidden bg-background-100 ${listView ? "h-52 sm:h-full" : "aspect-[16/9]"}`}>
+      <div className={`w-full overflow-hidden bg-background-100 ${listView ? "h-52 sm:h-full" : "aspect-[16/10]"}`}>
         {listing.image && showFullImage ? (
           <div className="relative h-full w-full overflow-hidden bg-background-100">
             <img

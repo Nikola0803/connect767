@@ -193,7 +193,7 @@ describe("DirectoryListingCard parent category", () => {
     });
 
     expect(fallbackCover).toBeInTheDocument();
-    expect(fallbackCover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
+    expect(fallbackCover.closest(".aspect-\\[16\\/10\\]")).toBeInTheDocument();
     expect(fallbackCover.querySelector("img")).toHaveClass("object-cover", "listing-cover-media");
     expect(fallbackCover.querySelector("img")).toHaveAttribute(
       "src",
