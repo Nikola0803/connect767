@@ -209,7 +209,7 @@ export default function DashboardPage() {
         <div className="min-w-0 space-y-8">
           <div className="space-y-8" hidden={bookingsSelected}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <h1 id="dashboard-title" className="font-body text-3xl font-extrabold tracking-tight text-foreground-950 md:text-4xl">Dashboard</h1>
+            <h1 id="dashboard-title" className="font-heading text-3xl font-semibold leading-tight text-foreground-950 md:text-4xl">Dashboard</h1>
             <Link to="/listings/submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
               <i className="ri-add-line text-lg" aria-hidden="true" />
               Add listing
