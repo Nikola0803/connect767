@@ -1,10 +1,10 @@
 export const DASHBOARD_OVERVIEW_HEADING = "font-body text-xl font-extrabold tracking-tight text-foreground-950";
 
-export const DASHBOARD_OVERVIEW_SURFACE = [
-  "relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)]",
-  "before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:z-10 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400",
-  "transition-[border-color,box-shadow] duration-300 hover:border-primary-200 hover:shadow-[0_16px_40px_rgba(31,112,78,0.11)] focus-within:border-primary-200 motion-reduce:transition-none",
-].join(" ");
+export const DASHBOARD_OVERVIEW_SURFACE =
+  "relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)]";
+
+export const DASHBOARD_FRAME_ACCENT =
+  "before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:z-10 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400";
 
 export const DASHBOARD_EYEBROW =
   "font-label text-[10px] font-bold uppercase tracking-[0.2em] text-primary-700";

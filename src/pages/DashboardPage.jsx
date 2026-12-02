@@ -19,7 +19,7 @@ import AccountOverview from "../components/dashboard/AccountOverview";
 import AccountOrderHistory from "../components/dashboard/AccountOrderHistory";
 import { bookingCalendarDownload } from "../lib/bookingCalendar";
 import { decodeEntities } from "../lib/mappers";
-import { DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
+import { DASHBOARD_FRAME_ACCENT, DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
 
 const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(17rem,auto)]";
 const emptyBookings = [];
@@ -204,7 +204,7 @@ export default function DashboardPage() {
 
   return (
     <div id="dashboard-overview" className="min-h-screen scroll-mt-20 bg-background-50 px-3 pb-8 pt-16 sm:px-6 md:pt-20">
-      <div className={`mx-auto mt-4 grid max-w-7xl gap-5 p-3 sm:p-5 md:mt-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:p-7 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+      <div className={`mx-auto mt-4 grid max-w-7xl gap-5 p-3 sm:p-5 md:mt-6 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8 md:p-7 ${DASHBOARD_OVERVIEW_SURFACE} ${DASHBOARD_FRAME_ACCENT}`}>
         <AccountOverview showStorefront={showSellerWorkspace} activeHash={activeHash} />
         <div className="min-w-0 space-y-8">
           <div className="space-y-8" hidden={bookingsSelected}>
