@@ -33,7 +33,7 @@ describe("ShopPage URL navigation", () => {
     expect(screen.queryByText("Ready-Made Sports")).not.toBeInTheDocument();
     expect(screen.queryByText("Ready Kit")).not.toBeInTheDocument();
     expect(screen.getByText("Shop Shirt")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Pre-Design Uniforms" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pre-Design Uniforms" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ready-Made Designs" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Design Uniforms" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open cart" })).not.toBeInTheDocument();

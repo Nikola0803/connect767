@@ -179,7 +179,10 @@ export default function ShopPage() {
           </form>
 
           <div className="mt-3 pt-3 border-t border-background-200/70 flex items-center gap-2 overflow-x-auto no-scrollbar">
-            {(isReadyMadePage ? readyMadeCategories : (shopCategories || [])).map((cat) => {
+            {(isReadyMadePage
+              ? readyMadeCategories
+              : (shopCategories || []).filter((cat) => cat.slug !== "ready-made-designs")
+            ).map((cat) => {
               const isActive = isReadyMadePage ? readyMadeCategory === cat.slug : activeCategory === cat.slug;
               return (
                 <button
@@ -194,7 +197,7 @@ export default function ShopPage() {
                   }`}
                 >
                   <i className={`${cat.icon} text-sm`} />
-                  {cat.slug === "ready-made-designs" ? "Pre-Design Uniforms" : cat.label}
+                  {cat.label}
                 </button>
               );
             })}
