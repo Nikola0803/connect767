@@ -3217,7 +3217,6 @@ export function ReviewOrderTool({
   const [checkoutError, setCheckoutError] = useState(null);
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
-  const [quoteContactRequested, setQuoteContactRequested] = useState(false);
   const [cardSession, setCardSession] = useState(null);
   const [startingCard, setStartingCard] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
@@ -3230,7 +3229,7 @@ export function ReviewOrderTool({
     club: shipping.company || "",
     notes: "",
   };
-  const showOrderContact = useDifferentOrderContact || quoteContactRequested;
+  const showOrderContact = useDifferentOrderContact;
   const checkoutContact = showOrderContact ? contact : shippingContact;
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(checkoutContact.email.trim());
   const contactNameValid = checkoutContact.name.trim().length > 1;
@@ -3774,11 +3773,11 @@ export function ReviewOrderTool({
           type="button"
           variant="secondary"
           disabled={!minimumKitsMet || submitting}
-          onClick={() => (showOrderContact ? onRequestQuote() : setQuoteContactRequested(true))}
+          onClick={onRequestQuote}
           icon="ri-file-list-3-line"
           className="w-full"
         >
-          {submitting ? "Submitting…" : quoteContactRequested ? "Send quote request" : "Request a quote instead"}
+          {submitting ? "Submitting…" : "Request a quote instead"}
         </Button>
         <p className="mt-2 text-center text-[10px] font-label leading-relaxed text-foreground-400">Payments are processed securely by Stripe or PayPal. The production team confirms artwork before manufacturing.</p>
       </div>

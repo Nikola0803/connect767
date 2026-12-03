@@ -482,8 +482,7 @@ describe("required uniform fit selection", () => {
     expect(screen.queryByRole("heading", { name: "Order contact" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Request a quote instead" })[0]);
-    expect(screen.getAllByRole("heading", { name: /Order contact/ }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Send quote request" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: "Order contact" })).not.toBeInTheDocument();
   });
 
   it("offers Short or Long for each player when Mixed Sleeve Team Order is selected", () => {
