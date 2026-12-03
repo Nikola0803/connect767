@@ -108,9 +108,11 @@ describe("custom uniform payment consent", () => {
     renderOrder();
     await calculate();
 
+    const checkoutTitle = document.title;
     fireEvent.click(screen.getByRole("button", { name: "Generate Official Quote" }));
     const dialog = screen.getByRole("dialog", { name: "Uniform Quote" });
     expect(dialog).toBeVisible();
+    expect(dialog.parentElement).toBe(document.body);
     expect(screen.getByAltText("Connect767")).toHaveAttribute("src", "/connect767-ai-logo-transparent.png");
     expect(dialog).toHaveTextContent("support@connect767.com");
     expect(dialog).toHaveTextContent("862-253-2076");
@@ -129,10 +131,16 @@ describe("custom uniform payment consent", () => {
     });
     expect(await screen.findByText("Official quote emailed to Connect767 Support with the PDF attached.")).toBeVisible();
 
+    const { quoteReference } = mocks.emailQuote.mock.calls[0][0];
+    window.print.mockImplementationOnce(() => {
+      expect(document.title).toMatch(/^Connect767-Official-Quote-\d{4}-\d{2}-\d{2}-C767-/);
+      expect(document.title.endsWith(quoteReference)).toBe(true);
+    });
     fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
     expect(window.print).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Uniform Quote" })).not.toBeInTheDocument();
+    expect(document.title).toBe(checkoutTitle);
   });
 
   it("shows the flat US$60 Dominica pickup-service charge", () => {
