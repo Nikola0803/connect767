@@ -481,6 +481,12 @@ class C767_WooCommerce
             'permission_callback' => '__return_true',
         ]);
 
+        register_rest_route(self::NAMESPACE_, '/checkout/coupon', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'validate_coupon'],
+            'permission_callback' => '__return_true',
+        ]);
+
         register_rest_route(self::NAMESPACE_, '/checkout/quote', [
             'methods' => 'POST',
             'callback' => [__CLASS__, 'quote_request_checkout'],
@@ -1172,6 +1178,11 @@ class C767_WooCommerce
         $order->set_address($billing, 'billing');
         $order->set_address($address, 'shipping');
         $order->update_meta_data('Connect767 Store', self::normalize_store_market($address['country']) === 'dominica' ? 'Dominica' : 'United States');
+        $coupon_result = self::apply_coupon_to_order($order, $order_context['couponCode'] ?? '');
+        if (is_wp_error($coupon_result)) {
+            $order->delete(true);
+            return $coupon_result;
+        }
         $order->calculate_totals(false);
 
         if ($allow_local_arrangement && $address['country'] === 'DM') {
@@ -1214,6 +1225,72 @@ class C767_WooCommerce
         $order->save();
 
         return $order;
+    }
+
+    private static function apply_coupon_to_order(WC_Order $order, $coupon_code)
+    {
+        $coupon_code = wc_format_coupon_code(wp_unslash((string) $coupon_code));
+        if ($coupon_code === '') return true;
+
+        $coupon = new WC_Coupon($coupon_code);
+        if (!$coupon->get_id()) {
+            return new WP_Error('c767_invalid_coupon', 'That coupon code is not valid.', ['status' => 400]);
+        }
+        $result = $order->apply_coupon($coupon_code);
+        if (is_wp_error($result)) {
+            return new WP_Error('c767_invalid_coupon', $result->get_error_message(), ['status' => 400]);
+        }
+        return true;
+    }
+
+    public static function validate_coupon(WP_REST_Request $request)
+    {
+        $limited = C767_Stripe_Checkout::check_public_rate_limit('shop-coupon', 30, 600);
+        if (is_wp_error($limited)) return $limited;
+
+        $coupon_code = wc_format_coupon_code(wp_unslash((string) $request->get_param('couponCode')));
+        if ($coupon_code === '') {
+            return new WP_Error('c767_coupon_required', 'Enter a coupon or discount code.', ['status' => 400]);
+        }
+
+        $order = wc_create_order();
+        if (is_wp_error($order)) {
+            return new WP_Error('c767_coupon_check_failed', $order->get_error_message(), ['status' => 400]);
+        }
+        foreach ((array) $request->get_param('items') as $item) {
+            $slug = sanitize_title((string) ($item['slug'] ?? ''));
+            $qty = max(1, (int) ($item['qty'] ?? 1));
+            $variation_id = (int) ($item['variationId'] ?? 0);
+            $product = $variation_id ? wc_get_product($variation_id) : null;
+            if (!$product || !$product->is_type('variation') || !$product->is_purchasable()) {
+                $product_id = self::product_id_from_slug($slug);
+                $product = $product_id ? wc_get_product($product_id) : null;
+            }
+            if ($product && $product->is_purchasable()) $order->add_product($product, $qty);
+        }
+        if (count($order->get_items()) === 0) {
+            $order->delete(true);
+            return new WP_Error('c767_no_valid_items', 'None of the cart items matched a real product.', ['status' => 400]);
+        }
+
+        $email = sanitize_email((string) $request->get_param('email'));
+        if ($email) $order->set_billing_email($email);
+        $order->calculate_totals(false);
+        $result = self::apply_coupon_to_order($order, $coupon_code);
+        if (is_wp_error($result)) {
+            $order->delete(true);
+            return $result;
+        }
+        $order->calculate_totals(false);
+        $response = [
+            'code' => strtoupper($coupon_code),
+            'subtotal' => (float) $order->get_subtotal(),
+            'discount' => (float) $order->get_discount_total(),
+            'total' => (float) $order->get_total(),
+            'currency' => $order->get_currency(),
+        ];
+        $order->delete(true);
+        return rest_ensure_response($response);
     }
 
     /**
@@ -1565,7 +1642,7 @@ class C767_WooCommerce
         $package = [
             'contents' => $contents,
             'contents_cost' => $contents_cost,
-            'applied_coupons' => [],
+            'applied_coupons' => $order->get_coupon_codes(),
             'user' => ['ID' => get_current_user_id()],
             'destination' => [
                 'country' => $address['country'],
@@ -1614,6 +1691,7 @@ class C767_WooCommerce
             'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
             'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
             'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
+            'couponCode' => $request->get_param('couponCode'),
         ]);
         if (is_wp_error($order)) {
             return $order;
@@ -1658,6 +1736,7 @@ class C767_WooCommerce
                 'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
                 'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
                 'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
+                'couponCode' => $request->get_param('couponCode'),
             ],
             self::checkout_customer_id($request)
         );
@@ -1719,6 +1798,7 @@ class C767_WooCommerce
                 'readyMadeExtras' => (array) $request->get_param('readyMadeExtras'),
                 'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
                 'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
+                'couponCode' => $request->get_param('couponCode'),
             ],
             self::checkout_customer_id($request)
         );

@@ -339,6 +339,19 @@ export async function getShopCategories() {
  * Without a live backend, there's no real order to create, so this throws —
  * callers should catch and show a "connect a backend to check out" message.
  */
+export async function validateCartCoupon(items, couponCode, email = "") {
+  if (!isLiveApi) {
+    throw new Error(
+      "Coupon validation needs a live WordPress/WooCommerce backend — set VITE_WP_BASE_URL to enable it."
+    );
+  }
+  return customClient.post("/checkout/coupon", {
+    items: items.map((item) => ({ slug: item.slug, qty: item.qty, variationId: item.variationId })),
+    couponCode: couponCode.trim(),
+    email: email.trim(),
+  });
+}
+
 export async function checkout(items, email, shipping, orderContext = {}) {
   if (!isLiveApi) {
     throw new Error(

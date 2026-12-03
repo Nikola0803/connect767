@@ -15,6 +15,7 @@ import {
   createCartLocalDominicaOrder,
   createCartQuoteRequest,
   createPaymentIntent,
+  validateCartCoupon,
   createUniformPaymentIntent,
   createUniformPaypalOrder,
   createUniformLocalDominicaOrder,
@@ -114,6 +115,26 @@ describe("shop checkout payloads", () => {
       shipping,
       ...orderContext,
     });
+  });
+
+  it("validates the existing PUZZ coupon through WooCommerce", async () => {
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      text: async () => JSON.stringify({ code: "PUZZ", discount: 14, total: 26, currency: "USD" }),
+    });
+    const result = await validateCartCoupon(items, " puzz ", "buyer@example.com");
+    expect(fetch.mock.calls[0][0]).toContain("/checkout/coupon");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      items: [{ slug: items[0].slug, qty: 2, variationId: 1280 }],
+      couponCode: "puzz",
+      email: "buyer@example.com",
+    });
+    expect(result.code).toBe("PUZZ");
+  });
+
+  it.each([["Stripe", createPaymentIntent], ["PayPal", createCartPaypalOrder], ["hosted checkout", checkout], ["local payment", createCartLocalDominicaOrder], ["quote request", createCartQuoteRequest]])("passes coupons through %s", async (_name, createOrder) => {
+    await createOrder(items, "buyer@example.com", shipping, { couponCode: "PUZZ" });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).couponCode).toBe("PUZZ");
   });
 
   it("returns the private checkout token to Shop confirmation endpoints", async () => {

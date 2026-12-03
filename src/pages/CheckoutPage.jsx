@@ -5,6 +5,7 @@ import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-
 import { useCart } from "../hooks/useCart";
 import {
   getCheckoutConfig,
+  validateCartCoupon,
   createPaymentIntent,
   confirmOrder,
   checkout,
@@ -64,6 +65,10 @@ export default function CheckoutPage() {
   const [error, setError] = useState(null);
   const [fallingBack, setFallingBack] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState("");
   const [requestingQuote, setRequestingQuote] = useState(false);
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
   const [orderContact, setOrderContact] = useState(emptyOrderContact);
@@ -102,6 +107,9 @@ export default function CheckoutPage() {
   const readyMadeShippingRate = hasReadyMadeDesigns ? uniformShippingRate(shipping.country, readyMadeShippingUnits) : null;
   const shippingCost = Number(readyMadeShippingRate?.amount || 0);
   const orderTotal = total + shippingCost;
+  const discount = Math.min(total, Number(appliedCoupon?.discount) || 0);
+  const discountedOrderTotal = Math.max(0, orderTotal - discount);
+  const couponCode = appliedCoupon?.code || "";
   const orderContext = hasReadyMadeDesigns ? {
     readyMadeRoster,
     readyMadeExtras: { ...readyMadeExtras, supporterJerseys: extrasStatus.supporterJerseys },
@@ -109,6 +117,7 @@ export default function CheckoutPage() {
     readyMadeAdditionalDetails: additionalDetails,
     readyMadeArtwork,
   } : {};
+  const checkoutOrderContext = { ...orderContext, couponCode };
   const readyMadeAddressValidation = validateUniformShippingAddress(shipping);
   const addressRegions = uniformAddressRegions(shipping.country);
   const standardShippingComplete = Boolean(shipping.firstName.trim() && shipping.lastName.trim() && shipping.address1.trim() && shipping.city.trim() && (shipping.country !== "US" || (shipping.state.trim() && shipping.postcode.trim())));
@@ -173,11 +182,37 @@ export default function CheckoutPage() {
     setReadyMadeRoster((current) => current.filter((row) => currentKeys.has(row.productKey)));
   }, [readyMadeItemKeys]);
 
+  const applyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code) {
+      setCouponError("Enter a coupon or discount code.");
+      return;
+    }
+    setCouponLoading(true);
+    setCouponError("");
+    try {
+      const result = await validateCartCoupon(items, code, email);
+      setAppliedCoupon(result);
+      setCouponInput(result.code || code.toUpperCase());
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err.message || "That coupon code could not be applied.");
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput("");
+    setCouponError("");
+  };
+
   const startEmbeddedCheckout = async () => {
     if (!requireShipping()) return;
     setError(null);
     try {
-      const result = await createPaymentIntent(items, email, shipping, orderContext);
+      const result = await createPaymentIntent(items, email, shipping, checkoutOrderContext);
       setClientSecret(result.clientSecret);
       setOrderId(result.orderId);
       setOrderAccessToken(result.accessToken);
@@ -191,7 +226,7 @@ export default function CheckoutPage() {
     setFallingBack(true);
     setError(null);
     try {
-      const result = await checkout(items, email, shipping, orderContext);
+      const result = await checkout(items, email, shipping, checkoutOrderContext);
       clearCart();
       window.location.href = result.checkoutUrl;
     } catch (err) {
@@ -205,7 +240,7 @@ export default function CheckoutPage() {
     setPlacingLocalOrder(true);
     setError(null);
     try {
-      const result = await createCartLocalDominicaOrder(items, email, shipping, orderContext);
+      const result = await createCartLocalDominicaOrder(items, email, shipping, checkoutOrderContext);
       clearCart();
       navigate(`/checkout/thank-you?order=${result.orderId}&payment=local-dominica`);
     } catch (err) {
@@ -220,7 +255,7 @@ export default function CheckoutPage() {
     setRequestingQuote(true);
     setError(null);
     try {
-      const result = await createCartQuoteRequest(items, email, shipping, orderContext);
+      const result = await createCartQuoteRequest(items, email, shipping, checkoutOrderContext);
       clearCart();
       navigate(`/checkout/thank-you?order=${result.orderId}&payment=quote`);
     } catch (err) {
@@ -313,6 +348,26 @@ export default function CheckoutPage() {
             <span>Subtotal</span>
             <span>{formatUsd(total)}</span>
           </div>
+          <div className="mt-4 border-t border-background-200/70 pt-4">
+            <label htmlFor="checkout-coupon" className="mb-1.5 block text-sm font-semibold text-foreground-800">Coupon / discount code</label>
+            <div className="flex gap-2">
+              <Input
+                id="checkout-coupon"
+                value={couponInput}
+                onChange={(event) => { setCouponInput(event.target.value.toUpperCase()); setCouponError(""); }}
+                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon(); } }}
+                placeholder="Enter code"
+                autoComplete="off"
+                disabled={couponLoading}
+                aria-describedby="checkout-coupon-message"
+                className="min-w-0 flex-1"
+              />
+              <Button type="button" variant="secondary" onClick={applyCoupon} disabled={couponLoading || !couponInput.trim()}>{couponLoading ? "Applying…" : "Apply"}</Button>
+            </div>
+            {couponError && <p id="checkout-coupon-message" className="mt-2 text-xs font-label text-red-600">{couponError}</p>}
+            {appliedCoupon && <div id="checkout-coupon-message" className="mt-2 flex items-center justify-between gap-3 text-xs font-label text-primary-800"><span><i className="ri-checkbox-circle-fill mr-1" />{appliedCoupon.code} applied</span><button type="button" onClick={removeCoupon} className="font-semibold underline underline-offset-2 hover:text-primary-950">Remove</button></div>}
+          </div>
+          {appliedCoupon && <div className="mt-3 flex justify-between text-sm font-semibold text-primary-800"><span>Discount</span><span>-{formatUsd(discount)}</span></div>}
           {hasReadyMadeDesigns && readyMadeShippingRate && <div className="flex items-start justify-between gap-4 py-2 text-sm text-foreground-700">
             <span className="min-w-0">
               <span className="block">Shipping</span>
@@ -322,7 +377,7 @@ export default function CheckoutPage() {
           </div>}
           <div className="flex justify-between border-t border-background-200/70 pt-3 text-lg font-bold text-foreground-950">
             <span>Order Total</span>
-            <span>{formatUsd(orderTotal)}</span>
+            <span>{formatUsd(discountedOrderTotal)}</span>
           </div>
           <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>
           {!readyMadeShippingRate && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
@@ -470,7 +525,7 @@ export default function CheckoutPage() {
                 disabled={!isLiveApi || !shippingComplete}
                 createOrder={async () => {
                   if (!requireShipping()) throw new Error("Complete the shipping address first.");
-                  const result = await createCartPaypalOrder(items, email, shipping, orderContext);
+                  const result = await createCartPaypalOrder(items, email, shipping, checkoutOrderContext);
                   return {
                     orderId: result.orderId,
                     paypalOrderId: result.paypalOrderId,
