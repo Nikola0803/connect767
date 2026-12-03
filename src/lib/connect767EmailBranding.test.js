@@ -33,6 +33,9 @@ describe("Connect767 email branding", () => {
     expect(notifications).toContain("woocommerce_email_styles");
     expect(notifications).toContain('data-c767-woocommerce-email="1"');
     expect(notifications).toContain("woocommerce_email_css");
+    expect(notifications).toContain("wp_mail_failed");
+    expect(notifications).toContain("Connect767 mail handoff failed");
+    expect(notifications).toContain("strtolower($email) === 'no-reply@connect767.com'");
 
     for (const file of [
       "class-rest-messages.php",
@@ -43,6 +46,18 @@ describe("Connect767 email branding", () => {
         fs.readFileSync(path.join(cmsRoot, "includes", file), "utf8"),
       ).toContain("C767_Notifications::send_branded_mail");
     }
+  });
+
+  it("reports the customer quote-email handoff instead of always claiming success", () => {
+    const quotes = fs.readFileSync(
+      path.join(cmsRoot, "includes/class-rest-uniform-quotes.php"),
+      "utf8",
+    );
+
+    expect(quotes).toContain("$customer_email_sent = C767_Notifications::send_branded_mail");
+    expect(quotes).toContain("'customer_email_sent'");
+    expect(quotes).toContain("'confirmationEmailSent' => (bool) $customer_email_sent");
+    expect(quotes).toContain("the confirmation email could not be sent");
   });
 
   it("sends quote requests through a dedicated protected-file confirmation email", () => {

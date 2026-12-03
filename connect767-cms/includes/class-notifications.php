@@ -44,6 +44,7 @@ class C767_Notifications
         add_filter('wp_mail', [__CLASS__, 'brand_outgoing_mail'], PHP_INT_MAX);
         add_filter('woocommerce_email_styles', [__CLASS__, 'woocommerce_email_styles'], PHP_INT_MAX, 2);
         add_filter('woocommerce_email_footer_text', [__CLASS__, 'woocommerce_email_footer_text'], PHP_INT_MAX);
+        add_action('wp_mail_failed', [__CLASS__, 'log_mail_failure']);
 
         add_action('c767_user_registered', [__CLASS__, 'on_user_registered'], 10, 2);
         add_action(self::PROFILE_REMINDER_HOOK, [__CLASS__, 'send_profile_completion_reminder'], 10, 2);
@@ -79,7 +80,7 @@ class C767_Notifications
 
     public static function mail_from_name()
     {
-        return 'Connect767 Directory';
+        return 'Connect767';
     }
 
     private static function site_name()
@@ -253,8 +254,21 @@ class C767_Notifications
 
     private static function directory_mail_from()
     {
-        $email = sanitize_email((string) get_option('c767_directory_mail_from', 'no-reply@connect767.com'));
-        return is_email($email) ? $email : 'no-reply@connect767.com';
+        $email = sanitize_email((string) get_option('c767_directory_mail_from', ''));
+        // `no-reply@connect767.com` was the legacy default but is not the
+        // verified transactional identity. Migrate it at send time so an old
+        // saved option cannot cause Brevo to reject new quote confirmations.
+        if (strtolower($email) === 'no-reply@connect767.com') {
+            $email = '';
+        }
+        return is_email($email) ? $email : self::mail_from();
+    }
+
+    /** Record provider handoff failures without logging message bodies or recipient addresses. */
+    public static function log_mail_failure($error)
+    {
+        $message = is_wp_error($error) ? $error->get_error_message() : 'Unknown mail error';
+        error_log('Connect767 mail handoff failed: ' . sanitize_text_field($message));
     }
 
     /** Send directory notifications through the dedicated verified Brevo identity. */

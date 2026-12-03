@@ -487,7 +487,7 @@ describe("required uniform fit selection", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Request a quote instead" })[0]);
     expect(screen.queryByRole("heading", { name: "Order contact" })).not.toBeInTheDocument();
     expect(screen.queryByText("Add your name and a valid email so we can send the quote back to you.")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Quote request sent" })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Quote request received" })).toBeVisible());
   });
 
   it("offers Short or Long for each player when Mixed Sleeve Team Order is selected", () => {

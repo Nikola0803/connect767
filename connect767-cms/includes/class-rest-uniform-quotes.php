@@ -186,7 +186,7 @@ class C767_REST_Uniform_Quotes
                 $contact['email']
             );
         }
-        C767_Notifications::send_branded_mail(
+        $admin_email_sent = C767_Notifications::send_branded_mail(
             $to,
             $subject,
             $body,
@@ -197,8 +197,9 @@ class C767_REST_Uniform_Quotes
         // Acknowledgement to the customer. Someone who has just spent twenty
         // minutes designing a kit and hit send with no confirmation has no way
         // to tell whether it worked.
+        $customer_email_sent = false;
         if ($contact['email'] !== '') {
-            C767_Notifications::send_branded_mail(
+            $customer_email_sent = C767_Notifications::send_branded_mail(
                 $contact['email'],
                 'We received your Connect767 uniform quote request',
                 sprintf(
@@ -219,11 +220,19 @@ class C767_REST_Uniform_Quotes
             );
         }
 
+        update_post_meta($post_id, 'admin_email_sent', $admin_email_sent ? 'yes' : 'no');
+        update_post_meta($post_id, 'customer_email_sent', $customer_email_sent ? 'yes' : 'no');
+        update_post_meta($post_id, 'customer_email_recipient', $contact['email']);
+
         do_action('c767_uniform_quote_submitted', $post_id);
 
         return rest_ensure_response([
             'id' => $post_id,
-            'message' => "We've received your quote request.",
+            'message' => $customer_email_sent
+                ? "We've received your quote request and queued your confirmation email."
+                : "Your quote request was saved, but the confirmation email could not be sent. Please contact Connect767 support.",
+            'confirmationEmailSent' => (bool) $customer_email_sent,
+            'adminEmailSent' => (bool) $admin_email_sent,
         ]);
     }
 

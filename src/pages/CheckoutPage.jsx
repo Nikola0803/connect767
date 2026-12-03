@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { useCart } from "../hooks/useCart";
@@ -27,6 +27,7 @@ import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -62,6 +63,7 @@ export default function CheckoutPage() {
     setReadyMadeExtras,
   } = useCart();
   const navigate = useNavigate();
+  const location = useLocation();
   const [config, setConfig] = useState(null);
   const [email, setEmail] = useState("");
   const [shipping, setShipping] = useState(emptyShipping);
@@ -80,7 +82,9 @@ export default function CheckoutPage() {
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
   const [orderContact, setOrderContact] = useState(emptyOrderContact);
   const [additionalDetails, setAdditionalDetails] = useState("");
-  const [checkoutStep, setCheckoutStep] = useState("roster");
+  const [checkoutStep, setCheckoutStep] = useState(() => (
+    new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster"
+  ));
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
   const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
 
@@ -91,7 +95,8 @@ export default function CheckoutPage() {
   const readyMadeItemKeys = items.filter((item) => item.readyMade).map((item) => item.key).sort().join("|");
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
   const artworkError = readyMadeArtworkIssue(readyMadeArtwork, items.filter((item) => item.readyMade));
-  const accountRequired = hasReadyMadeDesigns && !getStoredUser();
+  const accountRequired = !getStoredUser();
+  const signInHref = authRedirectHref("login", returnPathFor(location, { step: checkoutStep }));
   const extrasStatus = readyMadeExtrasStatus(items, readyMadeExtras, readyMadeRoster);
   const extrasTotal = extrasStatus.supporterTotal + extrasStatus.extraSocksTotal + extrasStatus.productionTotal;
   const total = productTotal + extrasTotal;
@@ -135,7 +140,7 @@ export default function CheckoutPage() {
 
   const requireShipping = () => {
     if (accountRequired) {
-      setError("Sign in before checking out with a ready-made uniform design.");
+      setError("Sign in before requesting a quote or placing an order.");
       return false;
     }
     if (minimumIssues.length) {
@@ -288,7 +293,7 @@ export default function CheckoutPage() {
           <div role="alert" className="mb-6 rounded-xl border border-accent-300 bg-accent-50 p-4 text-sm text-accent-950">
             <p className="font-bold">Account required</p>
             <p className="mt-1 text-xs leading-relaxed">Sign in to protect your order, payment record and ready-made design purchase.</p>
-            <Button to="/auth/login?redirect=%2Fcheckout" variant="primary" className="mt-4">Sign In</Button>
+            <Button to={signInHref} variant="primary" className="mt-4">Sign In &amp; Return to Checkout</Button>
           </div>
         )}
 

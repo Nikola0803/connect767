@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.9 =
+* Returns customers to the same checkout or Uniform Studio review step after sign-in or registration.
+* Uses the verified Connect767 sender for quote confirmations and records customer/admin mail handoff results on each quote.
+* Prevents the success screen from claiming a confirmation email was sent when WordPress reports a mail failure.
+
 = 2.12.8 =
 * Standardizes Shop, WooCommerce order, directory and quote-request emails with the approved cream card, green title bar and Connect767 footer.
 * Reapplies WooCommerce branding at the final mail stage so administrator new-order emails cannot lose the approved formatting.

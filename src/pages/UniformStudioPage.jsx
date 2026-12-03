@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import {
@@ -78,6 +78,7 @@ import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformS
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { loadProtectedDesignPreview } from "../lib/designSecurity";
+import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
 import {
   createUniformOrderDesign,
   designOrderUnitCount,
@@ -347,6 +348,7 @@ const primaryTemplateForSport = (sportSlug) => templates.find(
 
 export default function UniformStudioPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const initialSport = searchParams.get("sport") || "soccer";
   const scratch = searchParams.get("mode") === "scratch";
   const requestedTemplateSlug = searchParams.get("template");
@@ -357,6 +359,11 @@ export default function UniformStudioPage() {
     sports.some((s) => s.slug === initialSport) ? initialSport : "soccer"
   );
   const [selectedTemplate, setSelectedTemplate] = useState(requestedTemplateSlug || (scratch ? "blank-canvas" : null));
+  const reviewSignInHref = authRedirectHref("login", returnPathFor(location, {
+    sport: activeSport,
+    template: selectedTemplate || "",
+    step: "review",
+  }));
 
   // ---------- Design state ----------
   const [fitType, setFitType] = useState("");
@@ -566,6 +573,7 @@ export default function UniformStudioPage() {
   const [contact, setContact] = useState({ name: "", email: "", phone: "", club: "", notes: "" });
   const [shipping, setShipping] = useState(emptyUniformShipping);
   const [submitted, setSubmitted] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState("");
   const [submittingQuote, setSubmittingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState(null);
   const [previewImg, setPreviewImg] = useState(null);
@@ -1810,11 +1818,15 @@ export default function UniformStudioPage() {
     try {
       const current = buildUniformPayload(preview, quoteContact);
       const designs = combinedOrderDesigns(current);
-      await submitUniformQuote({
+      const result = await submitUniformQuote({
         ...current,
         designs,
         grandTotal: designs.reduce((total, design) => total + Math.max(0, Number(design.grandTotal) || 0), 0),
       });
+      if (result?.confirmationEmailSent === false) {
+        throw new Error(result.message || "Your quote was saved, but the confirmation email could not be sent. Please contact Connect767 support.");
+      }
+      setSubmittedEmail(quoteContact.email.trim());
       setSubmitted(true);
     } catch (err) {
       setQuoteError(err.message || "Couldn't send your quote request. Please try again.");
@@ -1838,13 +1850,18 @@ export default function UniformStudioPage() {
             <i className="ri-check-line text-3xl" />
           </div>
           <h1 className="font-heading text-3xl font-light text-foreground-950 mb-3">
-            Quote request sent
+            Quote request received
           </h1>
           <p className="text-sm text-foreground-600 font-label mb-8">
             We've got your {rosterUnitCount(roster)}-kit roster for the {template?.name || "Blank Canvas"}{" "}
             design. Our team will follow up with a production proof and pricing within one
             business day.
           </p>
+          {submittedEmail && (
+            <p className="-mt-5 mb-8 text-xs font-label text-foreground-500">
+              A confirmation email was queued to <strong>{submittedEmail}</strong>. Check your spam or junk folder if it does not arrive shortly.
+            </p>
+          )}
           <Button to="/" icon="ri-arrow-right-line">
             Back to home
           </Button>
@@ -2581,6 +2598,7 @@ export default function UniformStudioPage() {
                     fanJerseyAdded={fanJerseyAdded}
                     supporterJerseys={supporterJerseys}
                     onRequestQuote={handleRequestQuote}
+                    signInHref={reviewSignInHref}
                     submitting={submittingQuote}
                     error={quoteError}
                     onEditStep={(tool) => setActiveTool(tool)}
@@ -3164,6 +3182,7 @@ export function ReviewOrderTool({
   fanJerseyAdded,
   supporterJerseys,
   onRequestQuote,
+  signInHref = "/auth/login?redirect=%2Funiforms",
   submitting,
   error,
   onEditStep,
@@ -3224,6 +3243,7 @@ export function ReviewOrderTool({
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
   const [savingDesign, setSavingDesign] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const accountRequiredError = /sign in/i.test(`${error || ""} ${checkoutError || ""}`);
   const shippingContact = {
     name: `${shipping.firstName || ""} ${shipping.lastName || ""}`.trim(),
     email: shipping.email || "",
@@ -3659,6 +3679,11 @@ export function ReviewOrderTool({
           </p>
         )}
         {checkoutError && <p className="mb-3 text-xs font-label text-accent-600">{checkoutError}</p>}
+        {accountRequiredError && (
+          <Button to={signInHref} variant="primary" className="mb-3 w-full" icon="ri-login-box-line">
+            Sign In &amp; Return to This Order
+          </Button>
+        )}
 
         {!totals && (
           <div className="mb-4 rounded-2xl border border-background-200 bg-background-50 p-3.5">
