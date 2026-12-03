@@ -64,7 +64,7 @@ export default function PrintableUniformQuote({
         <header className="border-b-[5px] border-[#ef5a3c] bg-[#00391f] px-9 py-7 text-white sm:px-12">
           <div className="flex items-start justify-between gap-6">
             <div className="flex items-center gap-4">
-              <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-2 shadow-sm"><img src="/connect767-ai-logo-transparent.png" alt="Connect767" className="h-full w-full object-contain" /></span>
+              <span className="flex h-16 w-16 items-center justify-center"><img src="/connect767-ai-logo-transparent.png" alt="Connect767" className="h-full w-full object-contain" /></span>
               <div><p className="font-heading text-2xl font-bold">Connect767</p><p className="mt-0.5 text-xs uppercase tracking-[0.2em] text-[#aee6c9]">Custom Uniforms</p></div>
             </div>
             <div className="text-right text-[11px] leading-5 text-white/85"><p className="font-bold text-white">connect767.com</p><p>support@connect767.com</p><p>862-253-2076</p></div>

@@ -117,20 +117,21 @@ class C767_REST_Uniform_Quotes
             $stream = "q\n";
 
             // Header shared with the website quote preview.
-            $stream .= "1 1 1 rg 42 760 54 54 re f\n";
+            $stream .= "0.00 0.22 0.12 rg 42 742 511 80 re f\n";
             if ($logo !== '') $stream .= "q 46 0 0 46 46 764 cm /Logo Do Q\n";
-            $stream .= $text(108, 792, 'Connect767', 21, 'F2', '0.48 0.50 0.49');
-            $stream .= $text(108, 775, 'C U S T O M   U N I F O R M S', 8, 'F1', '0.24 0.50 0.39');
-            $stream .= $text(474, 797, 'connect767.com', 8, 'F2', '0.47 0.48 0.47');
-            $stream .= $text(452, 781, 'support@connect767.com', 8, 'F1', '0.58 0.59 0.58');
-            $stream .= $text(490, 765, '862-253-2076', 8, 'F1', '0.58 0.59 0.58');
-            $stream .= "0.94 0.35 0.24 rg 42 742 511 4 re f\n";
+            $stream .= $text(108, 792, 'Connect767', 21, 'F2', '1 1 1');
+            $stream .= $text(108, 775, 'C U S T O M   U N I F O R M S', 8, 'F1', '0.68 0.90 0.79');
+            $stream .= $text(474, 797, 'connect767.com', 8, 'F2', '1 1 1');
+            $stream .= $text(452, 781, 'support@connect767.com', 8, 'F1', '0.86 0.91 0.88');
+            $stream .= $text(490, 765, '862-253-2076', 8, 'F1', '0.86 0.91 0.88');
+            $stream .= "0.94 0.35 0.24 rg 42 738 511 4 re f\n";
 
             if ($page['first']) {
                 $source_label = strtoupper((string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio'));
                 $stream .= $text(42, 711, $source_label, 8, 'F2', '0.03 0.47 0.26');
                 $stream .= $text(42, 680, 'Uniform Quote', 28, 'F3', '0.03 0.17 0.11');
                 $stream .= $text(42, 661, 'Prepared from your Connect767 ' . (string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio') . ' order.', 8.5, 'F1', '0.36 0.41 0.38');
+                $stream .= "0.96 0.97 0.96 rg 366 644 187 72 re f\n";
                 $stream .= $text(378, 702, 'Quote', 8, 'F2', '0.39 0.44 0.41');
                 $stream .= $text(446, 702, $reference, 8, 'F2');
                 $stream .= $text(378, 684, 'Issued', 8, 'F2', '0.39 0.44 0.41');

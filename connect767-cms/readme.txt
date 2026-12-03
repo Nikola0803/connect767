@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.17 =
+* Adds the approved dark-green Connect767 banner and orange accent to generated official quote PDFs.
+* Synchronizes the printable preview and emailed attachment header, metadata card and borderless logo treatment.
+
 = 2.12.16 =
 * Removes the visible square border around the Connect767 logo on official quote PDFs.
 * Moves the USD currency label from the quote header to the final total amount.
