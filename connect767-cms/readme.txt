@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.16 =
+* Removes the visible square border around the Connect767 logo on official quote PDFs.
+* Moves the USD currency label from the quote header to the final total amount.
+
 = 2.12.15 =
 * Rebuilds official quote attachments to match the approved customer-facing A4 quote layout.
 * Includes the current Connect767 AI logo, customer and delivery details, production summary, itemized pricing, totals, terms and company contact information.

@@ -78,7 +78,6 @@ export default function PrintableUniformQuote({
               <dt className="font-semibold text-[#647069]">Quote</dt><dd className="text-right font-bold">{quoteReference}</dd>
               <dt className="font-semibold text-[#647069]">Issued</dt><dd className="text-right">{issuedDate.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</dd>
               <dt className="font-semibold text-[#647069]">Valid Until</dt><dd className="text-right">{validUntil.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })}</dd>
-              <dt className="font-semibold text-[#647069]">Currency</dt><dd className="text-right">USD</dd>
             </dl>
           </section>
 
@@ -106,7 +105,7 @@ export default function PrintableUniformQuote({
               <div className="flex justify-between"><span className="text-[#5d6862]">Tax</span><span>{money(totals.tax)}</span></div>
               <div className="flex justify-between"><span className="text-[#5d6862]">{totals.shippingLabel || "Shipping"}</span><span>{money(totals.shipping)}</span></div>
               {totals.designerFee > 0 && <div className="flex justify-between"><span className="text-[#5d6862]">{totals.designerFeeLabel || "Connect767 Design Fee"}</span><span>{money(totals.designerFee)}</span></div>}
-              <div className="flex justify-between border-t-2 border-[#082b1b] pt-3 text-lg font-bold text-[#082b1b]"><span>Total</span><span>{money(totals.total)}</span></div>
+              <div className="flex justify-between border-t-2 border-[#082b1b] pt-3 text-lg font-bold text-[#082b1b]"><span>Total</span><span>{money(totals.total)} USD</span></div>
             </div>
           </section>
 

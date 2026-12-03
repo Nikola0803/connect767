@@ -117,7 +117,7 @@ class C767_REST_Uniform_Quotes
             $stream = "q\n";
 
             // Header shared with the website quote preview.
-            $stream .= "1 1 1 rg 42 760 54 54 re f\n0.90 0.92 0.91 RG 0.8 w 42 760 54 54 re S\n";
+            $stream .= "1 1 1 rg 42 760 54 54 re f\n";
             if ($logo !== '') $stream .= "q 46 0 0 46 46 764 cm /Logo Do Q\n";
             $stream .= $text(108, 792, 'Connect767', 21, 'F2', '0.48 0.50 0.49');
             $stream .= $text(108, 775, 'C U S T O M   U N I F O R M S', 8, 'F1', '0.24 0.50 0.39');
@@ -137,8 +137,6 @@ class C767_REST_Uniform_Quotes
                 $stream .= $text(474, 684, $issued_text, 8, 'F1');
                 $stream .= $text(378, 666, 'Valid Until', 8, 'F2', '0.39 0.44 0.41');
                 $stream .= $text(474, 666, $valid_text, 8, 'F1');
-                $stream .= $text(378, 648, 'Currency', 8, 'F2', '0.39 0.44 0.41');
-                $stream .= $text(515, 648, 'USD', 8, 'F1');
                 $stream .= $line(42, 628, 553, 628);
 
                 $stream .= $text(42, 603, 'PREPARED FOR', 8, 'F3', '0.03 0.47 0.26');
@@ -224,7 +222,7 @@ class C767_REST_Uniform_Quotes
                 }
                 $stream .= $line($label_x, $total_y + 6, 553, $total_y + 6, '0.03 0.17 0.11', 1.2);
                 $stream .= $text($label_x, $total_y - 18, 'Total', 13, 'F2', '0.03 0.17 0.11');
-                $stream .= $text(480, $total_y - 18, $money($totals['total'] ?? 0), 13, 'F2', '0.03 0.17 0.11');
+                $stream .= $text(455, $total_y - 18, $money($totals['total'] ?? 0) . ' USD', 13, 'F2', '0.03 0.17 0.11');
 
                 $terms_y = max(76, $total_y - 72);
                 $stream .= "1.00 0.97 0.95 rg 42 " . ($terms_y - 7) . " 511 47 re f\n0.94 0.85 0.81 RG 0.7 w 42 " . ($terms_y - 7) . " 511 47 re S\n";
