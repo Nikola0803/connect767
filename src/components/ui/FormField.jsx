@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { isValidElement, useId, useState } from "react";
 
 const baseFieldClass =
   "min-w-0 w-full px-3.5 py-2.5 text-sm rounded-lg border border-background-300 bg-background-50 text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 font-label transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:px-4";
@@ -12,21 +12,22 @@ export function RequiredIndicator({ className = "" }) {
 }
 
 export function FormField({ label, htmlFor, hint, error, required, children }) {
+  const generatedErrorId = useId();
+  const childRequired = isValidElement(children) && Boolean(children.props.required);
+  const isRequired = required ?? childRequired;
   return (
-    <div>
+    <div data-form-field>
       {label && (
         <label htmlFor={htmlFor} className="block text-sm font-semibold text-foreground-800 mb-1.5">
           {label}
-          {required && (
-            <span className="text-red-600 ml-0.5" aria-label="required">
-              *
-            </span>
+          {isRequired && (
+            <span className="c767-required-marker text-red-600 ml-0.5" aria-label="required" />
           )}
         </label>
       )}
       {children}
       {hint && !error && <p className="mt-1.5 hidden text-xs text-foreground-500 font-label sm:block">{hint}</p>}
-      {error && <p className="mt-1.5 text-xs font-semibold text-red-700 font-label">{error}</p>}
+      {error && <p id={generatedErrorId} role="alert" className="mt-1.5 text-xs font-semibold text-red-700 font-label">{error}</p>}
     </div>
   );
 }
@@ -35,6 +36,7 @@ export function Input({ className = "", icon, error, type, ...props }) {
   const [visible, setVisible] = useState(false);
   const isPassword = type === "password";
   const effectiveType = isPassword ? (visible ? "text" : "password") : type;
+  const invalid = Boolean(error) || props["aria-invalid"] === true || props["aria-invalid"] === "true";
 
   if (icon || isPassword) {
     return (
@@ -46,9 +48,10 @@ export function Input({ className = "", icon, error, type, ...props }) {
         )}
         <input
           type={effectiveType}
+          aria-invalid={invalid || undefined}
           className={`${baseFieldClass} ${icon ? "pl-10 sm:pl-10" : ""} ${
             isPassword ? "pr-10 sm:pr-10" : ""
-          } ${error ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
+          } ${invalid ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
           {...props}
         />
         {isPassword && (
@@ -68,7 +71,8 @@ export function Input({ className = "", icon, error, type, ...props }) {
   return (
     <input
       type={type}
-      className={`${baseFieldClass} ${error ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
+      aria-invalid={invalid || undefined}
+      className={`${baseFieldClass} ${invalid ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
       {...props}
     />
   );
@@ -85,10 +89,12 @@ export function Input({ className = "", icon, error, type, ...props }) {
  * Pass `resizable={false}` where a fixed height genuinely matters.
  */
 export function Textarea({ className = "", error, resizable = true, ...props }) {
+  const invalid = Boolean(error) || props["aria-invalid"] === true || props["aria-invalid"] === "true";
   return (
     <textarea
+      aria-invalid={invalid || undefined}
       className={`${baseFieldClass} ${resizable ? "resize-y min-h-[80px]" : "resize-none"} ${
-        error ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""
+        invalid ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""
       } ${className}`}
       {...props}
     />
@@ -96,9 +102,11 @@ export function Textarea({ className = "", error, resizable = true, ...props }) 
 }
 
 export function Select({ className = "", children, error, ...props }) {
+  const invalid = Boolean(error) || props["aria-invalid"] === true || props["aria-invalid"] === "true";
   return (
     <select
-      className={`${baseFieldClass} cursor-pointer ${error ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
+      aria-invalid={invalid || undefined}
+      className={`${baseFieldClass} cursor-pointer ${invalid ? "border-red-500 ring-4 ring-red-100 shadow-[0_0_0_1px_rgba(220,38,38,0.35),0_6px_18px_rgba(220,38,38,0.1)]" : ""} ${className}`}
       {...props}
     >
       {children}

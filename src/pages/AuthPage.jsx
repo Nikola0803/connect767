@@ -311,6 +311,7 @@ function RegisterForm() {
           className="mt-0.5 h-4 w-4 shrink-0 rounded border-background-300 accent-primary-600"
           checked={form.agree}
           onChange={update("agree")}
+          required
         />
         <span>
           I agree to the{" "}

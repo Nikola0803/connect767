@@ -82,6 +82,7 @@ export default function CheckoutPage() {
   const [additionalDetails, setAdditionalDetails] = useState("");
   const [checkoutStep, setCheckoutStep] = useState("roster");
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
+  const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
 
   const productTotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const minimumIssues = readyMadeCartIssues(items);
@@ -111,11 +112,21 @@ export default function CheckoutPage() {
   const checkoutOrderContext = { ...orderContext, couponCode };
   const readyMadeAddressValidation = validateUniformShippingAddress(shipping);
   const addressRegions = uniformAddressRegions(shipping.country);
+  const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+  const shippingFieldErrors = {
+    firstName: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.firstName : (!shipping.firstName.trim() ? "Enter the recipient’s first name." : ""),
+    lastName: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.lastName : (!shipping.lastName.trim() ? "Enter the recipient’s last name." : ""),
+    address1: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.address1 : (!shipping.address1.trim() ? "Enter the street address." : ""),
+    city: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.city : (!shipping.city.trim() ? "Enter the city." : ""),
+    state: addressRegions.length ? (hasReadyMadeDesigns ? readyMadeAddressValidation.errors.state : (!shipping.state.trim() ? "Choose a region." : "")) : "",
+    postcode: addressRegions.length ? (hasReadyMadeDesigns ? readyMadeAddressValidation.errors.postcode : (!shipping.postcode.trim() ? "Enter the postal code." : "")) : "",
+    email: emailValid ? "" : "Enter a valid email address.",
+  };
   const standardShippingComplete = Boolean(shipping.firstName.trim() && shipping.lastName.trim() && shipping.address1.trim() && shipping.city.trim() && (shipping.country !== "US" || (shipping.state.trim() && shipping.postcode.trim())));
   const orderContactValid = !useDifferentOrderContact || Boolean(
     orderContact.name.trim().length > 1 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(orderContact.email.trim()),
   );
-  const shippingComplete = Boolean(email.trim() && orderContactValid && (hasReadyMadeDesigns ? readyMadeAddressValidation.valid : standardShippingComplete));
+  const shippingComplete = Boolean(emailValid && orderContactValid && (hasReadyMadeDesigns ? readyMadeAddressValidation.valid : standardShippingComplete));
 
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
@@ -140,6 +151,7 @@ export default function CheckoutPage() {
       return false;
     }
     if (shippingComplete) return true;
+    setShippingValidationAttempted(true);
     setShippingAddressOpen(true);
     setError(useDifferentOrderContact && !orderContactValid ? "Enter the order contact name and a valid email address." : "Enter your email and complete every required shipping-address field.");
     return false;
@@ -401,11 +413,11 @@ export default function CheckoutPage() {
 
               {shippingAddressOpen && <div id="checkout-shipping-address" className="border-t border-background-200/70 px-5 pb-5 pt-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormField label="First name" htmlFor="shipping-first-name" required>
-                  <Input id="shipping-first-name" autoComplete="given-name" value={shipping.firstName} onChange={updateShipping("firstName")} />
+                <FormField label="First name" htmlFor="shipping-first-name" required error={shippingValidationAttempted ? shippingFieldErrors.firstName : ""}>
+                  <Input id="shipping-first-name" autoComplete="given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
                 </FormField>
-                <FormField label="Last name" htmlFor="shipping-last-name" required>
-                  <Input id="shipping-last-name" autoComplete="family-name" value={shipping.lastName} onChange={updateShipping("lastName")} />
+                <FormField label="Last name" htmlFor="shipping-last-name" required error={shippingValidationAttempted ? shippingFieldErrors.lastName : ""}>
+                  <Input id="shipping-last-name" autoComplete="family-name" value={shipping.lastName} onChange={updateShipping("lastName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.lastName)} />
                 </FormField>
                 <div className="sm:col-span-2">
                   <FormField label="Company" htmlFor="shipping-company" hint="Optional">
@@ -413,8 +425,8 @@ export default function CheckoutPage() {
                   </FormField>
                 </div>
                 <div className="sm:col-span-2">
-                  <FormField label="Street address" htmlFor="shipping-address-1" required>
-                    <Input id="shipping-address-1" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} />
+                  <FormField label="Street address" htmlFor="shipping-address-1" required error={shippingValidationAttempted ? shippingFieldErrors.address1 : ""}>
+                    <Input id="shipping-address-1" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.address1)} />
                   </FormField>
                 </div>
                 <div className="sm:col-span-2">
@@ -422,27 +434,27 @@ export default function CheckoutPage() {
                     <Input id="shipping-address-2" autoComplete="address-line2" value={shipping.address2} onChange={updateShipping("address2")} />
                   </FormField>
                 </div>
-                <FormField label="City" htmlFor="shipping-city" required>
-                  <Input id="shipping-city" autoComplete="address-level2" value={shipping.city} onChange={updateShipping("city")} />
+                <FormField label="City" htmlFor="shipping-city" required error={shippingValidationAttempted ? shippingFieldErrors.city : ""}>
+                  <Input id="shipping-city" autoComplete="address-level2" value={shipping.city} onChange={updateShipping("city")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.city)} />
                 </FormField>
-                <FormField label={shipping.country === "CA" ? "Province / territory" : addressRegions.length ? "State" : "Region / parish"} htmlFor="shipping-state" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0}>
-                  {addressRegions.length ? <Select id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")}><option value="">Choose a region</option>{addressRegions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select> : <Input id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")} />}
+                <FormField label={shipping.country === "CA" ? "Province / territory" : addressRegions.length ? "State" : "Region / parish"} htmlFor="shipping-state" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.state : ""}>
+                  {addressRegions.length ? <Select id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.state)}><option value="">Choose a region</option>{addressRegions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select> : <Input id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")} />}
                 </FormField>
-                <FormField label={shipping.country === "US" ? "ZIP code" : "Postal code"} htmlFor="shipping-postcode" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0}>
-                  <Input id="shipping-postcode" autoComplete="postal-code" value={shipping.postcode} onChange={updateShipping("postcode")} />
+                <FormField label={shipping.country === "US" ? "ZIP code" : "Postal code"} htmlFor="shipping-postcode" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.postcode : ""}>
+                  <Input id="shipping-postcode" autoComplete="postal-code" value={shipping.postcode} onChange={updateShipping("postcode")} required={addressRegions.length > 0} error={shippingValidationAttempted && Boolean(shippingFieldErrors.postcode)} />
                 </FormField>
                 <FormField label="Phone" htmlFor="shipping-phone" hint="Optional">
                   <Input id="shipping-phone" type="tel" autoComplete="tel" value={shipping.phone} onChange={updateShipping("phone")} />
                 </FormField>
                 <div className="sm:col-span-2">
                   <FormField label="Country" htmlFor="shipping-country" required>
-                    <Select id="shipping-country" autoComplete="country" value={shipping.country} onChange={updateShipping("country")}>
+                    <Select id="shipping-country" autoComplete="country" value={shipping.country} onChange={updateShipping("country")} required>
                       {hasReadyMadeDesigns ? UNIFORM_SHIPPING_COUNTRIES.map((zone) => <optgroup key={zone.label} label={zone.label}>{zone.countries.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</optgroup>) : <><option value="US">United States</option><option value="DM">Dominica</option></>}
                     </Select>
                   </FormField>
                 </div>
                 <div className="sm:col-span-2">
-                  <FormField label="Email" htmlFor="checkout-email" required>
+                  <FormField label="Email" htmlFor="checkout-email" required error={shippingValidationAttempted ? shippingFieldErrors.email : ""}>
                     <Input
                       id="checkout-email"
                       type="email"
@@ -450,6 +462,8 @@ export default function CheckoutPage() {
                       placeholder="you@email.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      required
+                      error={shippingValidationAttempted && Boolean(shippingFieldErrors.email)}
                     />
                   </FormField>
                 </div>
@@ -463,8 +477,8 @@ export default function CheckoutPage() {
                   <h3 className="text-sm font-semibold text-foreground-900">Order Contact <span className="text-accent-700">Required</span></h3>
                   <p className="mb-3 mt-1 text-xs text-foreground-500">We send the receipt, production proof and order updates here.</p>
                   <div className="space-y-3">
-                    <Input aria-label="Order contact name" placeholder="Contact Name *" value={orderContact.name} onChange={(event) => setOrderContact((current) => ({ ...current, name: event.target.value }))} />
-                    <Input type="email" aria-label="Order contact email address" placeholder="Email Address *" value={orderContact.email} onChange={(event) => setOrderContact((current) => ({ ...current, email: event.target.value }))} />
+                    <Input aria-label="Order contact name" placeholder="Contact Name *" value={orderContact.name} onChange={(event) => setOrderContact((current) => ({ ...current, name: event.target.value }))} required error={shippingValidationAttempted && orderContact.name.trim().length < 2} />
+                    <Input type="email" aria-label="Order contact email address" placeholder="Email Address *" value={orderContact.email} onChange={(event) => setOrderContact((current) => ({ ...current, email: event.target.value }))} required error={shippingValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(orderContact.email.trim())} />
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <Input aria-label="Order contact phone number" placeholder="Phone" value={orderContact.phone} onChange={(event) => setOrderContact((current) => ({ ...current, phone: event.target.value }))} />
                       <Input aria-label="Club or team name" placeholder="Club / Team" value={orderContact.club} onChange={(event) => setOrderContact((current) => ({ ...current, club: event.target.value }))} />
@@ -473,15 +487,12 @@ export default function CheckoutPage() {
                   </div>
                 </div>}
               </>}
-              <p className="mt-4 text-xs text-foreground-500 font-label">
-                {hasReadyMadeDesigns ? "Ready-made uniforms use the same North America and Caribbean shipping rates as the Custom Uniform Studio." : "Shipping is available to U.S. and Dominican addresses."} Carrier labels are created from the completed order in WooCommerce.
-              </p>
               {readyMadeShippingRate && <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-xs text-primary-900"><strong>{readyMadeShippingRate.zoneLabel}:</strong> ${readyMadeShippingRate.amount.toFixed(2)} shipping for {readyMadeShippingRate.rangeLabel || (readyMadeShippingUnits >= 50 ? "50+ units" : "under 50 units")}.</div>}
               </div>}
             </div>
 
             {config?.stripeEnabled && (
-              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={!isLiveApi || !shippingComplete}>
+              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={!isLiveApi}>
                 Continue to payment
               </Button>
             )}
@@ -497,7 +508,7 @@ export default function CheckoutPage() {
             {config?.paypalEnabled && (
               <PaypalButton
                 clientId={config.paypalClientId}
-                disabled={!isLiveApi || !shippingComplete}
+                disabled={!isLiveApi}
                 createOrder={async () => {
                   if (!requireShipping()) throw new Error("Complete the shipping address first.");
                   const result = await createCartPaypalOrder(items, email, shipping, checkoutOrderContext);
@@ -536,7 +547,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full border-primary-500 bg-primary-50 text-primary-800 hover:bg-primary-100"
                   onClick={placeLocalDominicaOrder}
-                  disabled={!isLiveApi || placingLocalOrder || !shippingComplete}
+                  disabled={!isLiveApi || placingLocalOrder}
                 >
                   {placingLocalOrder ? "Reserving Order…" : "Choose Local Pickup & Pay in Dominica"}
                 </Button>
@@ -553,7 +564,7 @@ export default function CheckoutPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-primary-700"><i className="ri-file-list-3-line" aria-hidden="true" /></span>
                   <span><strong className="block text-sm text-primary-950">Need approval before paying?</strong><span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Submit the complete order details for a formal quote. Payment and production will not begin yet.</span></span>
                 </div>
-                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || requestingQuote || !shippingComplete}>
+                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || requestingQuote}>
                   {requestingQuote ? "Submitting Quote Request…" : "Request Quote"}
                 </Button>
               </div>
@@ -570,7 +581,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full"
                   onClick={useWooCommerceFallback}
-                  disabled={!isLiveApi || fallingBack || !shippingComplete}
+                  disabled={!isLiveApi || fallingBack}
                 >
                   {fallingBack ? "Redirecting…" : "Continue to payment"}
                 </Button>

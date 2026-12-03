@@ -124,6 +124,58 @@ input, select, textarea {
   max-width: 100%;
 }
 
+/* Required fields use one validation treatment across native forms and
+   manually validated React flows. The halo appears only after a customer
+   attempts to continue, never while they are simply reading the form. */
+form[data-required-attempted="true"] :is(input, select, textarea):invalid,
+:is(input, select, textarea)[aria-invalid="true"] {
+  border-color: #dc2626 !important;
+  outline: none !important;
+  box-shadow:
+    0 0 0 4px rgba(254, 226, 226, 0.95),
+    0 0 0 5px rgba(220, 38, 38, 0.35),
+    0 6px 18px rgba(220, 38, 38, 0.1) !important;
+}
+
+form[data-required-attempted="true"] input[type="checkbox"]:invalid,
+input[type="checkbox"][aria-invalid="true"] {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 4px rgba(254, 226, 226, 0.95), 0 0 0 5px rgba(220, 38, 38, 0.35) !important;
+}
+
+.c767-required-notice {
+  position: fixed;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 120;
+  display: flex;
+  width: min(calc(100% - 2rem), 34rem);
+  transform: translateX(-50%);
+  align-items: flex-start;
+  gap: 0.65rem;
+  border: 1px solid #fca5a5;
+  border-radius: 0.875rem;
+  background: #fff7f7;
+  padding: 0.8rem 1rem;
+  color: #991b1b;
+  font-family: var(--font-label);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 0 14px 40px rgba(69, 10, 10, 0.18);
+}
+
+.c767-required-notice i {
+  flex: 0 0 auto;
+  margin-top: 0.05rem;
+  color: #dc2626;
+  font-size: 1rem;
+}
+
+.c767-required-marker::before {
+  content: "*";
+}
+
 iframe {
   max-width: 100%;
 }

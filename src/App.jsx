@@ -10,6 +10,7 @@ import ScrollToTop from "./components/ScrollToTop";
 import RouteSeo from "./components/RouteSeo";
 import ListingOnboardingGate from "./components/ListingOnboardingGate";
 import MarketingAnalytics from "./components/MarketingAnalytics";
+import RequiredFieldValidation from "./components/RequiredFieldValidation";
 
 const initialHomePageModule = window.location.pathname === "/" ? import("./pages/HomePage") : null;
 const HomePage = lazy(() => initialHomePageModule || import("./pages/HomePage"));
@@ -91,6 +92,7 @@ function App() {
           <ScrollToTop />
           <RouteSeo />
           <MarketingAnalytics />
+          <RequiredFieldValidation />
           <Chrome>
             <RouteBoundary>
               <Suspense fallback={<RouteLoading />}>

@@ -133,6 +133,7 @@ export default function RegisterPage() {
             className="mt-0.5 rounded border-background-300"
             checked={form.agree}
             onChange={update("agree")}
+            required
           />
           <span>
             I agree to the{" "}
