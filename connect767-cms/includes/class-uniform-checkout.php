@@ -21,8 +21,7 @@ class C767_Uniform_Checkout
     const AI_DESIGNER_FEE = 50.00;
     const AI_DESIGNER_FEE_THRESHOLD = 1500.00;
     const AI_DESIGNER_FEE_LABEL = 'Connect767 Design Fee';
-    const DOMINICA_PICKUP_FEE_XCD = 150.00;
-    const XCD_PER_USD = 2.70;
+    const DOMINICA_PICKUP_FEE_USD = 60.00;
     const NORTH_AMERICA_COUNTRIES = ['US', 'CA', 'MX'];
     const CARIBBEAN_COUNTRIES = ['AI', 'AG', 'AW', 'BS', 'BB', 'BQ', 'VG', 'KY', 'CU', 'CW', 'DM', 'DO', 'GD', 'GP', 'HT', 'JM', 'MQ', 'MS', 'PR', 'BL', 'KN', 'LC', 'MF', 'VC', 'SX', 'TT', 'TC', 'VI'];
 
@@ -365,7 +364,7 @@ class C767_Uniform_Checkout
         $shipping_item->add_meta_data('Shipping zone', $shipping_rate['zoneLabel'], true);
         $shipping_item->add_meta_data('Total order units', $shipping_units, true);
         if ($fulfillment_method === 'local-pickup') {
-            $shipping_item->add_meta_data('Pickup service fee', 'EC$150.00 XCD (US$55.56)', true);
+            $shipping_item->add_meta_data('Pickup service fee', 'US$60.00', true);
             $shipping_item->add_meta_data('Pickup service includes', 'Customs-clearance processing, brokerage services and pickup-location scheduling', true);
             $shipping_item->add_meta_data('Customs duties', 'Any government customs duty, tax or assessment required to release the items is charged separately to the customer.', true);
         }
@@ -612,8 +611,8 @@ class C767_Uniform_Checkout
             return [
                 'zone' => 'local-pickup',
                 'zoneLabel' => 'Dominica',
-                'amount' => round(self::DOMINICA_PICKUP_FEE_XCD / self::XCD_PER_USD, 2),
-                'label' => 'Dominica pickup service · EC$150.00 XCD',
+                'amount' => self::DOMINICA_PICKUP_FEE_USD,
+                'label' => 'Dominica pickup service · US$60.00',
             ];
         }
 

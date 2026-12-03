@@ -21,13 +21,13 @@ describe("Custom Uniform Studio shipping zones", () => {
     expect(uniformShippingRate("GB", 22)).toBeNull();
   });
 
-  it("applies the EC$150 pickup-service fee only in Dominica", () => {
+  it("applies the flat US$60 pickup-service fee only in Dominica", () => {
     expect(uniformShippingRate("DM", 22, "local-pickup")).toMatchObject({
       zone: "local-pickup",
       amount: DOMINICA_PICKUP_FEE_USD,
-      label: "Dominica pickup service · EC$150.00 XCD",
+      label: "Dominica pickup service · US$60.00",
     });
-    expect(DOMINICA_PICKUP_FEE_USD).toBe(55.56);
+    expect(DOMINICA_PICKUP_FEE_USD).toBe(60);
     expect(uniformShippingRate("US", 22, "local-pickup")).toBeNull();
   });
 
