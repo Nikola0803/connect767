@@ -60,7 +60,7 @@ describe("custom uniform payment consent", () => {
   };
   const consent = () => screen.getByRole("checkbox", { name: /I agree to the Terms & Conditions/ });
 
-  it("requires an explicit agreement for card, PayPal and local orders, without blocking a quote", async () => {
+  it("requires an explicit agreement for card, PayPal and local orders", async () => {
     renderOrder();
     await calculate();
     expect(consent()).not.toBeChecked();
@@ -73,7 +73,7 @@ describe("custom uniform payment consent", () => {
     expect(mocks.intent).not.toHaveBeenCalled();
     expect(mocks.paypal).not.toHaveBeenCalled();
     expect(mocks.local).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Request a quote instead" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Request a quote instead" })).not.toBeInTheDocument();
     fireEvent.click(consent());
     for (const button of [card, paypal, local]) expect(button).toBeEnabled();
     fireEvent.click(paypal);

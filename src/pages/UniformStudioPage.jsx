@@ -3796,19 +3796,6 @@ export function ReviewOrderTool({
           </div>
         )}
 
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!minimumKitsMet || submitting}
-          onClick={() => {
-            setAddressValidationAttempted(true);
-            onRequestQuote(checkoutContact);
-          }}
-          icon="ri-file-list-3-line"
-          className="w-full"
-        >
-          {submitting ? "Submitting…" : "Request a quote instead"}
-        </Button>
         <p className="mt-2 text-center text-[10px] font-label leading-relaxed text-foreground-400">Payments are processed securely by Stripe or PayPal. The production team confirms artwork before manufacturing.</p>
       </div>
     </div>
