@@ -16,8 +16,9 @@ export const EMBROIDERED_LOGO_PRICE = 1.5;
 export const INSIDE_COLLAR_PRICE = 1;
 
 export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
-  const kitQuantity = items
-    .filter((item) => item.readyMade)
+  const readyMadeItems = items.filter((item) => item.readyMade);
+  const readyMadeItemKeys = new Set(readyMadeItems.map((item) => item.key));
+  const kitQuantity = readyMadeItems
     .reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.qty) || 0)), 0);
   const requiredSocks = items
     .filter((item) => item.readyMade && sockCategories.has(String(item.uniformCategory || "").toLowerCase()))
@@ -25,7 +26,7 @@ export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
   const socksQuantity = requiredSocks
     ? Math.max(0, Math.floor(Number(extras.socksQuantity) || 0))
     : 0;
-  const supporterJerseys = extras.supporterEnabled
+  const supporterJerseys = kitQuantity > 0 && extras.supporterEnabled
     ? (Array.isArray(extras.supporterJerseys) ? extras.supporterJerseys : [])
         .map((row) => ({
           size: sizes.includes(String(row.size || "")) ? String(row.size) : "M",
@@ -36,8 +37,10 @@ export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
     : [];
   const supporterQuantity = supporterJerseys.reduce((sum, row) => sum + row.quantity, 0);
   const extraSocks = Math.max(0, socksQuantity - requiredSocks);
-  const rosterLongSleeveQuantity = extras.mixedSleeves
-    ? roster.reduce((sum, row) => sum + (row.sleeve === "Long" ? Math.max(0, Math.floor(Number(row.quantity) || 0)) : 0), 0)
+  const rosterLongSleeveQuantity = kitQuantity > 0 && extras.mixedSleeves
+    ? roster
+        .filter((row) => readyMadeItemKeys.has(row.productKey))
+        .reduce((sum, row) => sum + (row.sleeve === "Long" ? Math.max(0, Math.floor(Number(row.quantity) || 0)) : 0), 0)
     : 0;
   const supporterLongSleeveQuantity = extras.mixedSleeves
     ? supporterJerseys.reduce((sum, row) => sum + (row.sleeve === "Long" ? row.quantity : 0), 0)

@@ -27,6 +27,23 @@ describe("ready-made checkout roster", () => {
     expect(status).toMatchObject({ requiredSocks: 10, socksQuantity: 13, extraSocks: 3, extraSocksTotal: 15, socksValid: true });
   });
 
+  it("does not carry saved uniform add-ons into a cart without a ready-made uniform", () => {
+    const status = readyMadeExtrasStatus(
+      [{ key: "sports-bra", qty: 1, readyMade: false }],
+      {
+        supporterEnabled: true,
+        supporterJerseys: [{ size: "M", quantity: 11 }],
+        mixedSleeves: true,
+      },
+      [{ productKey: "old-uniform", sleeve: "Long", quantity: 4 }],
+    );
+
+    expect(status.supporterQuantity).toBe(0);
+    expect(status.longSleeveQuantity).toBe(0);
+    expect(status.supporterTotal).toBe(0);
+    expect(status.productionTotal).toBe(0);
+  });
+
   it("calculates supporter jerseys by size at fifteen dollars each", () => {
     const status = readyMadeExtrasStatus(items, { supporterEnabled: true, supporterJerseys: [{ size: "S", quantity: 4 }, { size: "XL", quantity: 2 }] });
     expect(status).toMatchObject({ supporterQuantity: 6, supporterTotal: 90 });
@@ -45,8 +62,8 @@ describe("ready-made checkout roster", () => {
       insideCollarEnabled: true,
       insideCollarMessage: "ONE TEAM",
     }, [
-      { sleeve: "Long", quantity: 4 },
-      { sleeve: "Short", quantity: 6 },
+      { productKey: "home-kit", sleeve: "Long", quantity: 4 },
+      { productKey: "home-kit", sleeve: "Short", quantity: 6 },
     ]);
     expect(status).toMatchObject({
       kitQuantity: 10,

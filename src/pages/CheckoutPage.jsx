@@ -53,7 +53,14 @@ export function cartAllowsQuoteRequest(items = []) {
 }
 
 export default function CheckoutPage() {
-  const { items, clearCart } = useCart();
+  const {
+    items,
+    clearCart,
+    readyMadeRoster,
+    setReadyMadeRoster,
+    readyMadeExtras,
+    setReadyMadeExtras,
+  } = useCart();
   const navigate = useNavigate();
   const [config, setConfig] = useState(null);
   const [email, setEmail] = useState("");
@@ -75,22 +82,6 @@ export default function CheckoutPage() {
   const [additionalDetails, setAdditionalDetails] = useState("");
   const [checkoutStep, setCheckoutStep] = useState("roster");
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
-  const [readyMadeRoster, setReadyMadeRoster] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("c767_ready_made_roster") || "[]");
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
-  const [readyMadeExtras, setReadyMadeExtras] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("c767_ready_made_extras") || "{}");
-      return saved && typeof saved === "object" ? saved : {};
-    } catch {
-      return {};
-    }
-  });
 
   const productTotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const minimumIssues = readyMadeCartIssues(items);
@@ -160,22 +151,6 @@ export default function CheckoutPage() {
       .catch(() => setConfig({ stripeEnabled: false, stripePublishableKey: "" }))
       .finally(() => setLoading(false));
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("c767_ready_made_roster", JSON.stringify(readyMadeRoster));
-    } catch {
-      // Checkout still works when browser storage is unavailable.
-    }
-  }, [readyMadeRoster]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem("c767_ready_made_extras", JSON.stringify(readyMadeExtras));
-    } catch {
-      // Checkout still works when browser storage is unavailable.
-    }
-  }, [readyMadeExtras]);
 
   useEffect(() => {
     const currentKeys = new Set(readyMadeItemKeys.split("|").filter(Boolean));

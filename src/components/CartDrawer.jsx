@@ -2,6 +2,27 @@ import { useNavigate } from "react-router-dom";
 import { useCart } from "../hooks/useCart";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import {
+  EXTRA_SOCK_PRICE,
+  EMBROIDERED_LOGO_PRICE,
+  INSIDE_COLLAR_PRICE,
+  LONG_SLEEVE_PRICE,
+  POLO_COLLAR_PRICE,
+  SUPPORTER_JERSEY_PRICE,
+  readyMadeExtrasStatus,
+} from "./ReadyMadeCheckoutRoster";
+
+export function readyMadeCartExtraLines(items = [], extras = {}, roster = []) {
+  const status = readyMadeExtrasStatus(items, extras, roster);
+  return [
+    { key: "supporter", label: "Supporter Jerseys", quantity: status.supporterQuantity, unitPrice: SUPPORTER_JERSEY_PRICE, total: status.supporterTotal },
+    { key: "socks", label: "Extra Socks", quantity: status.extraSocks, unitPrice: EXTRA_SOCK_PRICE, total: status.extraSocksTotal },
+    { key: "polo", label: "Polo Style Collars", quantity: status.kitQuantity, unitPrice: POLO_COLLAR_PRICE, total: status.poloCollarTotal },
+    { key: "sleeves", label: "Long-Sleeve Upgrades", quantity: status.longSleeveQuantity, unitPrice: LONG_SLEEVE_PRICE, total: status.longSleeveTotal },
+    { key: "embroidery", label: "Embroidered Team Logos", quantity: status.kitQuantity, unitPrice: EMBROIDERED_LOGO_PRICE, total: status.embroideryTotal },
+    { key: "collar", label: "Inside-Collar Logo or Message", quantity: status.kitQuantity, unitPrice: INSIDE_COLLAR_PRICE, total: status.insideCollarTotal },
+  ].filter((line) => line.quantity > 0 && line.total > 0);
+}
 
 export default function CartDrawer() {
   const {
@@ -13,9 +34,13 @@ export default function CartDrawer() {
     changeVariation,
     stockNotice,
     clearStockNotice,
+    readyMadeRoster,
+    readyMadeExtras,
   } = useCart();
   const navigate = useNavigate();
-  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const uniformExtraLines = readyMadeCartExtraLines(items, readyMadeExtras, readyMadeRoster);
+  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0)
+    + uniformExtraLines.reduce((sum, line) => sum + line.total, 0);
   const minimumIssues = readyMadeCartIssues(items);
 
   const close = () => setIsOpen(false);
@@ -171,6 +196,20 @@ export default function CartDrawer() {
                         </button>
                       </div>
                     </div>
+                  </div>
+                ))}
+                {uniformExtraLines.map((line) => (
+                  <div key={line.key} className="flex items-center justify-between gap-3 rounded-xl border border-primary-200 bg-primary-50/70 p-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-primary-700">
+                        <i className="ri-shirt-line" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <strong className="block text-sm font-semibold text-foreground-950">{line.label} × {line.quantity}</strong>
+                        <span className="block text-[11px] text-foreground-500">Uniform add-on · edit at checkout</span>
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-sm font-semibold text-foreground-950">{formatUsd(line.total)}</span>
                   </div>
                 ))}
               </div>

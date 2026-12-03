@@ -18,6 +18,8 @@ import { getStoredToken } from "../lib/apiClient";
  */
 const CartContext = createContext(null);
 const STORAGE_KEY = "c767_cart_items";
+const READY_MADE_ROSTER_STORAGE_KEY = "c767_ready_made_roster";
+const READY_MADE_EXTRAS_STORAGE_KEY = "c767_ready_made_extras";
 
 function lineKey(slug, variationId) {
   return variationId ? `${slug}::${variationId}` : slug;
@@ -41,12 +43,32 @@ function loadPersistedItems() {
   }
 }
 
+function loadPersistedRoster() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(READY_MADE_ROSTER_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadPersistedExtras() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(READY_MADE_EXTRAS_STORAGE_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export function CartProvider({ children }) {
   const [items, setItems] = useState(loadPersistedItems);
   const itemsRef = useRef(items);
   const [isOpen, setIsOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
   const [accountReady, setAccountReady] = useState(false);
+  const [readyMadeRoster, setReadyMadeRoster] = useState(loadPersistedRoster);
+  const [readyMadeExtras, setReadyMadeExtras] = useState(loadPersistedExtras);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +112,22 @@ export function CartProvider({ children }) {
          that case, same as before this fix, not worse */
     }
   }, [items]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(READY_MADE_ROSTER_STORAGE_KEY, JSON.stringify(readyMadeRoster));
+    } catch {
+      // Checkout remains usable when browser storage is unavailable.
+    }
+  }, [readyMadeRoster]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(READY_MADE_EXTRAS_STORAGE_KEY, JSON.stringify(readyMadeExtras));
+    } catch {
+      // Checkout remains usable when browser storage is unavailable.
+    }
+  }, [readyMadeExtras]);
 
   useEffect(() => {
     if (!accountReady || !getStoredToken()) return undefined;
@@ -261,10 +299,16 @@ export function CartProvider({ children }) {
     const nextItems = itemsRef.current.filter((item) => item.key !== key);
     itemsRef.current = nextItems;
     setItems(nextItems);
+    if (!nextItems.some((item) => item.readyMade)) {
+      setReadyMadeRoster([]);
+      setReadyMadeExtras({});
+    }
   };
   const clearCart = () => {
     itemsRef.current = [];
     setItems([]);
+    setReadyMadeRoster([]);
+    setReadyMadeExtras({});
   };
 
   const count = useMemo(() => items.reduce((sum, item) => sum + item.qty, 0), [items]);
@@ -279,6 +323,10 @@ export function CartProvider({ children }) {
     changeVariation,
     removeItem,
     clearCart,
+    readyMadeRoster,
+    setReadyMadeRoster,
+    readyMadeExtras,
+    setReadyMadeExtras,
     stockNotice,
     clearStockNotice: () => setStockNotice(null),
   };

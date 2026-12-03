@@ -223,6 +223,21 @@ describe("useCart", () => {
     expect(result.current.count).toBe(0);
   });
 
+  it("clears uniform checkout state when the last ready-made item is removed", () => {
+    const readyMadeProduct = { ...product, slug: "team-kit", readyMade: true, minimumOrderQuantity: 2 };
+    const { result } = renderHook(() => useCart(), { wrapper });
+    act(() => result.current.addItem(readyMadeProduct, null, 2));
+    act(() => {
+      result.current.setReadyMadeRoster([{ productKey: "team-kit", quantity: 2 }]);
+      result.current.setReadyMadeExtras({ supporterEnabled: true });
+    });
+
+    act(() => result.current.removeItem("team-kit"));
+
+    expect(result.current.readyMadeRoster).toEqual([]);
+    expect(result.current.readyMadeExtras).toEqual({});
+  });
+
   it("persists items to localStorage so a refresh doesn't lose the cart", () => {
     const { result } = renderHook(() => useCart(), { wrapper });
     act(() => result.current.addItem(product, null, 1));
