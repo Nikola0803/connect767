@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.4 =
+* Adds the EC$150.00 XCD Dominica pickup-service charge to checkout as US$55.56 at the fixed EC$2.70-to-US$1.00 rate.
+* Discloses that the pickup service includes customs-clearance processing, brokerage services and pickup-location scheduling, while government customs duties, taxes and assessments remain the customer's separate responsibility.
+
 = 2.12.3 =
 * Enforces the confirmed Uniform Studio minimum quantities consistently for every sport category.
 * Keeps North America and Caribbean shipping boundaries aligned between the browser and WooCommerce checkout.

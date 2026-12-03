@@ -100,7 +100,7 @@ describe("custom uniform payment consent", () => {
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
   });
 
-  it("offers both Caribbean shipping and free local pickup for Dominica", () => {
+  it("offers both Caribbean shipping and the EC$150 pickup service for Dominica", () => {
     renderOrder();
     const shippingButton = screen.getByRole("button", { name: "Ship Order" });
     const pickupButton = screen.getByRole("button", { name: "Local Pickup in Dominica" });
@@ -109,7 +109,9 @@ describe("custom uniform payment consent", () => {
 
     fireEvent.click(pickupButton);
     expect(pickupButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("note")).toHaveTextContent("No shipping charge");
+    expect(screen.getByRole("note")).toHaveTextContent("EC$150.00 XCD service charge (US$55.56");
+    expect(screen.getByRole("note")).toHaveTextContent("customs-clearance processing, brokerage services and scheduling the pickup location");
+    expect(screen.getByRole("note")).toHaveTextContent("government customs duties, taxes or assessments required to release the items are charged separately to the customer");
 
     fireEvent.click(shippingButton);
     expect(shippingButton).toHaveAttribute("aria-pressed", "true");

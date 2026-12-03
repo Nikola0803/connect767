@@ -3502,7 +3502,7 @@ export function ReviewOrderTool({
         <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground-900">{shipping.fulfillmentMethod === "local-pickup" ? "Pickup Contact & Address" : "Shipping Address"} <RequiredIndicator /></h3>
         <p className="mb-3 mt-1 text-[11px] font-label text-foreground-500">
           {shipping.fulfillmentMethod === "local-pickup"
-            ? "Local pickup in Dominica has no shipping charge. We use these details to coordinate collection."
+            ? "Local pickup includes an EC$150.00 XCD service charge for customs-clearance processing, brokerage services and scheduling the pickup location. Any government customs duties, taxes or assessments required to release the items are charged separately to the customer."
             : `Custom-uniform shipping is calculated from this address and ${shippingUnitCount} total order unit${shippingUnitCount === 1 ? "" : "s"}.`}
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -3596,7 +3596,7 @@ export function ReviewOrderTool({
         {selectedShippingRate && (
           <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-[11px] leading-relaxed text-primary-900">
             {selectedShippingRate.zone === "local-pickup" ? (
-              <><span className="font-semibold">Local pickup in Dominica:</span> No shipping charge.</>
+              <><span className="font-semibold">Local pickup in Dominica:</span> EC$150.00 XCD service charge (US${selectedShippingRate.amount.toFixed(2)} at the fixed EC$2.70 = US$1.00 rate). Includes customs-clearance processing, brokerage services and scheduling the pickup location. Any government customs duties, taxes or assessments required to release the items are charged separately to the customer.</>
             ) : (
               <><span className="font-semibold">{selectedShippingRate.zoneLabel} zone:</span>{" "}${selectedShippingRate.amount.toFixed(2)} shipping for {selectedShippingRate.rangeLabel || (shippingUnitCount < 50 ? "orders under 50 units" : "orders of 50 units or more")}.</>
             )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { uniformAiDesignerFee, uniformShippingRate } from "./uniformShipping";
+import { DOMINICA_PICKUP_FEE_USD, uniformAiDesignerFee, uniformShippingRate } from "./uniformShipping";
 
 describe("Custom Uniform Studio shipping zones", () => {
   it.each(["US", "CA", "MX"])("charges North America rates for %s", (country) => {
@@ -21,12 +21,13 @@ describe("Custom Uniform Studio shipping zones", () => {
     expect(uniformShippingRate("GB", 22)).toBeNull();
   });
 
-  it("offers free local pickup only in Dominica", () => {
+  it("applies the EC$150 pickup-service fee only in Dominica", () => {
     expect(uniformShippingRate("DM", 22, "local-pickup")).toMatchObject({
       zone: "local-pickup",
-      amount: 0,
-      label: "Local pickup in Dominica",
+      amount: DOMINICA_PICKUP_FEE_USD,
+      label: "Dominica pickup service · EC$150.00 XCD",
     });
+    expect(DOMINICA_PICKUP_FEE_USD).toBe(55.56);
     expect(uniformShippingRate("US", 22, "local-pickup")).toBeNull();
   });
 

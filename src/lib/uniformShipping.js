@@ -29,6 +29,9 @@ const CARIBBEAN = new Set(UNIFORM_SHIPPING_COUNTRIES[1].countries.map(([code]) =
 
 export const AI_DESIGNER_FEE = 50;
 export const AI_DESIGNER_FEE_THRESHOLD = 1500;
+export const DOMINICA_PICKUP_FEE_XCD = 150;
+export const XCD_PER_USD = 2.7;
+export const DOMINICA_PICKUP_FEE_USD = Number((DOMINICA_PICKUP_FEE_XCD / XCD_PER_USD).toFixed(2));
 
 export function uniformAiDesignerFee(subtotal, shipping) {
   const postShippingTotal = Math.max(0, Number(subtotal) || 0) + Math.max(0, Number(shipping) || 0);
@@ -43,9 +46,9 @@ export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shi
     return {
       zone: "local-pickup",
       zoneLabel: "Dominica",
-      amount: 0,
+      amount: DOMINICA_PICKUP_FEE_USD,
       rangeLabel: "local pickup",
-      label: "Local pickup in Dominica",
+      label: "Dominica pickup service · EC$150.00 XCD",
     };
   }
   const highVolume = units >= 50;
