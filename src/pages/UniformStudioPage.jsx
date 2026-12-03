@@ -14,6 +14,8 @@ import {
   shortSizeOptions,
   kitUnitPrice,
   mixedSleeveSurcharge,
+  supporterJerseyLongSleeveCount,
+  supporterJerseyTotal,
   kitAddOnBreakdown,
   ADD_ON_PRICES,
   minimumFullKitsFor,
@@ -249,7 +251,13 @@ const newRosterEntry = () => ({
   notes: "",
 });
 
-const newSupporterJersey = () => ({ size: "M", quantity: 1 });
+const newSupporterJersey = () => ({ size: "M", sleeve: "Short", quantity: 1 });
+const legacySupporterSizeMap = { YS: "S", YM: "M", YL: "L", AS: "S", AM: "M", AL: "L", AXL: "XL", A2XL: "2XL" };
+const normalizeSupporterJerseys = (rows = []) => rows.map((row) => ({
+  size: shirtSizeOptions.includes(row?.size) ? row.size : (legacySupporterSizeMap[row?.size] || "M"),
+  sleeve: row?.sleeve === "Long" ? "Long" : "Short",
+  quantity: Math.max(1, Math.min(99, Number.parseInt(row?.quantity, 10) || 1)),
+}));
 const supporterJerseyCount = (rows = []) => rows.reduce(
   (total, row) => total + Math.max(0, Math.min(99, Number.parseInt(row.quantity, 10) || 0)),
   0,
@@ -684,7 +692,7 @@ export default function UniformStudioPage() {
     setContact({ name: "Riverside FC", email: "orders@example.com", phone: "(767) 555-0100", club: "Riverside FC", notes: "" });
     setShipping({ firstName: "Avery", lastName: "Miller", company: "Riverside FC", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "00109", country: "DM", email: "orders@example.com", phone: "(767) 555-0100" });
     setFanJerseyAdded(true);
-    setSupporterJerseys([{ size: "M", quantity: 2 }, { size: "L", quantity: 1 }]);
+    setSupporterJerseys([{ size: "M", sleeve: "Long", quantity: 2 }, { size: "L", sleeve: "Short", quantity: 1 }]);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const template = templates.find((t) => t.slug === selectedTemplate);
@@ -957,7 +965,7 @@ export default function UniformStudioPage() {
       if (typeof saved.insideCollarText === "string") setInsideCollarText(saved.insideCollarText);
       if (saved.insideCollarAttachment?.src) setInsideCollarAttachment(saved.insideCollarAttachment);
       if (typeof saved.fanJerseyAdded === "boolean") setFanJerseyAdded(saved.fanJerseyAdded);
-      if (Array.isArray(saved.supporterJerseys) && saved.supporterJerseys.length) setSupporterJerseys(saved.supporterJerseys);
+      if (Array.isArray(saved.supporterJerseys) && saved.supporterJerseys.length) setSupporterJerseys(normalizeSupporterJerseys(saved.supporterJerseys));
       if (Array.isArray(saved.roster)) setRoster(saved.roster.map((entry) => ({
         ...entry,
         sleevePreference: entry.sleevePreference === "Long" ? "Long" : "Short",
@@ -1668,7 +1676,6 @@ export default function UniformStudioPage() {
 
   const buildUniformPayload = (previewImage = null) => {
     const unitCount = rosterUnitCount(roster);
-    const supporterCount = fanJerseyAdded ? supporterJerseyCount(supporterJerseys) : 0;
     const categoryPricing = uniformPricingFor(activeSport);
     return {
       template: template?.name || "Blank Canvas",
@@ -1687,7 +1694,8 @@ export default function UniformStudioPage() {
       fanJerseyAdded,
       supporterJerseys: fanJerseyAdded ? supporterJerseys : [],
       unitPrice,
-      grandTotal: unitPrice * unitCount + mixedSleeveSurcharge(sleeve, roster) + supporterCount * categoryPricing.shirtPrice,
+      grandTotal: unitPrice * unitCount + mixedSleeveSurcharge(sleeve, roster)
+        + supporterJerseyTotal(fanJerseyAdded ? supporterJerseys : [], categoryPricing.shirtPrice),
       layers,
       placements3d,
       designMode: stageMode === "3d" ? "3d" : "flat",
@@ -1760,7 +1768,7 @@ export default function UniformStudioPage() {
     setInsideCollarText(payload.insideCollarText || "");
     setInsideCollarAttachment(payload.insideCollarAttachment || null);
     setFanJerseyAdded(Boolean(payload.fanJerseyAdded));
-    setSupporterJerseys(payload.supporterJerseys?.length ? payload.supporterJerseys : [newSupporterJersey()]);
+    setSupporterJerseys(payload.supporterJerseys?.length ? normalizeSupporterJerseys(payload.supporterJerseys) : [newSupporterJersey()]);
     setDesignSecurityContext((current) => ({ ...current, projectId: payload.projectId || current?.projectId || "" }));
     setAiWorkspaceConcept(payload.previewImage ? {
       src: payload.previewImage,
@@ -2632,7 +2640,10 @@ function SupporterJerseySelector({
 }) {
   const categoryPricing = uniformPricingFor(activeSport);
   const supporterCount = fanJerseyAdded ? supporterJerseyCount(supporterJerseys) : 0;
-  const supporterTotal = supporterCount * categoryPricing.shirtPrice;
+  const supporterLongSleeveCount = fanJerseyAdded ? supporterJerseyLongSleeveCount(supporterJerseys) : 0;
+  const supporterBaseTotal = supporterCount * categoryPricing.shirtPrice;
+  const supporterLongSleeveTotal = supporterLongSleeveCount * ADD_ON_PRICES.sleeveLong;
+  const supporterTotal = supporterBaseTotal + supporterLongSleeveTotal;
 
   return (
     <section className="mb-4 rounded-xl border border-background-300 bg-background-100/55 p-3.5" aria-labelledby="supporter-jerseys-heading">
@@ -2651,7 +2662,7 @@ function SupporterJerseySelector({
             </span>
           </span>
           <span className="mt-0.5 block text-[11px] font-label text-foreground-500">
-            Same team design without player numbers. Price shown in Step 2.
+            Same team design without player numbers. Long sleeves +${ADD_ON_PRICES.sleeveLong.toFixed(2)} each.
           </span>
         </span>
       </label>
@@ -2660,40 +2671,61 @@ function SupporterJerseySelector({
         <div className="mt-3 border-t border-background-300/80 pt-3">
           <div className="space-y-2">
             {supporterJerseys.map((jersey, index) => (
-              <div key={`${jersey.size}-${index}`} className="grid grid-cols-[1fr_88px_32px] items-center gap-2">
-                <Select
-                  aria-label={`Supporter jersey size ${index + 1}`}
-                  value={jersey.size}
-                  onChange={(event) => setSupporterJerseys((current) => current.map((row, rowIndex) => (
-                    rowIndex === index ? { ...row, size: event.target.value } : row
-                  )))}
-                >
-                  {shirtSizeOptions.map((size) => (
-                    <option
-                      key={size}
-                      value={size}
-                      disabled={supporterJerseys.some((row, rowIndex) => rowIndex !== index && row.size === size)}
+              <div key={`${jersey.size}-${index}`} className="relative rounded-lg border border-background-300/80 bg-background-50/70 p-2.5 pr-10">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_72px] items-end gap-2">
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Size</span>
+                    <Select
+                      aria-label={`Supporter jersey size ${index + 1}`}
+                      value={jersey.size}
+                      onChange={(event) => setSupporterJerseys((current) => current.map((row, rowIndex) => (
+                        rowIndex === index ? { ...row, size: event.target.value } : row
+                      )))}
                     >
-                      Size {size}
-                    </option>
-                  ))}
-                </Select>
-                <Input
-                  type="number"
-                  min="1"
-                  max="99"
-                  aria-label={`Supporter jersey quantity ${index + 1}`}
-                  value={jersey.quantity}
-                  onChange={(event) => setSupporterJerseys((current) => current.map((row, rowIndex) => (
-                    rowIndex === index ? { ...row, quantity: event.target.value } : row
-                  )))}
-                />
+                      {shirtSizeOptions.map((size) => (
+                        <option
+                          key={size}
+                          value={size}
+                          disabled={supporterJerseys.some((row, rowIndex) => rowIndex !== index && row.size === size)}
+                        >
+                          {size}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Sleeve</span>
+                    <Select
+                      aria-label={`Supporter jersey sleeve ${index + 1}`}
+                      value={jersey.sleeve === "Long" ? "Long" : "Short"}
+                      onChange={(event) => setSupporterJerseys((current) => current.map((row, rowIndex) => (
+                        rowIndex === index ? { ...row, sleeve: event.target.value } : row
+                      )))}
+                    >
+                      <option value="Short">Short</option>
+                      <option value="Long">Long</option>
+                    </Select>
+                  </label>
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Qty</span>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="99"
+                      aria-label={`Supporter jersey quantity ${index + 1}`}
+                      value={jersey.quantity}
+                      onChange={(event) => setSupporterJerseys((current) => current.map((row, rowIndex) => (
+                        rowIndex === index ? { ...row, quantity: event.target.value } : row
+                      )))}
+                    />
+                  </label>
+                </div>
                 <button
                   type="button"
                   aria-label={`Remove supporter jersey size ${jersey.size}`}
                   disabled={supporterJerseys.length === 1}
                   onClick={() => setSupporterJerseys((current) => current.filter((_, rowIndex) => rowIndex !== index))}
-                  className="flex h-9 w-8 items-center justify-center rounded-lg text-foreground-400 transition hover:bg-accent-50 hover:text-accent-600 disabled:cursor-not-allowed disabled:opacity-25"
+                  className="absolute right-1.5 top-6 flex h-9 w-8 items-center justify-center rounded-lg text-foreground-400 transition hover:bg-accent-50 hover:text-accent-600 disabled:cursor-not-allowed disabled:opacity-25"
                 >
                   <i className="ri-delete-bin-line" />
                 </button>
@@ -2705,7 +2737,7 @@ function SupporterJerseySelector({
               type="button"
               onClick={() => {
                 const nextSize = shirtSizeOptions.find((size) => !supporterJerseys.some((row) => row.size === size));
-                setSupporterJerseys((current) => [...current, { size: nextSize || "M", quantity: 1 }]);
+                setSupporterJerseys((current) => [...current, { size: nextSize || "M", sleeve: "Short", quantity: 1 }]);
               }}
               className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary-700 hover:text-primary-900"
             >
@@ -2716,6 +2748,12 @@ function SupporterJerseySelector({
             <span>{supporterCount} supporter jersey{supporterCount === 1 ? "" : "s"}</span>
             <span>${supporterTotal.toFixed(2)}</span>
           </div>
+          {supporterLongSleeveCount > 0 && (
+            <div className="mt-1 flex items-center justify-between text-[11px] font-semibold text-foreground-500">
+              <span>{supporterLongSleeveCount} long-sleeve upgrade{supporterLongSleeveCount === 1 ? "" : "s"}</span>
+              <span>+${supporterLongSleeveTotal.toFixed(2)}</span>
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -3153,7 +3191,10 @@ export function ReviewOrderTool({
   const baseKitsTotal = categoryPricing.fullPrice * unitCount;
   const kitsTotal = baseKitsTotal + kitAddOnsTotal;
   const supporterCount = fanJerseyAdded ? supporterJerseyCount(supporterJerseys) : 0;
-  const supporterTotal = supporterCount * categoryPricing.shirtPrice;
+  const supporterLongSleeveCount = fanJerseyAdded ? supporterJerseyLongSleeveCount(supporterJerseys) : 0;
+  const supporterBaseTotal = supporterCount * categoryPricing.shirtPrice;
+  const supporterLongSleeveTotal = supporterLongSleeveCount * ADD_ON_PRICES.sleeveLong;
+  const supporterTotal = supporterBaseTotal + supporterLongSleeveTotal;
   const extraShirtCount = extraTeamShirtCount(orderPayload.extraTeamShirts || []);
   const extraShirtTotal = extraShirtCount * categoryPricing.shirtPrice;
   const extraShirtsKey = JSON.stringify(orderPayload.extraTeamShirts || []);
@@ -3451,7 +3492,8 @@ export function ReviewOrderTool({
             </div>
           ))}
           {extraShirtCount > 0 && <div className="flex justify-between"><span>{extraShirtCount} extra top{extraShirtCount === 1 ? "" : "s"} × ${categoryPricing.shirtPrice.toFixed(2)}</span><span>${extraShirtTotal.toFixed(2)}</span></div>}
-          {fanJerseyAdded && <div className="flex justify-between"><span>{supporterCount} supporter jersey{supporterCount === 1 ? "" : "s"} × ${categoryPricing.shirtPrice.toFixed(2)}</span><span>${supporterTotal.toFixed(2)}</span></div>}
+          {fanJerseyAdded && <div className="flex justify-between"><span>{supporterCount} supporter jersey{supporterCount === 1 ? "" : "s"} × ${categoryPricing.shirtPrice.toFixed(2)}</span><span>${supporterBaseTotal.toFixed(2)}</span></div>}
+          {supporterLongSleeveCount > 0 && <div className="flex justify-between"><span>{supporterLongSleeveCount} supporter long-sleeve upgrade{supporterLongSleeveCount === 1 ? "" : "s"} × ${ADD_ON_PRICES.sleeveLong.toFixed(2)}</span><span>${supporterLongSleeveTotal.toFixed(2)}</span></div>}
           {additionalOrderDesigns.map((item, index) => (
             <div key={item.id} className="flex justify-between gap-3"><span>Saved design {index + 1} · {sports.find((sport) => sport.slug === item.payload?.sport)?.label || "Uniform"}</span><span>${(Number(item.payload?.grandTotal) || 0).toFixed(2)}</span></div>
           ))}

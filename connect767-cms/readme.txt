@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.7 =
+* Adds an independent Short or Long sleeve choice to each Design Studio supporter-jersey size row.
+* Applies the existing US$2.00 long-sleeve upgrade to supporter jerseys in saved designs, quotes and server-authoritative checkout.
+* Aligns Design Studio supporter-jersey sizes with the current XS–3XL size list.
+
 = 2.12.6 =
 * Adds an independent Short or Long sleeve choice to each ready-made supporter-jersey size row.
 * Applies the existing US$2.00 long-sleeve upgrade consistently in the browser and server-authoritative checkout.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { BASE_KIT_PRICE, SHIRT_ONLY_PRICE, extraTeamShirtCount, normalizeExtraTeamShirts, kitAddOnBreakdown, kitUnitPrice, mixedSleeveSurcharge, minimumFullKitsFor, fullKitCount, uniformPricingFor } from "./uniforms";
+import { BASE_KIT_PRICE, SHIRT_ONLY_PRICE, extraTeamShirtCount, normalizeExtraTeamShirts, kitAddOnBreakdown, kitUnitPrice, mixedSleeveSurcharge, minimumFullKitsFor, fullKitCount, supporterJerseyLongSleeveCount, supporterJerseyTotal, uniformPricingFor } from "./uniforms";
 
 describe("full-kit minimums", () => {
   it.each([["soccer", 22], ["basketball", 10], ["cricket", 20], ["netball", 10], ["goalkeeper", 1], ["other", 10]])("requires %s's confirmed minimum of %i kits", (sport, minimum) => {
@@ -48,6 +48,14 @@ describe("category and sleeve pricing", () => {
     expect(mixedSleeveSurcharge("Mixed", roster)).toBe(6);
     expect(mixedSleeveSurcharge("Short", roster)).toBe(0);
     expect(mixedSleeveSurcharge("Long", roster)).toBe(0);
+  });
+  it("prices supporter jerseys by their independent sleeve choice", () => {
+    const rows = [
+      { size: "M", sleeve: "Long", quantity: 2 },
+      { size: "L", sleeve: "Short", quantity: 3 },
+    ];
+    expect(supporterJerseyLongSleeveCount(rows)).toBe(2);
+    expect(supporterJerseyTotal(rows, 15)).toBe(79);
   });
   it("itemizes every selected production add-on separately from the $35 base kit", () => {
     expect(kitAddOnBreakdown({

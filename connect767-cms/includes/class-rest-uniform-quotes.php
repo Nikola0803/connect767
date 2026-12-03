@@ -356,7 +356,7 @@ class C767_REST_Uniform_Quotes
 
     private static function sanitize_supporter_jerseys($value)
     {
-        $allowed_sizes = ['YS', 'YM', 'YL', 'AS', 'AM', 'AL', 'AXL', 'A2XL'];
+        $allowed_sizes = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
         $combined = [];
         foreach ((array) $value as $entry) {
             $row = (array) $entry;
@@ -364,11 +364,14 @@ class C767_REST_Uniform_Quotes
             if (!in_array($size, $allowed_sizes, true)) {
                 continue;
             }
+            $sleeve = ($row['sleeve'] ?? 'Short') === 'Long' ? 'Long' : 'Short';
             $quantity = max(1, min(99, absint($row['quantity'] ?? 1)));
-            $combined[$size] = min(99, ($combined[$size] ?? 0) + $quantity);
+            $key = $size . '|' . $sleeve;
+            $combined[$key] = min(99, ($combined[$key] ?? 0) + $quantity);
         }
-        return array_map(function ($size, $quantity) {
-            return ['size' => $size, 'quantity' => $quantity];
+        return array_map(function ($key, $quantity) {
+            [$size, $sleeve] = explode('|', $key, 2);
+            return ['size' => $size, 'sleeve' => $sleeve, 'quantity' => $quantity];
         }, array_keys($combined), array_values($combined));
     }
 

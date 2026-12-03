@@ -455,8 +455,11 @@ class C767_Uniform_Checkout
         $extra_shirt_count = array_reduce($extra_team_shirts, function ($total, $row) { return $total + $row['quantity']; }, 0);
         $fan_added = rest_sanitize_boolean($payload['fanJerseyAdded'] ?? false);
         $supporter_jerseys = $fan_added ? self::sanitize_supporter_jerseys($payload['supporterJerseys'] ?? []) : [];
-        if ($fan_added && empty($supporter_jerseys)) $supporter_jerseys[] = ['size' => 'AM', 'quantity' => 1];
+        if ($fan_added && empty($supporter_jerseys)) $supporter_jerseys[] = ['size' => 'M', 'sleeve' => 'Short', 'quantity' => 1];
         $supporter_count = array_reduce($supporter_jerseys, function ($total, $row) { return $total + $row['quantity']; }, 0);
+        $supporter_long_sleeve_count = array_reduce($supporter_jerseys, function ($total, $row) {
+            return $total + (($row['sleeve'] ?? 'Short') === 'Long' ? $row['quantity'] : 0);
+        }, 0);
         $collar_attachment = rest_sanitize_boolean($payload['insideCollarMessage'] ?? false)
             ? C767_REST_Uniform_Quotes::sanitize_collar_attachment($payload['insideCollarAttachment'] ?? null) : null;
         return [
@@ -470,6 +473,8 @@ class C767_Uniform_Checkout
             'extra_shirt_count' => $extra_shirt_count,
             'supporter_jerseys' => $supporter_jerseys,
             'supporter_count' => $supporter_count,
+            'supporter_long_sleeve_count' => $supporter_long_sleeve_count,
+            'supporter_total' => round(self::EXTRA_TEAM_SHIRT_PRICE * $supporter_count + 2.00 * $supporter_long_sleeve_count, 2),
             'template' => sanitize_text_field((string) ($payload['template'] ?? 'Custom design')) ?: 'Custom design',
             'collar_attachment' => $collar_attachment,
         ];
@@ -505,13 +510,14 @@ class C767_Uniform_Checkout
             }
         }
         if ($design['supporter_count'] > 0) {
-            $total = round(self::EXTRA_TEAM_SHIRT_PRICE * $design['supporter_count'], 2);
+            $total = $design['supporter_total'];
             $item_id = $order->add_product($product, $design['supporter_count'], ['subtotal' => $total, 'total' => $total]);
             $item = $order->get_item($item_id);
             if ($item) {
                 $item->set_name($prefix . $design['template'] . ' supporter jersey');
                 $item->add_meta_data('Unit price', wc_price(self::EXTRA_TEAM_SHIRT_PRICE), true);
-                $item->add_meta_data('Sizes', implode(', ', array_map(function ($row) { return $row['size'] . ' × ' . $row['quantity']; }, $design['supporter_jerseys'])), true);
+                $item->add_meta_data('Sizes & sleeves', implode(', ', array_map(function ($row) { return $row['size'] . ' / ' . $row['sleeve'] . ' sleeve × ' . $row['quantity']; }, $design['supporter_jerseys'])), true);
+                if ($design['supporter_long_sleeve_count'] > 0) $item->add_meta_data('Long-sleeve upgrades', $design['supporter_long_sleeve_count'] . ' × ' . wc_price(2.00), true);
                 $item->add_meta_data('Player numbers', 'None', true);
                 $item->save();
             }
@@ -520,7 +526,7 @@ class C767_Uniform_Checkout
 
     private static function sanitize_supporter_jerseys($value)
     {
-        $allowed_sizes = ['YS', 'YM', 'YL', 'AS', 'AM', 'AL', 'AXL', 'A2XL'];
+        $allowed_sizes = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
         $combined = [];
 
         foreach ((array) $value as $entry) {
@@ -529,12 +535,15 @@ class C767_Uniform_Checkout
             if (!in_array($size, $allowed_sizes, true)) {
                 continue;
             }
+            $sleeve = ($row['sleeve'] ?? 'Short') === 'Long' ? 'Long' : 'Short';
             $quantity = max(1, min(99, absint($row['quantity'] ?? 1)));
-            $combined[$size] = min(99, ($combined[$size] ?? 0) + $quantity);
+            $key = $size . '|' . $sleeve;
+            $combined[$key] = min(99, ($combined[$key] ?? 0) + $quantity);
         }
 
-        return array_map(function ($size, $quantity) {
-            return ['size' => $size, 'quantity' => $quantity];
+        return array_map(function ($key, $quantity) {
+            [$size, $sleeve] = explode('|', $key, 2);
+            return ['size' => $size, 'sleeve' => $sleeve, 'quantity' => $quantity];
         }, array_keys($combined), array_values($combined));
     }
 

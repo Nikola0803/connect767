@@ -297,6 +297,19 @@ export function mixedSleeveSurcharge(sleeve, roster = []) {
     ? Math.max(1, Math.min(99, parseInt(entry.quantity, 10) || 1)) * ADD_ON_PRICES.sleeveLong : 0), 0);
 }
 
+export function supporterJerseyLongSleeveCount(rows = []) {
+  return rows.reduce((total, row) => total + (row?.sleeve === "Long"
+    ? Math.max(0, Math.min(99, Number.parseInt(row.quantity, 10) || 0)) : 0), 0);
+}
+
+export function supporterJerseyTotal(rows = [], shirtPrice = SHIRT_ONLY_PRICE) {
+  const quantity = rows.reduce(
+    (total, row) => total + Math.max(0, Math.min(99, Number.parseInt(row?.quantity, 10) || 0)),
+    0,
+  );
+  return quantity * shirtPrice + supporterJerseyLongSleeveCount(rows) * ADD_ON_PRICES.sleeveLong;
+}
+
 export function kitAddOnBreakdown({
   sleeve,
   collar,
