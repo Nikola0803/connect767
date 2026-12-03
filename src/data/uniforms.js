@@ -408,7 +408,7 @@ export const pricingTiers = [
     name: "Team Kit",
     price: "$30",
     unit: "per full kit",
-    description: "Minimum full kits: Soccer 22 · Basketball 10 · Cricket 15 · Netball 10.",
+    description: "Minimum full kits: Soccer 22 · Basketball 10 · Cricket 20 · Netball 10 · Goal Keeper 1 · Clothing & Other 10.",
     highlight: true,
     features: [
       "In-house production, faster turnaround",
@@ -438,7 +438,7 @@ export const faqs = [
   },
   {
     q: "Can I mix fan jerseys and team kits in one order?",
-    a: "Yes. Full-kit minimums are 22 for soccer, 10 for basketball, 15 for cricket and 10 for netball. Extra team shirts and fan jerseys are priced separately and do not count toward those minimums.",
+    a: "Yes. Full-kit minimums are 22 for soccer, 10 for basketball, 20 for cricket, 10 for netball, 1 goalkeeper kit with a soccer order, and 10 for Clothing & Other when ordered separately. Extra team shirts and supporter jerseys are priced separately and do not count toward those minimums.",
   },
   {
     q: "What file formats can I upload for a logo?",
@@ -446,7 +446,7 @@ export const faqs = [
   },
   {
     q: "How long does a team order take?",
-    a: "Team kits (12+, in-house production) typically ship in 7–10 business days after you approve the design proof. Fan jerseys ship in 3–5 days via print-on-demand. Rush production is available for an additional fee — ask in the studio before checkout.",
+    a: "Production timing is confirmed after the design proof is approved and depends on the selected sport, quantity and delivery destination. Rush production may be available for an additional fee — ask in the studio before checkout.",
   },
   {
     q: "Can I reorder the same design later in the season?",

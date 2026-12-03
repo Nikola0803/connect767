@@ -1472,7 +1472,7 @@ export async function quoteUniformCheckout(order, email, shipping) {
         : 0;
       return total + rosterUnits + extraUnits + supporterUnits;
     }, 0);
-    const rate = uniformShippingRate(shipping?.country, shippingUnits);
+    const rate = uniformShippingRate(shipping?.country, shippingUnits, shipping?.fulfillmentMethod);
     if (!rate) throw new Error("Custom Uniform Studio shipping is available only in North America and the Caribbean.");
     const designerFee = uniformAiDesignerFee(subtotal, rate.amount);
     return {

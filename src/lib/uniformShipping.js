@@ -35,9 +35,19 @@ export function uniformAiDesignerFee(subtotal, shipping) {
   return postShippingTotal < AI_DESIGNER_FEE_THRESHOLD ? AI_DESIGNER_FEE : 0;
 }
 
-export function uniformShippingRate(country, unitCount) {
+export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shipping") {
   const code = String(country || "").trim().toUpperCase();
   const units = Math.max(0, Math.floor(Number(unitCount) || 0));
+  if (fulfillmentMethod === "local-pickup") {
+    if (code !== "DM") return null;
+    return {
+      zone: "local-pickup",
+      zoneLabel: "Dominica",
+      amount: 0,
+      rangeLabel: "local pickup",
+      label: "Local pickup in Dominica",
+    };
+  }
   const highVolume = units >= 50;
   if (NORTH_AMERICA.has(code)) {
     return {

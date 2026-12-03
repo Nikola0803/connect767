@@ -3,8 +3,10 @@ import { uniformAiDesignerFee, uniformShippingRate } from "./uniformShipping";
 
 describe("Custom Uniform Studio shipping zones", () => {
   it.each(["US", "CA", "MX"])("charges North America rates for %s", (country) => {
+    expect(uniformShippingRate(country, 1)).toMatchObject({ zone: "north-america", amount: 300 });
     expect(uniformShippingRate(country, 49)).toMatchObject({ zone: "north-america", amount: 300 });
     expect(uniformShippingRate(country, 50)).toMatchObject({ zone: "north-america", amount: 450 });
+    expect(uniformShippingRate(country, 51)).toMatchObject({ zone: "north-america", amount: 450 });
   });
 
   it.each(["DM", "JM", "TT", "PR", "VG"])("charges Caribbean rates for %s", (country) => {
@@ -17,6 +19,15 @@ describe("Custom Uniform Studio shipping zones", () => {
 
   it("does not quote unsupported destinations", () => {
     expect(uniformShippingRate("GB", 22)).toBeNull();
+  });
+
+  it("offers free local pickup only in Dominica", () => {
+    expect(uniformShippingRate("DM", 22, "local-pickup")).toMatchObject({
+      zone: "local-pickup",
+      amount: 0,
+      label: "Local pickup in Dominica",
+    });
+    expect(uniformShippingRate("US", 22, "local-pickup")).toBeNull();
   });
 
   it("adds the fixed Connect767 Design Fee only below $1,500 after shipping", () => {

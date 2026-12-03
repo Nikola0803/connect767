@@ -289,7 +289,12 @@ class C767_Uniform_Checkout
             return new WP_Error('c767_invalid_email', 'A valid email address is required.', ['status' => 400]);
         }
 
-        $shipping = C767_WooCommerce::sanitize_shipping_address((array) $request->get_param('shipping'));
+        $raw_shipping = (array) $request->get_param('shipping');
+        $fulfillment_method = sanitize_key((string) ($raw_shipping['fulfillmentMethod'] ?? 'shipping'));
+        if (!in_array($fulfillment_method, ['shipping', 'local-pickup'], true)) {
+            $fulfillment_method = 'shipping';
+        }
+        $shipping = C767_WooCommerce::sanitize_shipping_address($raw_shipping);
         if (is_wp_error($shipping)) {
             return $shipping;
         }
@@ -344,7 +349,7 @@ class C767_Uniform_Checkout
         $order->set_address($shipping, 'shipping');
         $order->calculate_totals(false);
 
-        $shipping_rate = self::uniform_shipping_rate($shipping['country'] ?? '', $shipping_units);
+        $shipping_rate = self::uniform_shipping_rate($shipping['country'] ?? '', $shipping_units, $fulfillment_method);
         if (is_wp_error($shipping_rate)) {
             $order->delete(true);
             return $shipping_rate;
@@ -352,7 +357,7 @@ class C767_Uniform_Checkout
 
         $shipping_item = new WC_Order_Item_Shipping();
         $shipping_item->set_method_title($shipping_rate['label']);
-        $shipping_item->set_method_id('c767_uniform_zone_rate');
+        $shipping_item->set_method_id($fulfillment_method === 'local-pickup' ? 'c767_uniform_local_pickup' : 'c767_uniform_zone_rate');
         $shipping_item->set_instance_id(0);
         $shipping_item->set_total($shipping_rate['amount']);
         $shipping_item->add_meta_data('Shipping zone', $shipping_rate['zoneLabel'], true);
@@ -384,6 +389,7 @@ class C767_Uniform_Checkout
         $order->update_meta_data('_c767_uniform_supporter_count', $supporter_count);
         $order->update_meta_data('_c767_uniform_shipping_zone', $shipping_rate['zone']);
         $order->update_meta_data('_c767_uniform_shipping_units', $shipping_units);
+        $order->update_meta_data('_c767_uniform_fulfillment_method', $fulfillment_method);
 
         $stored_designs = [];
         foreach ($designs as $index => $design) {
@@ -582,10 +588,28 @@ class C767_Uniform_Checkout
         return $prices[$sport] ?? self::BASE_KIT_PRICE;
     }
 
-    public static function uniform_shipping_rate($country, $unit_count)
+    public static function uniform_shipping_rate($country, $unit_count, $fulfillment_method = 'shipping')
     {
         $country = strtoupper(sanitize_text_field((string) $country));
         $unit_count = max(0, absint($unit_count));
+        $fulfillment_method = sanitize_key((string) $fulfillment_method);
+
+        if ($fulfillment_method === 'local-pickup') {
+            if ($country !== 'DM') {
+                return new WP_Error(
+                    'c767_uniform_pickup_country',
+                    'Local pickup is available only in Dominica.',
+                    ['status' => 400]
+                );
+            }
+            return [
+                'zone' => 'local-pickup',
+                'zoneLabel' => 'Dominica',
+                'amount' => 0.00,
+                'label' => 'Local pickup in Dominica',
+            ];
+        }
+
         $high_volume = $unit_count >= 50;
 
         if (in_array($country, self::NORTH_AMERICA_COUNTRIES, true)) {

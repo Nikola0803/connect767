@@ -2,9 +2,10 @@ import { describe, it, expect } from "vitest";
 import { BASE_KIT_PRICE, SHIRT_ONLY_PRICE, extraTeamShirtCount, normalizeExtraTeamShirts, kitAddOnBreakdown, kitUnitPrice, mixedSleeveSurcharge, minimumFullKitsFor, fullKitCount, uniformPricingFor } from "./uniforms";
 
 describe("full-kit minimums", () => {
-  it.each([["soccer", 22], ["basketball", 10], ["cricket", 20], ["netball", 10], ["other", 10]])("requires %s's confirmed minimum of %i kits", (sport, minimum) => {
+  it.each([["soccer", 22], ["basketball", 10], ["cricket", 20], ["netball", 10], ["goalkeeper", 1], ["other", 10]])("requires %s's confirmed minimum of %i kits", (sport, minimum) => {
     expect(minimumFullKitsFor(sport)).toBe(minimum);
-    expect(fullKitCount([{ name: "Team", quantity: minimum - 1 }])).toBeLessThan(minimumFullKitsFor(sport));
+    const belowMinimum = minimum === 1 ? [] : [{ name: "Team", quantity: minimum - 1 }];
+    expect(fullKitCount(belowMinimum)).toBeLessThan(minimumFullKitsFor(sport));
     expect(fullKitCount([{ name: "Team", quantity: minimum }])).toBeGreaterThanOrEqual(minimumFullKitsFor(sport));
   });
   it("counts full-kit quantities, ignores blank rows and excludes extra shirts", () => {

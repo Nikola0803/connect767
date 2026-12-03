@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.3 =
+* Enforces the confirmed Uniform Studio minimum quantities consistently for every sport category.
+* Keeps North America and Caribbean shipping boundaries aligned between the browser and WooCommerce checkout.
+* Adds free local pickup in Dominica as a validated fulfillment option without weakening server-side checkout rules.
+* Corrects outdated Cricket minimum-order guidance in the Uniform Studio.
+
 = 2.12.1 =
 * Uses the listing cover photo as the signed-in account avatar when no Profile Photo is available, including a broken-image fallback with saved crop positioning.
 

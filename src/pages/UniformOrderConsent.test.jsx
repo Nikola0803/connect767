@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewOrderTool } from "./UniformStudioPage";
 import { UNIFORM_ORDER_TERMS_VERSION } from "../components/uniform-studio/UniformOrderAgreement";
@@ -29,15 +30,21 @@ vi.mock("../components/PaypalButton", () => ({
 }));
 
 const totals = { subtotal: 770, shipping: 60, tax: 0, designerFee: 50, total: 880 };
-const renderOrder = () => render(<ReviewOrderTool
-  activeSport="soccer" collar="Crew" sleeve="Short" kitType="Full" logoApplication="Sublimated"
-  layers={[]} roster={[{ name: "Team", quantity: 22, size: "M" }]}
-  contact={{ name: "", email: "", phone: "", club: "" }} setContact={() => {}}
-  shipping={{ firstName: "Avery", lastName: "Miller", email: "test@example.com", phone: "7675550100", company: "", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "", country: "DM" }}
-  setShipping={() => {}} orderPayload={{ roster: [], extraTeamShirts: [], insideCollarMessage: false }}
-  capturePreview={async () => ""} unitPrice={35} fanJerseyAdded={false} supporterJerseys={[]}
-  onRequestQuote={() => {}} onEditStep={() => {}} savedOrderDesigns={[]}
-/>);
+const baseShipping = { firstName: "Avery", lastName: "Miller", email: "test@example.com", phone: "7675550100", company: "", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "", country: "DM", fulfillmentMethod: "shipping" };
+const renderOrder = () => {
+  function OrderFixture() {
+    const [shipping, setShipping] = useState(baseShipping);
+    return <ReviewOrderTool
+      activeSport="soccer" collar="Crew" sleeve="Short" kitType="Full" logoApplication="Sublimated"
+      layers={[]} roster={[{ name: "Team", quantity: 22, size: "M" }]}
+      contact={{ name: "", email: "", phone: "", club: "" }} setContact={() => {}}
+      shipping={shipping} setShipping={setShipping} orderPayload={{ roster: [], extraTeamShirts: [], insideCollarMessage: false }}
+      capturePreview={async () => ""} unitPrice={35} fanJerseyAdded={false} supporterJerseys={[]}
+      onRequestQuote={() => {}} onEditStep={() => {}} savedOrderDesigns={[]}
+    />;
+  }
+  return render(<OrderFixture />);
+};
 
 describe("custom uniform payment consent", () => {
   beforeEach(() => {
@@ -91,5 +98,21 @@ describe("custom uniform payment consent", () => {
     fireEvent.click(consent());
     fireEvent.submit(pay.closest("form"));
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  });
+
+  it("offers both Caribbean shipping and free local pickup for Dominica", () => {
+    renderOrder();
+    const shippingButton = screen.getByRole("button", { name: "Ship Order" });
+    const pickupButton = screen.getByRole("button", { name: "Local Pickup in Dominica" });
+    expect(shippingButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("note")).toHaveTextContent("$600.00 shipping for 22–50 units");
+
+    fireEvent.click(pickupButton);
+    expect(pickupButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("note")).toHaveTextContent("No shipping charge");
+
+    fireEvent.click(shippingButton);
+    expect(shippingButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("note")).toHaveTextContent("$600.00 shipping for 22–50 units");
   });
 });

@@ -98,6 +98,7 @@ import {
 const emptyUniformShipping = {
   firstName: "", lastName: "", company: "", address1: "", address2: "",
   city: "", state: "", postcode: "", country: "DM", email: "", phone: "",
+  fulfillmentMethod: "shipping",
 };
 
 const promptStorageKeys = (sportSlug) => {
@@ -3163,7 +3164,11 @@ export function ReviewOrderTool({
   const orderDesignCount = additionalOrderDesigns.length + 1;
   const shippingUnitCount = unitCount + extraShirtCount + supporterCount
     + additionalOrderDesigns.reduce((total, item) => total + designOrderUnitCount(item.payload), 0);
-  const selectedShippingRate = uniformShippingRate(shipping.country, shippingUnitCount);
+  const selectedShippingRate = uniformShippingRate(
+    shipping.country,
+    shippingUnitCount,
+    shipping.fulfillmentMethod,
+  );
   const sportLabel = sports.find((sport) => sport.slug === activeSport)?.label || activeSport;
   const [config, setConfig] = useState(null);
   const [totals, setTotals] = useState(null);
@@ -3218,8 +3223,20 @@ export function ReviewOrderTool({
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
     setShipping((current) => field === "country"
-      ? { ...current, country: value, state: "", postcode: "" }
+      ? {
+          ...current,
+          country: value,
+          state: "",
+          postcode: "",
+          fulfillmentMethod: value === "DM" ? current.fulfillmentMethod : "shipping",
+        }
       : { ...current, [field]: value });
+    setTotals(null);
+    setCardSession(null);
+  };
+
+  const updateFulfillmentMethod = (fulfillmentMethod) => {
+    setShipping((current) => ({ ...current, fulfillmentMethod }));
     setTotals(null);
     setCardSession(null);
   };
@@ -3459,8 +3476,35 @@ export function ReviewOrderTool({
       </div>
 
       <div className="border-t border-background-200 pt-5">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground-900">Shipping Address <RequiredIndicator /></h3>
-        <p className="mb-3 mt-1 text-[11px] font-label text-foreground-500">Custom-uniform shipping is calculated from this address and {shippingUnitCount} total order unit{shippingUnitCount === 1 ? "" : "s"}.</p>
+        <fieldset className="mb-4">
+          <legend className="text-sm font-semibold text-foreground-900">Delivery Method</legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-pressed={shipping.fulfillmentMethod !== "local-pickup"}
+              onClick={() => updateFulfillmentMethod("shipping")}
+              className={`rounded-xl border px-3 py-3 text-left text-xs font-semibold transition ${shipping.fulfillmentMethod !== "local-pickup" ? "border-primary-500 bg-primary-50 text-primary-900" : "border-background-200 bg-white text-foreground-700"}`}
+            >
+              <i className="ri-truck-line mr-2" aria-hidden="true" />Ship Order
+            </button>
+            {shipping.country === "DM" && (
+              <button
+                type="button"
+                aria-pressed={shipping.fulfillmentMethod === "local-pickup"}
+                onClick={() => updateFulfillmentMethod("local-pickup")}
+                className={`rounded-xl border px-3 py-3 text-left text-xs font-semibold transition ${shipping.fulfillmentMethod === "local-pickup" ? "border-primary-500 bg-primary-50 text-primary-900" : "border-background-200 bg-white text-foreground-700"}`}
+              >
+                <i className="ri-store-2-line mr-2" aria-hidden="true" />Local Pickup in Dominica
+              </button>
+            )}
+          </div>
+        </fieldset>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground-900">{shipping.fulfillmentMethod === "local-pickup" ? "Pickup Contact & Address" : "Shipping Address"} <RequiredIndicator /></h3>
+        <p className="mb-3 mt-1 text-[11px] font-label text-foreground-500">
+          {shipping.fulfillmentMethod === "local-pickup"
+            ? "Local pickup in Dominica has no shipping charge. We use these details to coordinate collection."
+            : `Custom-uniform shipping is calculated from this address and ${shippingUnitCount} total order unit${shippingUnitCount === 1 ? "" : "s"}.`}
+        </p>
         <div className="grid grid-cols-2 gap-2">
           <Input error={addressValidationAttempted && addressValidation.errors.firstName} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.firstName)} placeholder="First name *" aria-label="Shipping first name" autoComplete="given-name" value={shipping.firstName} onChange={updateShipping("firstName")} />
           <Input error={addressValidationAttempted && addressValidation.errors.lastName} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.lastName)} placeholder="Last name *" aria-label="Shipping last name" autoComplete="family-name" value={shipping.lastName} onChange={updateShipping("lastName")} />
@@ -3551,8 +3595,11 @@ export function ReviewOrderTool({
         )}
         {selectedShippingRate && (
           <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-[11px] leading-relaxed text-primary-900">
-            <span className="font-semibold">{selectedShippingRate.zoneLabel} zone:</span>{" "}
-            ${selectedShippingRate.amount.toFixed(2)} shipping for {selectedShippingRate.rangeLabel || (shippingUnitCount < 50 ? "orders under 50 units" : "orders of 50 units or more")}.
+            {selectedShippingRate.zone === "local-pickup" ? (
+              <><span className="font-semibold">Local pickup in Dominica:</span> No shipping charge.</>
+            ) : (
+              <><span className="font-semibold">{selectedShippingRate.zoneLabel} zone:</span>{" "}${selectedShippingRate.amount.toFixed(2)} shipping for {selectedShippingRate.rangeLabel || (shippingUnitCount < 50 ? "orders under 50 units" : "orders of 50 units or more")}.</>
+            )}
           </div>
         )}
         <Button type="button" variant="secondary" className="mt-3 w-full" onClick={calculateTotal} disabled={!canCalculate || calculating} icon="ri-calculator-line">
