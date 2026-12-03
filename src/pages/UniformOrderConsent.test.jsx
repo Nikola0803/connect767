@@ -32,15 +32,15 @@ vi.mock("../components/PaypalButton", () => ({
 
 const totals = { subtotal: 770, shipping: 60, tax: 0, designerFee: 50, total: 880 };
 const baseShipping = { firstName: "Avery", lastName: "Miller", email: "test@example.com", phone: "7675550100", company: "", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "", country: "DM", fulfillmentMethod: "shipping" };
-const renderOrder = () => {
+const renderOrder = ({ kitQuantity = 22, supporterJerseys = [] } = {}) => {
   function OrderFixture() {
     const [shipping, setShipping] = useState(baseShipping);
     return <ReviewOrderTool
       activeSport="soccer" collar="Crew" sleeve="Short" kitType="Full" logoApplication="Sublimated"
-      layers={[]} roster={[{ name: "Team", quantity: 22, size: "M" }]}
+      layers={[]} roster={[{ name: "Team", quantity: kitQuantity, size: "M" }]}
       contact={{ name: "", email: "", phone: "", club: "" }} setContact={() => {}}
       shipping={shipping} setShipping={setShipping} orderPayload={{ roster: [], extraTeamShirts: [], insideCollarMessage: false }}
-      capturePreview={async () => ""} unitPrice={35} fanJerseyAdded={false} supporterJerseys={[]}
+      capturePreview={async () => ""} unitPrice={35} fanJerseyAdded={supporterJerseys.length > 0} supporterJerseys={supporterJerseys}
       onRequestQuote={() => {}} onEditStep={() => {}} savedOrderDesigns={[]}
     />;
   }
@@ -140,7 +140,7 @@ describe("custom uniform payment consent", () => {
     const shippingButton = screen.getByRole("button", { name: "Ship Order" });
     const pickupButton = screen.getByRole("button", { name: "Local Pickup in Dominica" });
     expect(shippingButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("note")).toHaveTextContent("$600.00 shipping for 22–50 units");
+    expect(screen.getByRole("note")).toHaveTextContent("$650.00 shipping for 22–30 units");
 
     fireEvent.click(pickupButton);
     expect(pickupButton).toHaveAttribute("aria-pressed", "true");
@@ -150,6 +150,21 @@ describe("custom uniform payment consent", () => {
 
     fireEvent.click(shippingButton);
     expect(shippingButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("note")).toHaveTextContent("$600.00 shipping for 22–50 units");
+    expect(screen.getByRole("note")).toHaveTextContent("$650.00 shipping for 22–30 units");
+  });
+
+  it.each([
+    [30, 31, "$750.00 shipping for 31–50 units"],
+    [50, 51, "$1,000.00 shipping for more than 50 units"],
+  ])("counts one supporter jersey with %i kits toward the %i-unit shipping tier", async (kitQuantity, shippingUnits, expectedRate) => {
+    const supporterJerseys = [{ size: "M", sleeve: "Short", quantity: 1 }];
+    renderOrder({ kitQuantity, supporterJerseys });
+    expect(screen.getByText(new RegExp(`${shippingUnits} total order units`))).toBeVisible();
+    expect(screen.getByRole("note")).toHaveTextContent(expectedRate);
+    await waitFor(() => expect(mocks.quote).toHaveBeenCalledOnce());
+    expect(mocks.quote.mock.calls[0][0].designs[0]).toMatchObject({
+      fanJerseyAdded: true,
+      supporterJerseys,
+    });
   });
 });

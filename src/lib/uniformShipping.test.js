@@ -10,11 +10,27 @@ describe("Custom Uniform Studio shipping zones", () => {
   });
 
   it.each(["DM", "JM", "TT", "PR", "VG"])("charges Caribbean rates for %s", (country) => {
-    expect(uniformShippingRate(country, 10)).toMatchObject({ zone: "caribbean", amount: 450 });
-    expect(uniformShippingRate(country, 21)).toMatchObject({ zone: "caribbean", amount: 450 });
-    expect(uniformShippingRate(country, 22)).toMatchObject({ zone: "caribbean", amount: 600 });
-    expect(uniformShippingRate(country, 50)).toMatchObject({ zone: "caribbean", amount: 600 });
-    expect(uniformShippingRate(country, 51)).toMatchObject({ zone: "caribbean", amount: 800 });
+    expect(uniformShippingRate(country, 10)).toMatchObject({ zone: "caribbean", amount: 500, rangeLabel: "10–21 units" });
+    expect(uniformShippingRate(country, 21)).toMatchObject({ zone: "caribbean", amount: 500, rangeLabel: "10–21 units" });
+    expect(uniformShippingRate(country, 22)).toMatchObject({ zone: "caribbean", amount: 650, rangeLabel: "22–30 units" });
+    expect(uniformShippingRate(country, 30)).toMatchObject({ zone: "caribbean", amount: 650, rangeLabel: "22–30 units" });
+    expect(uniformShippingRate(country, 31)).toMatchObject({ zone: "caribbean", amount: 750, rangeLabel: "31–50 units" });
+    expect(uniformShippingRate(country, 50)).toMatchObject({ zone: "caribbean", amount: 750, rangeLabel: "31–50 units" });
+    expect(uniformShippingRate(country, 51)).toMatchObject({ zone: "caribbean", amount: 1000 });
+  });
+
+  it("preserves the existing rate for eligible sub-10-unit Caribbean orders", () => {
+    expect(uniformShippingRate("DM", 9)).toMatchObject({ zone: "caribbean", amount: 450, rangeLabel: "under 10 units" });
+  });
+
+  it.each([
+    [10, 450, "10–21 units"],
+    [21, 450, "10–21 units"],
+    [22, 600, "22–50 units"],
+    [50, 600, "22–50 units"],
+    [51, 800, "more than 50 units"],
+  ])("preserves the Ready-Made Caribbean rate for %i units", (units, amount, rangeLabel) => {
+    expect(uniformShippingRate("DM", units, "shipping", "ready-made")).toMatchObject({ amount, rangeLabel });
   });
 
   it("does not quote unsupported destinations", () => {

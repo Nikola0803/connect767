@@ -1193,7 +1193,7 @@ class C767_WooCommerce
             $shipping_item->set_taxes([]);
         } elseif (!empty($ready_made_units)) {
             $shipping_units = array_sum($ready_made_units) + $ready_made_extras['supporter_quantity'];
-            $shipping_rate = C767_Uniform_Checkout::uniform_shipping_rate($address['country'], $shipping_units);
+            $shipping_rate = C767_Uniform_Checkout::uniform_shipping_rate($address['country'], $shipping_units, 'shipping', 'ready-made');
             if (is_wp_error($shipping_rate)) {
                 $order->delete(true);
                 return $shipping_rate;

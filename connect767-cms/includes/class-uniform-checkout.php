@@ -603,7 +603,7 @@ class C767_Uniform_Checkout
         return $prices[$sport] ?? self::BASE_KIT_PRICE;
     }
 
-    public static function uniform_shipping_rate($country, $unit_count, $fulfillment_method = 'shipping')
+    public static function uniform_shipping_rate($country, $unit_count, $fulfillment_method = 'shipping', $checkout_type = 'custom')
     {
         $country = strtoupper(sanitize_text_field((string) $country));
         $unit_count = max(0, absint($unit_count));
@@ -636,14 +636,30 @@ class C767_Uniform_Checkout
             ];
         }
         if (in_array($country, self::CARIBBEAN_COUNTRIES, true)) {
-            $amount = $unit_count > 50 ? 800.00 : ($unit_count >= 22 ? 600.00 : 450.00);
-            $range = $unit_count > 50 ? 'more than 50 units' : ($unit_count >= 22 ? '22–50 units' : '10–21 units');
-            return [
-                'zone' => 'caribbean',
-                'zoneLabel' => 'Caribbean',
-                'amount' => $amount,
-                'label' => 'Caribbean uniform shipping · ' . $range,
-            ];
+            $tiers = $checkout_type === 'ready-made'
+                ? [
+                    [51, 800.00, 'more than 50 units'],
+                    [22, 600.00, '22–50 units'],
+                    [0, 450.00, '10–21 units'],
+                ]
+                : [
+                    [51, 1000.00, 'more than 50 units'],
+                    [31, 750.00, '31–50 units'],
+                    [22, 650.00, '22–30 units'],
+                    [10, 500.00, '10–21 units'],
+                    [0, 450.00, 'under 10 units'],
+                ];
+
+            foreach ($tiers as [$minimum, $amount, $range]) {
+                if ($unit_count >= $minimum) {
+                    return [
+                        'zone' => 'caribbean',
+                        'zoneLabel' => 'Caribbean',
+                        'amount' => $amount,
+                        'label' => 'Caribbean uniform shipping · ' . $range,
+                    ];
+                }
+            }
         }
 
         return new WP_Error(

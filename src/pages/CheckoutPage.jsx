@@ -154,7 +154,7 @@ export default function CheckoutPage() {
   const extrasTotal = extrasStatus.supporterTotal + extrasStatus.extraSocksTotal + extrasStatus.productionTotal;
   const total = productTotal + extrasTotal;
   const readyMadeShippingUnits = items.filter((item) => item.readyMade).reduce((sum, item) => sum + Math.max(0, Number(item.qty) || 0), 0) + extrasStatus.supporterQuantity;
-  const readyMadeShippingRate = hasReadyMadeDesigns ? uniformShippingRate(shipping.country, readyMadeShippingUnits) : null;
+  const readyMadeShippingRate = hasReadyMadeDesigns ? uniformShippingRate(shipping.country, readyMadeShippingUnits, "shipping", "ready-made") : null;
   const shippingCost = Number(readyMadeShippingRate?.amount || 0);
   const orderTotal = total + shippingCost;
   const discount = Math.min(total, Number(appliedCoupon?.discount) || 0);

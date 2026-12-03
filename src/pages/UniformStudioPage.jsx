@@ -100,6 +100,8 @@ import {
   submitUniformQuote,
 } from "../data/repository";
 
+const shippingPriceFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
 const emptyUniformShipping = {
   firstName: "", lastName: "", company: "", address1: "", address2: "",
   city: "", state: "", postcode: "", country: "DM", email: "", phone: "",
@@ -3608,7 +3610,7 @@ export function ReviewOrderTool({
           ))}
           <div className="flex justify-between"><span>Subtotal</span><span>${(totals?.subtotal ?? combinedGrandTotal).toFixed(2)}</span></div>
           <div className="flex justify-between"><span>Tax</span><span>{totals ? `$${totals.tax.toFixed(2)}` : "—"}</span></div>
-          <div className="flex justify-between"><span>{totals?.shippingLabel || "Shipping"}</span><span>{totals ? `$${totals.shipping.toFixed(2)}` : "—"}</span></div>
+          <div className="flex justify-between"><span>{totals?.shippingLabel || "Shipping"}</span><span>{totals ? shippingPriceFormat.format(totals.shipping) : "—"}</span></div>
           {totals?.designerFee > 0 && (
             <div className="flex justify-between gap-3 text-background-50/90">
               <span>
@@ -3749,7 +3751,7 @@ export function ReviewOrderTool({
             {selectedShippingRate.zone === "local-pickup" ? (
               <><span className="font-semibold">Local pickup in Dominica:</span> US${selectedShippingRate.amount.toFixed(2)} service charge. Includes customs-clearance processing, brokerage services and scheduling the pickup location. Any government customs duties, taxes or assessments required to release the items are charged separately to the customer.</>
             ) : (
-              <><span className="font-semibold">{selectedShippingRate.zoneLabel} zone:</span>{" "}${selectedShippingRate.amount.toFixed(2)} shipping for {selectedShippingRate.rangeLabel || (shippingUnitCount < 50 ? "orders under 50 units" : "orders of 50 units or more")}.</>
+              <><span className="font-semibold">{selectedShippingRate.zoneLabel} zone:</span>{" "}{shippingPriceFormat.format(selectedShippingRate.amount)} shipping for {selectedShippingRate.rangeLabel || (shippingUnitCount < 50 ? "orders under 50 units" : "orders of 50 units or more")}.</>
             )}
           </div>
         )}

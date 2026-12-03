@@ -36,7 +36,7 @@ export function uniformAiDesignerFee(subtotal, shipping) {
   return postShippingTotal < AI_DESIGNER_FEE_THRESHOLD ? AI_DESIGNER_FEE : 0;
 }
 
-export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shipping") {
+export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shipping", checkoutType = "custom") {
   const code = String(country || "").trim().toUpperCase();
   const units = Math.max(0, Math.floor(Number(unitCount) || 0));
   if (fulfillmentMethod === "local-pickup") {
@@ -59,17 +59,26 @@ export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shi
     };
   }
   if (CARIBBEAN.has(code)) {
-    const tier = units > 50
-      ? { amount: 800, range: "more than 50 units" }
-      : units >= 22
-        ? { amount: 600, range: "22–50 units" }
-        : { amount: 450, range: "10–21 units" };
+    const tiers = checkoutType === "ready-made"
+      ? [
+          [51, 800, "more than 50 units"],
+          [22, 600, "22–50 units"],
+          [0, 450, "10–21 units"],
+        ]
+      : [
+          [51, 1000, "more than 50 units"],
+          [31, 750, "31–50 units"],
+          [22, 650, "22–30 units"],
+          [10, 500, "10–21 units"],
+          [0, 450, "under 10 units"],
+        ];
+    const [, amount, rangeLabel] = tiers.find(([minimum]) => units >= minimum);
     return {
       zone: "caribbean",
       zoneLabel: "Caribbean",
-      amount: tier.amount,
-      rangeLabel: tier.range,
-      label: `Caribbean uniform shipping · ${tier.range}`,
+      amount,
+      rangeLabel,
+      label: `Caribbean uniform shipping · ${rangeLabel}`,
     };
   }
   return null;
