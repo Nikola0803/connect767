@@ -347,3 +347,6 @@ phone/email, Catherine Lewis has none of the three). Both are now conditionally 
   carousel) is fully clickable — the whole card is a `<Link>`, not just the title — with inner
   interactive elements (Add to Cart, save/heart buttons) using `stopPropagation` so they don't
   trigger navigation.
+
+
+<!-- Deployment refresh: checkout coupon support. -->
