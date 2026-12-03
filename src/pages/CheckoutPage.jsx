@@ -536,7 +536,7 @@ export default function CheckoutPage() {
                       <i className="ri-shake-hands-line" />
                     </span>
                     <span>
-                      <span className="block text-base font-bold text-[#064b2b]">Local Pickup / Pay in Dominica</span>
+                      <span className="block text-base font-bold text-[#064b2b]">Local Pickup / Pay in Dominica for Select Products</span>
                       <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Reserve the order with $0 pickup shipping, then arrange pickup and payment in person.</span>
                     </span>
                   </div>
