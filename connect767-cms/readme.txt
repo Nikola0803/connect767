@@ -86,6 +86,13 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.19 =
+* Simplifies official quote emails to one sentence in the existing branded template.
+* Keeps order notes and the complete quote terms in the attached PDF.
+
+= 2.12.18 =
+* Adds a rounded white background behind the Connect767 logo in the official quote preview and PDF.
+
 = 2.12.17 =
 * Adds the approved dark-green Connect767 banner and orange accent to generated official quote PDFs.
 * Synchronizes the printable preview and emailed attachment header, metadata card and borderless logo treatment.

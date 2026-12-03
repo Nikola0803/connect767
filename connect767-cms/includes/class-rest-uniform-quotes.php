@@ -74,10 +74,55 @@ class C767_REST_Uniform_Quotes
     private static function official_quote_pdf($reference, $quote)
     {
         $items = array_values((array) ($quote['lineItems'] ?? []));
-        $first_rows = array_splice($items, 0, 6);
-        $pages = [['first' => true, 'rows' => $first_rows]];
+        // Reserve room for totals and terms when the first page would otherwise be the last.
+        $first_row_limit = count($items) > 6 ? 6 : 3;
+        $pages = [['first' => true, 'rows' => array_splice($items, 0, $first_row_limit)]];
         while (!empty($items)) {
             $pages[] = ['first' => false, 'rows' => array_splice($items, 0, 12)];
+        }
+        $last_pricing_page = count($pages) - 1;
+
+        $text = function ($x, $y, $value, $size = 9, $font = 'F1', $color = '0.14 0.22 0.17') {
+            return sprintf("BT /%s %0.2f Tf %s rg %0.2f %0.2f Td (%s) Tj ET\n", $font, $size, $color, $x, $y, self::pdf_escape($value));
+        };
+        $line = function ($x1, $y1, $x2, $y2, $color = '0.84 0.89 0.86', $width = 0.7) {
+            return sprintf("%s RG %0.2f w %0.2f %0.2f m %0.2f %0.2f l S\n", $color, $width, $x1, $y1, $x2, $y2);
+        };
+        $money = function ($value) {
+            return '$' . number_format((float) $value, 2, '.', ',');
+        };
+        $wrap = function ($value, $length = 50) {
+            return explode("\n", wordwrap(self::pdf_ascii($value), $length, "\n", true));
+        };
+        $render_notes = function ($lines, $top) use ($text) {
+            $section = $text(42, $top, 'ORDER NOTES', 8, 'F3', '0.03 0.47 0.26');
+            foreach ($lines as $index => $note_line) {
+                $section .= $text(42, $top - 16 - $index * 11, $note_line, 8.5, 'F1', '0.36 0.41 0.38');
+            }
+            return $section;
+        };
+
+        $notes_lines = [];
+        $notes = trim((string) ($quote['notes'] ?? ''));
+        if ($notes !== '') {
+            foreach (preg_split('/\r\n|\r|\n/', $notes) as $paragraph) {
+                array_push($notes_lines, ...$wrap($paragraph, 60));
+            }
+        }
+        $terms = 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.';
+        $terms_lines = $wrap($terms, 112);
+        $terms_height = 25 + 10 * count($terms_lines);
+        $totals = (array) ($quote['totals'] ?? []);
+        $has_designer_fee = (float) ($totals['designerFee'] ?? 0) > 0;
+        $last_table_top = $last_pricing_page === 0 ? 344 : 662;
+        $summary_y = min($last_table_top - 41 - 30 * count($pages[$last_pricing_page]['rows']), 269);
+        $terms_top = $summary_y - ($has_designer_fee ? 100 : 82);
+        $notes_height = 24 + 11 * count($notes_lines);
+        $inline_notes = $notes_lines && $terms_top - $terms_height - $notes_height >= 58;
+        if ($notes_lines && !$inline_notes) {
+            foreach (array_chunk($notes_lines, 50) as $chunk) {
+                $pages[] = ['first' => false, 'notes' => $chunk];
+            }
         }
 
         $objects = [];
@@ -93,19 +138,6 @@ class C767_REST_Uniform_Quotes
         $logo = is_readable($logo_path) ? file_get_contents($logo_path) : '';
         $objects[6] = "<< /Type /XObject /Subtype /Image /Width 300 /Height 300 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " . strlen($logo) . ">>\nstream\n" . $logo . "\nendstream";
 
-        $text = function ($x, $y, $value, $size = 9, $font = 'F1', $color = '0.14 0.22 0.17') {
-            return sprintf("BT /%s %0.2f Tf %s rg %0.2f %0.2f Td (%s) Tj ET\n", $font, $size, $color, $x, $y, self::pdf_escape($value));
-        };
-        $line = function ($x1, $y1, $x2, $y2, $color = '0.84 0.89 0.86', $width = 0.7) {
-            return sprintf("%s RG %0.2f w %0.2f %0.2f m %0.2f %0.2f l S\n", $color, $width, $x1, $y1, $x2, $y2);
-        };
-        $money = function ($value) {
-            return '$' . number_format((float) $value, 2, '.', ',');
-        };
-        $wrap = function ($value, $length = 50) {
-            return explode("\n", wordwrap(self::pdf_ascii($value), $length, "\n", true));
-        };
-
         $issued = current_time('timestamp');
         $issued_text = wp_date('M j, Y', $issued);
         $valid_text = wp_date('M j, Y', $issued + (14 * DAY_IN_SECONDS));
@@ -118,7 +150,14 @@ class C767_REST_Uniform_Quotes
 
             // Header shared with the website quote preview.
             $stream .= "0.00 0.22 0.12 rg 42 742 511 80 re f\n";
-            if ($logo !== '') $stream .= "q 46 0 0 46 46 764 cm /Logo Do Q\n";
+            if ($logo !== '') {
+                // The white logo tile has rounded, unoutlined corners.
+                $stream .= "1 1 1 rg 60 757 m 86 757 l 92.63 757 98 762.37 98 769 c\n"
+                    . "98 795 l 98 801.63 92.63 807 86 807 c\n"
+                    . "60 807 l 53.37 807 48 801.63 48 795 c\n"
+                    . "48 769 l 48 762.37 53.37 757 60 757 c h f\n";
+                $stream .= "q 38 0 0 38 54 763 cm /Logo Do Q\n";
+            }
             $stream .= $text(108, 792, 'Connect767', 21, 'F2', '1 1 1');
             $stream .= $text(108, 775, 'C U S T O M   U N I F O R M S', 8, 'F1', '0.68 0.90 0.79');
             $stream .= $text(474, 797, 'connect767.com', 8, 'F2', '1 1 1');
@@ -184,28 +223,31 @@ class C767_REST_Uniform_Quotes
                 $table_top = 662;
             }
 
-            $stream .= $text(42, $table_top + 18, 'QUOTE DETAILS', 8, 'F3', '0.03 0.47 0.26');
-            $stream .= "0.96 0.97 0.96 rg 42 " . ($table_top - 8) . " 511 24 re f\n";
-            $stream .= $line(42, $table_top + 16, 553, $table_top + 16);
-            $stream .= $line(42, $table_top - 8, 553, $table_top - 8);
-            $stream .= $text(52, $table_top, 'DESCRIPTION', 7, 'F2', '0.39 0.44 0.41');
-            $stream .= $text(352, $table_top, 'QTY', 7, 'F2', '0.39 0.44 0.41');
-            $stream .= $text(412, $table_top, 'UNIT PRICE', 7, 'F2', '0.39 0.44 0.41');
-            $stream .= $text(508, $table_top, 'AMOUNT', 7, 'F2', '0.39 0.44 0.41');
-            $row_y = $table_top - 36;
-            foreach ($page['rows'] as $item) {
-                $label = (string) ($item['label'] ?? 'Item');
-                $stream .= $text(52, $row_y, $label, 8.2, 'F2');
-                $stream .= $text(355, $row_y, (string) ((int) ($item['quantity'] ?? 0)), 8.2, 'F1', '0.36 0.41 0.38');
-                $stream .= $text(432, $row_y, $money($item['unitPrice'] ?? 0), 8.2, 'F1', '0.36 0.41 0.38');
-                $stream .= $text(507, $row_y, $money($item['total'] ?? 0), 8.2, 'F2');
-                $stream .= $line(42, $row_y - 13, 553, $row_y - 13, '0.90 0.93 0.91', 0.5);
-                $row_y -= 30;
+            if (isset($page['notes'])) {
+                $stream .= $render_notes($page['notes'], $table_top);
+            } else {
+                $stream .= $text(42, $table_top + 18, 'QUOTE DETAILS', 8, 'F3', '0.03 0.47 0.26');
+                $stream .= "0.96 0.97 0.96 rg 42 " . ($table_top - 8) . " 511 24 re f\n";
+                $stream .= $line(42, $table_top + 16, 553, $table_top + 16);
+                $stream .= $line(42, $table_top - 8, 553, $table_top - 8);
+                $stream .= $text(52, $table_top, 'DESCRIPTION', 7, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(352, $table_top, 'QTY', 7, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(412, $table_top, 'UNIT PRICE', 7, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(508, $table_top, 'AMOUNT', 7, 'F2', '0.39 0.44 0.41');
+                $row_y = $table_top - 36;
+                foreach ($page['rows'] as $item) {
+                    $label = (string) ($item['label'] ?? 'Item');
+                    $stream .= $text(52, $row_y, $label, 8.2, 'F2');
+                    $stream .= $text(355, $row_y, (string) ((int) ($item['quantity'] ?? 0)), 8.2, 'F1', '0.36 0.41 0.38');
+                    $stream .= $text(432, $row_y, $money($item['unitPrice'] ?? 0), 8.2, 'F1', '0.36 0.41 0.38');
+                    $stream .= $text(507, $row_y, $money($item['total'] ?? 0), 8.2, 'F2');
+                    $stream .= $line(42, $row_y - 13, 553, $row_y - 13, '0.90 0.93 0.91', 0.5);
+                    $row_y -= 30;
+                }
             }
 
-            if ($page_number === $total_pages) {
-                $totals = (array) ($quote['totals'] ?? []);
-                $total_y = min($row_y - 5, 245);
+            if ($index === $last_pricing_page) {
+                $total_y = $summary_y;
                 $label_x = 318;
                 $value_x = 505;
                 foreach ([
@@ -216,7 +258,7 @@ class C767_REST_Uniform_Quotes
                     $stream .= $text($value_x, $total_y, $money($total_row[1]), 8.5, 'F1');
                     $total_y -= 18;
                 }
-                if ((float) ($totals['designerFee'] ?? 0) > 0) {
+                if ($has_designer_fee) {
                     $stream .= $text($label_x, $total_y, $totals['designerFeeLabel'] ?? 'Connect767 Design Fee', 8.5, 'F1', '0.36 0.41 0.38');
                     $stream .= $text($value_x, $total_y, $money($totals['designerFee']), 8.5, 'F1');
                     $total_y -= 18;
@@ -225,14 +267,17 @@ class C767_REST_Uniform_Quotes
                 $stream .= $text($label_x, $total_y - 18, 'Total', 13, 'F2', '0.03 0.17 0.11');
                 $stream .= $text(455, $total_y - 18, $money($totals['total'] ?? 0) . ' USD', 13, 'F2', '0.03 0.17 0.11');
 
-                $terms_y = max(76, $total_y - 72);
-                $stream .= "1.00 0.97 0.95 rg 42 " . ($terms_y - 7) . " 511 47 re f\n0.94 0.85 0.81 RG 0.7 w 42 " . ($terms_y - 7) . " 511 47 re S\n";
-                $stream .= $text(52, $terms_y + 24, 'OFFICIAL QUOTE TERMS', 7.5, 'F2', '0.62 0.24 0.17');
-                $terms = 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.';
-                $terms_lines = $wrap($terms, 112);
-                $stream .= $text(52, $terms_y + 8, $terms_lines[0] ?? '', 6.8, 'F1', '0.42 0.29 0.24');
-                if (!empty($terms_lines[1])) $stream .= $text(52, $terms_y - 2, $terms_lines[1], 6.8, 'F1', '0.42 0.29 0.24');
-            } else {
+                if ($inline_notes) {
+                    $stream .= $render_notes($notes_lines, $terms_top - 5);
+                    $terms_top -= $notes_height;
+                }
+                $terms_box = '42 ' . ($terms_top - $terms_height) . ' 511 ' . $terms_height;
+                $stream .= "1.00 0.97 0.95 rg {$terms_box} re f\n0.94 0.85 0.81 RG 0.7 w {$terms_box} re S\n";
+                $stream .= $text(52, $terms_top - 14, 'OFFICIAL QUOTE TERMS', 7.5, 'F2', '0.62 0.24 0.17');
+                foreach ($terms_lines as $line_index => $terms_line) {
+                    $stream .= $text(52, $terms_top - 28 - $line_index * 10, $terms_line, 6.8, 'F1', '0.42 0.29 0.24');
+                }
+            } elseif (isset($page['rows'])) {
                 $stream .= $text(42, 76, 'Quote details continue on the next page.', 8, 'F2', '0.03 0.47 0.26');
             }
 
@@ -307,15 +352,11 @@ class C767_REST_Uniform_Quotes
         if ($reference === '') $reference = 'C767-DRAFT';
 
         $details = (array) $request->get_param('details');
-        $detail_lines = [];
         $detail_values = [];
-        foreach (['templateName' => 'Design', 'sportLabel' => 'Sport', 'fitType' => 'Fit Type', 'kitType' => 'Kit', 'collar' => 'Collar', 'sleeve' => 'Sleeve', 'logoApplication' => 'Logo Finish'] as $key => $label) {
-            $value = sanitize_text_field((string) ($details[$key] ?? ''));
-            $detail_values[$key] = $value;
-            if ($value !== '') $detail_lines[] = $label . ': ' . $value;
+        foreach (['templateName', 'sportLabel', 'fitType', 'kitType', 'collar', 'sleeve', 'logoApplication'] as $key) {
+            $detail_values[$key] = sanitize_text_field((string) ($details[$key] ?? ''));
         }
 
-        $item_lines = [];
         $quote_items = [];
         foreach (array_slice((array) $request->get_param('lineItems'), 0, 30) as $item) {
             $item = (array) $item;
@@ -323,10 +364,9 @@ class C767_REST_Uniform_Quotes
             $quantity = max(0, min(999, absint($item['quantity'] ?? 0)));
             $unit_price = round(max(-100000, min(100000, (float) ($item['unitPrice'] ?? 0))), 2);
             $total = round(max(-100000, min(100000, (float) ($item['total'] ?? 0))), 2);
-            $item_lines[] = sprintf('%s — Qty %d × US$%0.2f = US$%0.2f', $label, $quantity, $unit_price, $total);
             $quote_items[] = ['label' => $label, 'quantity' => $quantity, 'unitPrice' => $unit_price, 'total' => $total];
         }
-        if (empty($item_lines)) {
+        if (empty($quote_items)) {
             return new WP_Error('c767_quote_items_required', 'The quote has no line items to email.', ['status' => 400]);
         }
 
@@ -344,31 +384,13 @@ class C767_REST_Uniform_Quotes
             trim(implode(', ', array_filter([$shipping['city'], $shipping['state'], $shipping['postcode']]))),
             $shipping['country'],
         ]);
-        $body = "QUOTE " . $reference . "\n\nCUSTOMER\n"
-            . 'Name: ' . $customer_name . "\n"
-            . 'Email: ' . $customer_email . "\n"
-            . 'Phone: ' . ($contact['phone'] !== '' ? $contact['phone'] : ($shipping['phone'] ?: '(not provided)')) . "\n"
-            . 'Club / Team: ' . ($contact['club'] !== '' ? $contact['club'] : ($shipping['company'] ?: '(not provided)')) . "\n\n"
-            . "DELIVERY\nMethod: " . $delivery_method . "\n" . implode("\n", $address) . "\n\n"
-            . "DESIGN & PRODUCTION\n" . implode("\n", $detail_lines) . "\n"
-            . 'Full Kits: ' . absint($details['unitCount'] ?? 0) . "\n"
-            . 'Supporter Jerseys: ' . absint($details['supporterCount'] ?? 0) . "\n"
-            . 'Designs: ' . max(1, absint($details['orderDesignCount'] ?? 1)) . "\n"
-            . 'Artwork Layers: ' . absint($details['artworkCount'] ?? 0) . "\n\n"
-            . "QUOTE DETAILS\n" . implode("\n", $item_lines) . "\n\n"
-            . sprintf("Subtotal: US$%0.2f\nTax: US$%0.2f\n%s: US$%0.2f\n", $subtotal, $tax, $delivery_method, $shipping_total)
-            . ($designer_fee > 0 ? sprintf("Connect767 Design Fee: US$%0.2f\n", $designer_fee) : '')
-            . sprintf("TOTAL: US$%0.2f\n\n", $total)
-            . "NOTES\n" . ($contact['notes'] !== '' ? $contact['notes'] : '(none)') . "\n\n"
-            . "This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Custom and predesigned uniforms are non-refundable.";
-
-        $body = "The official Connect767 quote PDF is attached.\n\n" . $body;
         $pdf = self::official_quote_pdf($reference, [
             'sourceLabel' => sanitize_text_field((string) ($details['sourceLabel'] ?? 'Custom Uniform Studio')),
             'customerName' => $customer_name,
             'customerEmail' => $customer_email,
             'customerPhone' => $contact['phone'] !== '' ? $contact['phone'] : $shipping['phone'],
             'customerClub' => $contact['club'] !== '' ? $contact['club'] : $shipping['company'],
+            'notes' => $contact['notes'],
             'deliveryMethod' => $delivery_method,
             'addressLines' => $address,
             'templateName' => $detail_values['templateName'] ?? '',
@@ -403,7 +425,7 @@ class C767_REST_Uniform_Quotes
             $sent = C767_Notifications::send_branded_mail(
                 $to,
                 sprintf('[Connect767] Official uniform quote — %s — %s', $reference, $customer_name),
-                $body,
+                'Please see the attached Connect767 uniform quote PDF for the full details.',
                 $headers,
                 [
                     'heading' => 'Official uniform quote - ' . $reference,
