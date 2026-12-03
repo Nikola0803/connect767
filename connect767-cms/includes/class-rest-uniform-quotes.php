@@ -424,12 +424,13 @@ class C767_REST_Uniform_Quotes
         try {
             $sent = C767_Notifications::send_branded_mail(
                 $to,
-                sprintf('[Connect767] Official uniform quote — %s — %s', $reference, $customer_name),
+                sprintf('Connect767 — Official uniform quote — %s — %s', $reference, $customer_name),
                 'Please see the attached Connect767 uniform quote PDF for the full details.',
                 $headers,
                 [
                     'heading' => 'Official uniform quote - ' . $reference,
                     'preheader' => 'The official Connect767 quote PDF is attached.',
+                    'footer_mark_as_text' => true,
                     'attachments' => [$pdf['path']],
                 ]
             );

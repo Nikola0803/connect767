@@ -154,6 +154,7 @@ class C767_Notifications
             'cta_label' => 'Open Connect767',
             'preheader' => '',
             'html' => false,
+            'footer_mark_as_text' => false,
         ]);
         $plain_body = trim((string) $body);
         $heading = trim((string) $args['heading']);
@@ -180,7 +181,9 @@ class C767_Notifications
             $heading = $subject ?: 'Connect767 update';
         }
         $cta_url = $args['cta_url'] ? esc_url_raw($args['cta_url']) : self::first_url($plain_body);
-        $favicon_url = self::frontend_url('/connect767-favicon.png');
+        $footer_mark = $args['footer_mark_as_text']
+            ? '<p style="margin:0 0 8px;font-size:15px;line-height:1.4;font-weight:700;color:#006a46;">Connect767</p>'
+            : '<p style="margin:0 0 8px;"><img src="' . esc_url(self::frontend_url('/connect767-favicon.png')) . '" alt="Connect767 C" width="34" height="34" style="display:inline-block;width:34px;height:34px;border:0;object-fit:contain;" /></p>';
         $website_url = self::frontend_url('/');
         $preheader = trim((string) $args['preheader']);
 
@@ -197,7 +200,7 @@ class C767_Notifications
             . ($cta_url ? '<p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#5d675f;">If the button does not open, copy this link into your browser:<br><a href="' . esc_url($cta_url) . '" style="color:#006a46;word-break:break-all;">' . esc_html($cta_url) . '</a></p>' : '')
             . '</div></div>'
             . '<div style="padding:22px 16px 0;text-align:center;">'
-            . '<p style="margin:0 0 8px;"><img src="' . esc_url($favicon_url) . '" alt="Connect767 C" width="34" height="34" style="display:inline-block;width:34px;height:34px;border:0;object-fit:contain;" /></p>'
+            . $footer_mark
             . '<p style="margin:0;font-size:12px;line-height:1.6;color:#5d675f;">The Connect767 Team &mdash; <a href="' . esc_url($website_url) . '" style="color:#006a46;text-decoration:none;">connect767.com</a></p>'
             . '</div></div></div>';
     }

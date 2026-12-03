@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.20 =
+* Removes brackets from the official quote email subject and replaces the footer image with Connect767 text.
+
 = 2.12.19 =
 * Simplifies official quote emails to one sentence in the existing branded template.
 * Keeps order notes and the complete quote terms in the attached PDF.
