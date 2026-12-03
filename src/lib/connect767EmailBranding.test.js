@@ -35,7 +35,9 @@ describe("Connect767 email branding", () => {
     expect(notifications).toContain("woocommerce_email_css");
     expect(notifications).toContain("wp_mail_failed");
     expect(notifications).toContain("Connect767 mail handoff failed");
-    expect(notifications).toContain("strtolower($email) === 'no-reply@connect767.com'");
+    expect(notifications).toContain("get_option('c767_directory_mail_from', 'no-reply@connect767.com')");
+    expect(notifications).toContain("Reply-To: support@connect767.com");
+    expect(notifications).toContain("if (!$has_reply_to)");
 
     for (const file of [
       "class-rest-messages.php",

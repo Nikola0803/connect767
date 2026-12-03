@@ -254,14 +254,13 @@ class C767_Notifications
 
     private static function directory_mail_from()
     {
-        $email = sanitize_email((string) get_option('c767_directory_mail_from', ''));
-        // `no-reply@connect767.com` was the legacy default but is not the
-        // verified transactional identity. Migrate it at send time so an old
-        // saved option cannot cause Brevo to reject new quote confirmations.
-        if (strtolower($email) === 'no-reply@connect767.com') {
-            $email = '';
-        }
-        return is_email($email) ? $email : self::mail_from();
+        // FluentSMTP has a dedicated verified Brevo connection for this
+        // address. Keeping transactional mail separate from the customer's
+        // destination prevents same-address messages (for example
+        // info@connect767.com -> info@connect767.com) from being suppressed
+        // by mailbox loop protection after Brevo accepts them.
+        $email = sanitize_email((string) get_option('c767_directory_mail_from', 'no-reply@connect767.com'));
+        return is_email($email) ? $email : 'no-reply@connect767.com';
     }
 
     /** Record provider handoff failures without logging message bodies or recipient addresses. */
@@ -276,7 +275,18 @@ class C767_Notifications
     {
         self::$mail_from_override = self::directory_mail_from();
         $body = self::branded_email_html($body, $subject, $args);
-        $headers = array_merge(self::html_email_headers($headers), ['BIMI-Selector: v=BIMI1; s=default;']);
+        $headers = self::html_email_headers($headers);
+        $has_reply_to = false;
+        foreach ($headers as $header) {
+            if (stripos((string) $header, 'reply-to:') === 0) {
+                $has_reply_to = true;
+                break;
+            }
+        }
+        if (!$has_reply_to) {
+            $headers[] = 'Reply-To: support@connect767.com';
+        }
+        $headers[] = 'BIMI-Selector: v=BIMI1; s=default;';
         try {
             return wp_mail($to, $subject, $body, $headers);
         } finally {

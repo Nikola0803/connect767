@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.10 =
+* Routes quote and directory transactional mail through the verified no-reply Brevo connection instead of sending from and to info@connect767.com.
+* Adds support@connect767.com as the default Reply-To address while preserving customer Reply-To headers on administrator quote notifications.
+
 = 2.12.9 =
 * Returns customers to the same checkout or Uniform Studio review step after sign-in or registration.
 * Uses the verified Connect767 sender for quote confirmations and records customer/admin mail handoff results on each quote.
