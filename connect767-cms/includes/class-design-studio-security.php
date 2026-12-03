@@ -18,8 +18,9 @@ class C767_Design_Studio_Security
     const OPTION_KEY = 'c767_design_security_settings';
     const DB_VERSION = '1.2.0';
     const TOKEN_TTL = 2592000; // 30 days.
-    const REGISTERED_DAILY_PROMPTS = 5;
-    const QUOTA_POLICY_VERSION = '2026-11-21-five-prompts';
+    const REGISTERED_DAILY_PROMPTS = 15;
+    const PREORDER_WEEKLY_ACTIVE_DAYS = 2;
+    const QUOTA_POLICY_VERSION = '2026-12-03-fifteen-prompts-two-days';
 
     public static function init()
     {
@@ -43,6 +44,7 @@ class C767_Design_Studio_Security
         $saved = get_option(self::OPTION_KEY, []);
         if (is_array($saved) && !empty($saved)) {
             $saved['registered_daily_limit'] = self::REGISTERED_DAILY_PROMPTS;
+            $saved['preorder_weekly_active_days'] = self::PREORDER_WEEKLY_ACTIVE_DAYS;
             update_option(self::OPTION_KEY, $saved, false);
         }
         // Keep today's usage ledger intact; upgrading never grants a fresh allowance.
@@ -392,10 +394,13 @@ class C767_Design_Studio_Security
                 return new WP_Error('c767_ai_rate_limited', 'Too many design requests were submitted at once. Please wait a few minutes and try again.', ['status' => 429]);
             }
             if ($quota['remaining'] < $cost) {
-                return new WP_Error('c767_ai_limit_reached', $identity['user_id']
-                    ? "Your {$quota['limit']} daily AI prompts have been used. Please return after the daily reset."
-                    : 'Your free AI design previews have been used. Create a free Connect767 account to continue designing.',
-                    ['status' => 429, 'remaining' => 0, 'limit' => $quota['limit'], 'requiresAccount' => !$identity['user_id']]);
+                $message = !$identity['user_id']
+                    ? 'Your free AI design previews have been used. Create a free Connect767 account to continue designing.'
+                    : (!empty($quota['weeklyAccessBlocked'])
+                        ? "Pre-order AI access is limited to {$quota['weeklyDayLimit']} days per week. Place and pay for a uniform order to remove the weekly day limit, or return after the weekly reset."
+                        : "Your {$quota['limit']} daily AI prompts have been used. Please return after the daily reset.");
+                return new WP_Error('c767_ai_limit_reached', $message,
+                    array_merge($quota, ['status' => 429, 'remaining' => 0, 'requiresAccount' => !$identity['user_id']]));
             }
             $now = gmdate('Y-m-d H:i:s');
             $ok = $wpdb->insert(self::table('ai_usage'), [
@@ -785,6 +790,7 @@ class C767_Design_Studio_Security
         update_option(self::OPTION_KEY, [
             'guest_limit' => max(1, absint($_POST['guest_limit'] ?? 3)),
             'registered_daily_limit' => max(1, absint($_POST['registered_daily_limit'] ?? self::REGISTERED_DAILY_PROMPTS)),
+            'preorder_weekly_active_days' => max(1, min(7, absint($_POST['preorder_weekly_active_days'] ?? self::PREORDER_WEEKLY_ACTIVE_DAYS))),
             'daily_reset_hour_utc' => max(0, min(23, absint($_POST['daily_reset_hour_utc'] ?? 0))),
             'burst_limit' => max(1, min(100, absint($_POST['burst_limit'] ?? 6))),
             'reservation_timeout_minutes' => max(5, min(120, absint($_POST['reservation_timeout_minutes'] ?? 15))),
@@ -812,6 +818,7 @@ class C767_Design_Studio_Security
         <table class="form-table"><tbody>
         <tr><th>Guest AI requests</th><td><input type="number" min="1" name="guest_limit" value="<?php echo esc_attr($s['guest_limit']); ?>"></td></tr>
         <tr><th>Daily AI prompts per account</th><td><input type="number" min="1" name="registered_daily_limit" value="<?php echo esc_attr($s['registered_daily_limit']); ?>"></td></tr>
+        <tr><th>Pre-order AI days per week</th><td><input type="number" min="1" max="7" name="preorder_weekly_active_days" value="<?php echo esc_attr($s['preorder_weekly_active_days']); ?>"> active days before a paid uniform order</td></tr>
         <tr><th>Daily reset hour (UTC)</th><td><input type="number" min="0" max="23" name="daily_reset_hour_utc" value="<?php echo esc_attr($s['daily_reset_hour_utc']); ?>">:00 UTC</td></tr>
         <tr><th>Abuse threshold</th><td><input type="number" min="1" max="100" name="burst_limit" value="<?php echo esc_attr($s['burst_limit']); ?>"> requests per 10 minutes</td></tr>
         <tr><th>Reservation timeout</th><td><input type="number" min="5" max="120" name="reservation_timeout_minutes" value="<?php echo esc_attr($s['reservation_timeout_minutes']); ?>"> minutes</td></tr>
@@ -828,7 +835,8 @@ class C767_Design_Studio_Security
     private static function defaults()
     {
         return [
-            'guest_limit' => 3, 'registered_daily_limit' => self::REGISTERED_DAILY_PROMPTS, 'daily_reset_hour_utc' => 0,
+            'guest_limit' => 3, 'registered_daily_limit' => self::REGISTERED_DAILY_PROMPTS,
+            'preorder_weekly_active_days' => self::PREORDER_WEEKLY_ACTIVE_DAYS, 'daily_reset_hour_utc' => 0,
             'burst_limit' => 6, 'reservation_timeout_minutes' => 15, 'preview_max_width' => 1200,
             'watermark_text' => 'Connect767 Design Preview', 'watermark_opacity' => 18,
             'maximum_download_attempts' => 10, 'supported_export_types' => ['png','pdf','production'],
@@ -1000,7 +1008,30 @@ class C767_Design_Studio_Security
             'SELECT COALESCE(SUM(credit_cost),0) FROM ' . self::table('ai_usage') . ' WHERE subject_type=%s AND subject_key=%s AND created_at >= %s AND (status=\'completed\' OR (status=\'reserved\' AND updated_at >= %s))',
             $identity['type'], $subject_key, $since, $reservation_cutoff
         ));
-        return ['limit' => $limit, 'used' => $used, 'remaining' => max(0, $limit - $used)];
+        $quota = ['limit' => $limit, 'used' => $used, 'remaining' => max(0, $limit - $used)];
+        if (!$identity['user_id']) return $quota;
+
+        $weekly_limit = max(1, min(7, (int) ($settings['preorder_weekly_active_days'] ?? self::PREORDER_WEEKLY_ACTIVE_DAYS)));
+        $paid_customer = self::has_paid_uniform_order((int) $identity['user_id']);
+        $week = self::registered_week_window();
+        $active_dates = $wpdb->get_col($wpdb->prepare(
+            'SELECT DISTINCT DATE(created_at) FROM ' . self::table('ai_usage') . ' WHERE subject_type=%s AND subject_key=%s AND created_at >= %s AND (status=\'completed\' OR (status=\'reserved\' AND updated_at >= %s))',
+            $identity['type'], $subject_key, $week['since'], $reservation_cutoff
+        ));
+        $active_dates = array_values(array_unique(array_filter(array_map('strval', (array) $active_dates))));
+        $active_days = count($active_dates);
+        $today_active = in_array(gmdate('Y-m-d'), $active_dates, true);
+        $weekly_blocked = !$paid_customer && !$today_active && $active_days >= $weekly_limit;
+        if ($weekly_blocked) $quota['remaining'] = 0;
+
+        return array_merge($quota, [
+            'preOrderRestricted' => !$paid_customer,
+            'weeklyDayLimit' => $weekly_limit,
+            'weeklyDaysUsed' => min($weekly_limit, $active_days),
+            'weeklyDaysRemaining' => $paid_customer ? null : max(0, $weekly_limit - $active_days),
+            'weeklyAccessBlocked' => $weekly_blocked,
+            'weekResetAt' => $week['resetAt'],
+        ]);
     }
 
     private static function quota_payload($identity)
@@ -1021,6 +1052,26 @@ class C767_Design_Studio_Security
             'since' => gmdate('Y-m-d H:i:s', $since),
             'resetAt' => gmdate('c', $since + DAY_IN_SECONDS),
         ];
+    }
+
+    private static function registered_week_window()
+    {
+        $today = gmmktime(0, 0, 0, (int) gmdate('n'), (int) gmdate('j'), (int) gmdate('Y'));
+        $since = $today - (((int) gmdate('N')) - 1) * DAY_IN_SECONDS;
+        return [
+            'since' => gmdate('Y-m-d H:i:s', $since),
+            'resetAt' => gmdate('c', $since + 7 * DAY_IN_SECONDS),
+        ];
+    }
+
+    private static function has_paid_uniform_order($user_id)
+    {
+        global $wpdb;
+        if (!$user_id) return false;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM ' . self::table('design_entitlements') . ' WHERE user_id=%d AND status=\'active\'',
+            (int) $user_id
+        )) > 0;
     }
 
     private static function owned_project($public_id, $identity)

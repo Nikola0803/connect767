@@ -8,7 +8,7 @@ function renderComposer(overrides = {}) {
     mode: "uniform",
     onModeChange: vi.fn(),
     connection: "connected",
-    aiQuota: { authenticated: true, remaining: 5, limit: 5, downloadUnlocked: true },
+    aiQuota: { authenticated: true, remaining: 15, limit: 15, preOrderRestricted: true, weeklyDayLimit: 2, weeklyDaysUsed: 0, downloadUnlocked: true },
     downloadUnlocked: true,
     brandName: "Riverside FC",
     onBrandNameChange: vi.fn(),
@@ -115,6 +115,19 @@ describe("AIUniformComposer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh allowance" }));
     expect(props.onRetrySetup).toHaveBeenCalledOnce();
     expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it("shows the fifteen-prompt allowance and two-day pre-order limit", () => {
+    renderComposer();
+    expect(screen.getByText("15 of 15 remaining")).toBeVisible();
+    expect(screen.getByText("Pre-order AI access")).toBeVisible();
+    expect(screen.getByText("0 of 2 days used this week")).toBeVisible();
+  });
+
+  it("shows when a paid order removes the weekly day limit", () => {
+    renderComposer({ aiQuota: { authenticated: true, remaining: 15, limit: 15, preOrderRestricted: false, weeklyDayLimit: 2, weeklyDaysUsed: 2 } });
+    expect(screen.getByText("Paid-order access")).toBeVisible();
+    expect(screen.getByText("Weekly day limit removed")).toBeVisible();
   });
   it("fits the complete composer inside its docked panel", () => {
     renderComposer();

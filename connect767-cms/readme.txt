@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.12 =
+* Raises signed-in AI usage to 15 prompts per active day.
+* Limits pre-order AI access to two active days per UTC week, while paid uniform customers retain the daily allowance without the weekly-day restriction.
+* Displays the daily prompt balance and pre-order weekly-day usage in the Design Studio.
+
 = 2.12.11 =
 * Routes internal Uniform Studio quote notifications to support@connect767.com while preserving customer confirmations at the customer's submitted address.
 

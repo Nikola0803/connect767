@@ -3259,7 +3259,14 @@ export function ReviewOrderTool({
   const addressRegions = uniformAddressRegions(shipping.country);
   const shippingComplete = Boolean(selectedShippingRate && addressValidation.valid);
   const canCheckout = minimumKitsMet && contactNameValid && emailValid && shippingComplete && (!fanJerseyAdded || supporterCount > 0);
-  const canCalculate = minimumKitsMet && (!fanJerseyAdded || supporterCount > 0);
+  const automaticQuoteKey = JSON.stringify({
+    shipping,
+    contact: checkoutContact,
+    fanJerseyAdded,
+    supporterJerseys: fanJerseyAdded ? supporterJerseys : [],
+    grandTotal: combinedGrandTotal,
+    shippingUnitCount,
+  });
 
   useEffect(() => {
     getCheckoutConfig()
@@ -3271,16 +3278,6 @@ export function ReviewOrderTool({
     setTotals(null);
     setCardSession(null);
   }, [fanJerseyAdded, supporterJerseys, unitCount, unitPrice, sleeveSurcharge, roster, extraShirtsKey, savedDesignSubtotal]);
-
-  useEffect(() => {
-    if (!import.meta.env.DEV || !window.location.search.includes("preview=checkout") || !canCheckout || totals) return;
-    setCalculating(true);
-    const current = { ...orderPayload, contact: checkoutContact, fanJerseyAdded, supporterJerseys, grandTotal };
-    quoteUniformCheckout({ ...current, designs: combineOrderDesigns?.(current) || [current], grandTotal: combinedGrandTotal }, checkoutContact.email, shipping)
-      .then(setTotals)
-      .catch((err) => setCheckoutError(err.message || "Couldn't calculate the preview total."))
-      .finally(() => setCalculating(false));
-  }, [canCheckout, totals]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
@@ -3352,6 +3349,14 @@ export function ReviewOrderTool({
     }
   };
 
+  useEffect(() => {
+    if (!canCheckout) return undefined;
+    const timeoutId = window.setTimeout(() => {
+      calculateTotal();
+    }, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [canCheckout, automaticQuoteKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const saveDesignToOrder = async (addAnother = false) => {
     setSavingDesign(true);
     setCheckoutError(null);
@@ -3405,7 +3410,7 @@ export function ReviewOrderTool({
           Review your team order
         </h2>
         <p className="mt-2 text-xs leading-relaxed text-foreground-500">
-          Confirm the design and roster, calculate delivery and tax, then pay securely to place the order.
+          Confirm the design and roster. Tax, shipping and the final total update automatically when the delivery details are complete.
         </p>
         <p role="status" className="mt-2 text-xs font-semibold text-primary-700">
           {sportLabel}: minimum {minimumKits} full kits. {minimumKitsMet ? "Minimum met." : `Add ${minimumKits - unitCount} more to continue.`} Extra shirts do not count.
@@ -3497,11 +3502,11 @@ export function ReviewOrderTool({
               Full order total
             </p>
             <p className="mt-1 font-heading text-3xl font-semibold">
-              {totals ? formatUsd(totals.total) : "Calculate below"}
+              {totals ? formatUsd(totals.total) : calculating ? "Calculating…" : "Waiting for address"}
             </p>
           </div>
           <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-semibold text-background-50/75">
-            {totals ? "Ready to pay" : "Tax + shipping pending"}
+            {totals ? "Ready to pay" : calculating ? "Updating total" : "Automatic calculation"}
           </span>
         </div>
         <div className="mt-3 space-y-1 border-t border-white/15 pt-3 text-xs text-background-50/70">
@@ -3665,9 +3670,10 @@ export function ReviewOrderTool({
             )}
           </div>
         )}
-        <Button type="button" variant="secondary" className="mt-3 w-full" onClick={calculateTotal} disabled={!canCalculate || calculating} icon="ri-calculator-line">
-          {calculating ? "Calculating…" : totals ? "Recalculate total" : "Calculate tax, shipping & total"}
-        </Button>
+        <div role="status" className="mt-3 flex items-start gap-2 rounded-xl border border-background-200 bg-background-50 px-3 py-2.5 text-[11px] leading-relaxed text-foreground-600">
+          <i className={`${calculating ? "ri-loader-4-line animate-spin" : totals ? "ri-checkbox-circle-line text-primary-700" : "ri-calculator-line"} mt-0.5 text-sm`} aria-hidden="true" />
+          <span>{calculating ? "Calculating tax, shipping and the final total…" : totals ? "Tax, shipping and the final total are up to date." : "Tax, shipping and the final total will calculate automatically when the required address fields are complete."}</span>
+        </div>
       </div>
 
       <div className="pt-4">
@@ -3689,7 +3695,7 @@ export function ReviewOrderTool({
           <div className="mb-4 rounded-2xl border border-background-200 bg-background-50 p-3.5">
             <h3 className="text-sm font-semibold text-foreground-900">Payment Options</h3>
             <p className="mb-3 mt-1 text-[10px] leading-relaxed text-foreground-500">
-              Complete the required contact and delivery fields, then calculate the final total to continue with payment.
+              Complete the required contact and delivery fields. Tax, shipping and the final total calculate automatically.
             </p>
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-xl border border-primary-200 bg-primary-50 p-3 text-center">
@@ -3776,7 +3782,7 @@ export function ReviewOrderTool({
                 onError={setCheckoutError}
               />
             )}
-            {!config?.stripeEnabled && !config?.paypalEnabled && <p className="text-xs font-label text-foreground-500">Online payment is not configured yet. You can still request a quote below.</p>}
+            {!config?.stripeEnabled && !config?.paypalEnabled && <p className="text-xs font-label text-foreground-500">Online payment is not configured yet.</p>}
             {shipping.country === "DM" && (
               <>
                 <div className="my-3 flex items-center gap-2 text-[10px] text-foreground-400"><span className="h-px flex-1 bg-background-200" />or pay on island<span className="h-px flex-1 bg-background-200" /></div>

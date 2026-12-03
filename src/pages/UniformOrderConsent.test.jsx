@@ -55,8 +55,9 @@ describe("custom uniform payment consent", () => {
     mocks.confirm.mockResolvedValue({ error: { message: "Fixture: no real card payment" } });
   });
   const calculate = async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Calculate tax, shipping & total" }));
+    expect(screen.queryByRole("button", { name: /Calculate tax, shipping/ })).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Pay $880.00 by card" });
+    expect(screen.getByText("Tax, shipping and the final total are up to date.")).toBeVisible();
   };
   const consent = () => screen.getByRole("checkbox", { name: /I agree to the Terms & Conditions/ });
 

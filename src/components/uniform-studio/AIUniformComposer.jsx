@@ -425,9 +425,16 @@ export default function AIUniformComposer({
           onDrop={acceptDroppedFile}
           className={`relative mx-auto w-full min-w-0 max-w-xl rounded-2xl border bg-white shadow-[0_4px_18px_rgba(31,43,35,.06)] transition ${dragging ? "border-primary-500 ring-4 ring-primary-100" : "border-background-300 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100"}`}
         >
-          {(!accountRequired || securityLoading || securityError) && <div role="status" className="flex flex-wrap items-center justify-between gap-1 border-b border-background-200 px-3 py-1.5 text-[10px] font-semibold text-foreground-500">
-            {securityLoading ? <span>Checking AI allowance…</span> : securityError ? <span>AI allowance unavailable</span> : typeof aiQuota?.remaining === "number" && typeof aiQuota?.limit === "number" ? <><span>{aiQuota.authenticated ? "Daily AI allowance" : "Guest AI allowance"}</span><span>{aiQuota.remaining} of {aiQuota.limit} remaining</span></> : <span>AI allowance not verified</span>}
-            {!securityLoading && aiQuota?.remaining === 0 && <button type="button" onClick={onRetrySetup} className="font-bold text-primary-700 underline">Refresh allowance</button>}
+          {(!accountRequired || securityLoading || securityError) && <div role="status" className="border-b border-background-200 px-3 py-1.5 text-[10px] font-semibold text-foreground-500">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              {securityLoading ? <span>Checking AI allowance…</span> : securityError ? <span>AI allowance unavailable</span> : typeof aiQuota?.remaining === "number" && typeof aiQuota?.limit === "number" ? <><span>{aiQuota.authenticated ? "Daily AI allowance" : "Guest AI allowance"}</span><span>{aiQuota.remaining} of {aiQuota.limit} remaining</span></> : <span>AI allowance not verified</span>}
+              {!securityLoading && aiQuota?.remaining === 0 && <button type="button" onClick={onRetrySetup} className="font-bold text-primary-700 underline">Refresh allowance</button>}
+            </div>
+            {!securityLoading && !securityError && aiQuota?.authenticated && Number.isFinite(aiQuota?.weeklyDayLimit) && (
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-1 border-t border-background-100 pt-1 text-[9px] font-medium text-foreground-400">
+                {aiQuota.preOrderRestricted ? <><span>Pre-order AI access</span><span>{aiQuota.weeklyDaysUsed || 0} of {aiQuota.weeklyDayLimit} days used this week</span></> : <><span>Paid-order access</span><span>Weekly day limit removed</span></>}
+              </div>
+            )}
           </div>}
           {dragging && <div className="absolute inset-1 z-10 flex items-center justify-center rounded-[18px] border-2 border-dashed border-primary-400 bg-primary-50/95 text-xs font-bold text-primary-800"><i className="ri-upload-cloud-2-line mr-2" /> Drop an image to use as reference</div>}
           {reference && <div className="flex items-center gap-2 border-b border-background-200 px-3 py-2"><img src={reference.src} alt="Attached uniform reference" className="h-9 w-9 rounded-lg border border-background-200 object-cover" /><div className="min-w-0 flex-1"><strong className="block truncate text-[9px] text-foreground-700">{reference.name}</strong><span className="block text-[8px] text-foreground-400">Reference image</span></div><button type="button" onClick={onRemoveReference} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-foreground-400 hover:bg-red-50 hover:text-red-600" aria-label="Remove reference image"><i className="ri-close-line" /></button></div>}
