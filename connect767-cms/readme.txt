@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.15 =
+* Rebuilds official quote attachments to match the approved customer-facing A4 quote layout.
+* Includes the current Connect767 AI logo, customer and delivery details, production summary, itemized pricing, totals, terms and company contact information.
+
 = 2.12.14 =
 * Renames Print Quote to Generate Official Quote in both uniform checkout workflows.
 * Generates a branded official quote PDF server-side and attaches it to support@connect767.com quote emails.

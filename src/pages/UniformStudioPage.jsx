@@ -3290,6 +3290,7 @@ export function ReviewOrderTool({
         contact: checkoutContact,
         shipping,
         details: {
+          sourceLabel: "Custom Uniform Studio",
           templateName: template?.name || orderPayload.templateName,
           sportLabel,
           fitType: orderPayload.fitType,
@@ -3301,6 +3302,7 @@ export function ReviewOrderTool({
           supporterCount,
           orderDesignCount,
           artworkCount: layers.length,
+          rosterLineCount: roster.length,
         },
         lineItems: quoteLineItems,
         totals,

@@ -249,6 +249,7 @@ export default function CheckoutPage() {
         contact: readyMadeQuoteData.contact,
         shipping: readyMadeQuoteData.shipping,
         details: {
+          sourceLabel: readyMadeQuoteData.sourceLabel,
           templateName: readyMadeQuoteData.templateName,
           sportLabel: readyMadeQuoteData.sportLabel,
           fitType: readyMadeQuoteData.fitType,
@@ -260,6 +261,7 @@ export default function CheckoutPage() {
           supporterCount: readyMadeQuoteData.supporterCount,
           orderDesignCount: readyMadeQuoteData.orderDesignCount,
           artworkCount: readyMadeQuoteData.artworkCount,
+          rosterLineCount: readyMadeQuoteData.roster.length,
         },
         lineItems: readyMadeQuoteData.lineItems,
         totals: readyMadeQuoteData.totals,

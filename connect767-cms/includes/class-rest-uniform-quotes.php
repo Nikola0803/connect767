@@ -70,86 +70,178 @@ class C767_REST_Uniform_Quotes
         return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], self::pdf_ascii($value));
     }
 
-    /** Build a dependency-free, standards-compliant PDF attachment for wp_mail(). */
-    private static function official_quote_pdf($reference, $body, $customer_name, $total)
+    /** Build a dependency-free PDF matching the customer-facing printable quote. */
+    private static function official_quote_pdf($reference, $quote)
     {
-        $lines = [];
-        foreach (preg_split('/\r\n|\r|\n/', (string) $body) as $source_line) {
-            $source_line = trim(self::pdf_ascii($source_line));
-            if ($source_line === '') {
-                $lines[] = ['text' => '', 'type' => 'blank'];
-                continue;
-            }
-            $type = preg_match('/^[A-Z][A-Z &\/]+$/', $source_line) ? 'section' : (strpos($source_line, 'TOTAL:') === 0 ? 'total' : 'body');
-            foreach (explode("\n", wordwrap($source_line, $type === 'body' ? 92 : 78, "\n", true)) as $wrapped) {
-                $lines[] = ['text' => $wrapped, 'type' => $type];
-            }
+        $items = array_values((array) ($quote['lineItems'] ?? []));
+        $first_rows = array_splice($items, 0, 6);
+        $pages = [['first' => true, 'rows' => $first_rows]];
+        while (!empty($items)) {
+            $pages[] = ['first' => false, 'rows' => array_splice($items, 0, 12)];
         }
-
-        $pages = [];
-        $current = [];
-        $used = 0;
-        foreach ($lines as $line) {
-            $height = $line['type'] === 'blank' ? 7 : ($line['type'] === 'section' ? 19 : ($line['type'] === 'total' ? 20 : 14));
-            if ($used + $height > 570 && !empty($current)) {
-                $pages[] = $current;
-                $current = [];
-                $used = 0;
-            }
-            $current[] = $line;
-            $used += $height;
-        }
-        if (!empty($current)) $pages[] = $current;
-        if (empty($pages)) $pages[] = [];
 
         $objects = [];
         $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
         $kids = [];
-        foreach ($pages as $index => $unused) $kids[] = (5 + ($index * 2)) . ' 0 R';
+        foreach ($pages as $index => $unused) $kids[] = (7 + ($index * 2)) . ' 0 R';
         $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($pages) . ' >>';
         $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
         $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+        $objects[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>';
 
-        foreach ($pages as $index => $page_lines) {
-            $page_id = 5 + ($index * 2);
+        $logo_path = dirname(__DIR__) . '/assets/connect767-quote-logo.jpg';
+        $logo = is_readable($logo_path) ? file_get_contents($logo_path) : '';
+        $objects[6] = "<< /Type /XObject /Subtype /Image /Width 300 /Height 300 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " . strlen($logo) . ">>\nstream\n" . $logo . "\nendstream";
+
+        $text = function ($x, $y, $value, $size = 9, $font = 'F1', $color = '0.14 0.22 0.17') {
+            return sprintf("BT /%s %0.2f Tf %s rg %0.2f %0.2f Td (%s) Tj ET\n", $font, $size, $color, $x, $y, self::pdf_escape($value));
+        };
+        $line = function ($x1, $y1, $x2, $y2, $color = '0.84 0.89 0.86', $width = 0.7) {
+            return sprintf("%s RG %0.2f w %0.2f %0.2f m %0.2f %0.2f l S\n", $color, $width, $x1, $y1, $x2, $y2);
+        };
+        $money = function ($value) {
+            return '$' . number_format((float) $value, 2, '.', ',');
+        };
+        $wrap = function ($value, $length = 50) {
+            return explode("\n", wordwrap(self::pdf_ascii($value), $length, "\n", true));
+        };
+
+        $issued = current_time('timestamp');
+        $issued_text = wp_date('M j, Y', $issued);
+        $valid_text = wp_date('M j, Y', $issued + (14 * DAY_IN_SECONDS));
+        $total_pages = count($pages);
+        foreach ($pages as $index => $page) {
+            $page_id = 7 + ($index * 2);
             $content_id = $page_id + 1;
             $page_number = $index + 1;
-            $stream = "q\n0.000 0.239 0.125 rg\n0 736 612 56 re f\n0.937 0.353 0.235 rg\n0 732 612 4 re f\n";
-            $stream .= "0.937 0.353 0.235 rg\n28 748 52 28 re f\n";
-            $stream .= "BT /F2 13 Tf 1 1 1 rg 38 758 Td (C767) Tj ET\n";
-            $stream .= "BT /F2 20 Tf 1 1 1 rg 94 758 Td (Connect767) Tj ET\n";
-            $stream .= "BT /F1 8 Tf 0.75 0.91 0.82 rg 94 745 Td (CUSTOM UNIFORMS) Tj ET\n";
-            $stream .= "BT /F1 8 Tf 1 1 1 rg 431 760 Td (connect767.com) Tj ET\n";
-            $stream .= "BT /F1 8 Tf 1 1 1 rg 425 747 Td (support@connect767.com) Tj ET\n";
-            $stream .= "BT /F2 18 Tf 0.031 0.169 0.106 rg 36 699 Td (OFFICIAL UNIFORM QUOTE) Tj ET\n";
-            $stream .= "BT /F1 9 Tf 0.35 0.40 0.37 rg 36 682 Td (Quote " . self::pdf_escape($reference) . ") Tj ET\n";
-            $stream .= "BT /F1 9 Tf 0.35 0.40 0.37 rg 350 682 Td (Prepared for: " . self::pdf_escape($customer_name) . ") Tj ET\n";
-            $stream .= "0.86 0.90 0.87 RG 36 670 m 576 670 l S\n";
-            $y = 649;
-            foreach ($page_lines as $line) {
-                if ($line['type'] === 'blank') {
-                    $y -= 7;
-                    continue;
+            $stream = "q\n";
+
+            // Header shared with the website quote preview.
+            $stream .= "1 1 1 rg 42 760 54 54 re f\n0.90 0.92 0.91 RG 0.8 w 42 760 54 54 re S\n";
+            if ($logo !== '') $stream .= "q 46 0 0 46 46 764 cm /Logo Do Q\n";
+            $stream .= $text(108, 792, 'Connect767', 21, 'F2', '0.48 0.50 0.49');
+            $stream .= $text(108, 775, 'C U S T O M   U N I F O R M S', 8, 'F1', '0.24 0.50 0.39');
+            $stream .= $text(474, 797, 'connect767.com', 8, 'F2', '0.47 0.48 0.47');
+            $stream .= $text(452, 781, 'support@connect767.com', 8, 'F1', '0.58 0.59 0.58');
+            $stream .= $text(490, 765, '862-253-2076', 8, 'F1', '0.58 0.59 0.58');
+            $stream .= "0.94 0.35 0.24 rg 42 742 511 4 re f\n";
+
+            if ($page['first']) {
+                $source_label = strtoupper((string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio'));
+                $stream .= $text(42, 711, $source_label, 8, 'F2', '0.03 0.47 0.26');
+                $stream .= $text(42, 680, 'Uniform Quote', 28, 'F3', '0.03 0.17 0.11');
+                $stream .= $text(42, 661, 'Prepared from your Connect767 ' . (string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio') . ' order.', 8.5, 'F1', '0.36 0.41 0.38');
+                $stream .= $text(378, 702, 'Quote', 8, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(446, 702, $reference, 8, 'F2');
+                $stream .= $text(378, 684, 'Issued', 8, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(474, 684, $issued_text, 8, 'F1');
+                $stream .= $text(378, 666, 'Valid Until', 8, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(474, 666, $valid_text, 8, 'F1');
+                $stream .= $text(378, 648, 'Currency', 8, 'F2', '0.39 0.44 0.41');
+                $stream .= $text(515, 648, 'USD', 8, 'F1');
+                $stream .= $line(42, 628, 553, 628);
+
+                $stream .= $text(42, 603, 'PREPARED FOR', 8, 'F3', '0.03 0.47 0.26');
+                $stream .= $text(42, 579, (string) ($quote['customerName'] ?? 'Customer'), 11, 'F2');
+                $customer_y = 563;
+                foreach (array_filter([$quote['customerClub'] ?? '', $quote['customerEmail'] ?? '', $quote['customerPhone'] ?? '']) as $customer_line) {
+                    $stream .= $text(42, $customer_y, $customer_line, 8.5, 'F1', '0.36 0.41 0.38');
+                    $customer_y -= 15;
                 }
-                if ($line['type'] === 'section') {
-                    $y -= 5;
-                    $stream .= "BT /F2 10 Tf 0.031 0.467 0.263 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
-                    $y -= 14;
-                    continue;
+                $stream .= $text(304, 603, 'DELIVERY', 8, 'F3', '0.03 0.47 0.26');
+                $stream .= $text(304, 579, (string) ($quote['deliveryMethod'] ?? 'Shipping'), 10, 'F2');
+                $address_y = 563;
+                foreach (array_slice((array) ($quote['addressLines'] ?? []), 0, 5) as $address_line) {
+                    $stream .= $text(304, $address_y, $address_line, 8.5, 'F1', '0.36 0.41 0.38');
+                    $address_y -= 12;
                 }
-                if ($line['type'] === 'total') {
-                    $stream .= "0.031 0.169 0.106 RG 350 " . ($y + 8) . " m 576 " . ($y + 8) . " l S\n";
-                    $stream .= "BT /F2 13 Tf 0.031 0.169 0.106 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
-                    $y -= 20;
-                    continue;
+                $stream .= $line(42, 522, 553, 522);
+
+                $stream .= $text(42, 497, 'DESIGN & PRODUCTION SUMMARY', 8, 'F3', '0.03 0.47 0.26');
+                $summary = [
+                    ['DESIGN', $quote['templateName'] ?? 'Custom Design'], ['SPORT', $quote['sportLabel'] ?? ''],
+                    ['FIT TYPE', $quote['fitType'] ?? ''], ['KIT', $quote['kitType'] ?? ''],
+                    ['COLLAR', $quote['collar'] ?? ''], ['SLEEVE', $quote['sleeve'] ?? ''],
+                    ['LOGO FINISH', $quote['logoApplication'] ?? ''], ['ORDER', sprintf('%d design%s - %d kits', (int) ($quote['orderDesignCount'] ?? 1), (int) ($quote['orderDesignCount'] ?? 1) === 1 ? '' : 's', (int) ($quote['unitCount'] ?? 0))],
+                ];
+                $columns = [42, 174, 306, 438];
+                foreach ($summary as $summary_index => $pair) {
+                    $row = intdiv($summary_index, 4);
+                    $x = $columns[$summary_index % 4];
+                    $label_y = 471 - ($row * 42);
+                    $stream .= $text($x, $label_y, $pair[0], 6.5, 'F2', '0.43 0.48 0.45');
+                    $value_lines = $wrap((string) $pair[1], 24);
+                    $stream .= $text($x, $label_y - 15, $value_lines[0] ?? '-', 8.5, 'F2');
                 }
-                $stream .= "BT /F1 9 Tf 0.12 0.16 0.13 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
-                $y -= 14;
+                $roster_count = (int) ($quote['rosterLineCount'] ?? 0);
+                $stream .= "0.96 0.97 0.96 rg 42 390 511 24 re f\n";
+                $stream .= $text(52, 399, sprintf('Roster: %d line%s  -  Supporter jerseys: %d  -  Uploaded/placed artwork: %d', $roster_count, $roster_count === 1 ? '' : 's', (int) ($quote['supporterCount'] ?? 0), (int) ($quote['artworkCount'] ?? 0)), 7.2, 'F1', '0.36 0.41 0.38');
+                $stream .= $line(42, 374, 553, 374);
+                $table_top = 344;
+            } else {
+                $stream .= $text(42, 708, 'UNIFORM QUOTE - CONTINUED', 15, 'F3', '0.03 0.17 0.11');
+                $stream .= $text(430, 708, 'Quote ' . $reference, 8, 'F1', '0.36 0.41 0.38');
+                $stream .= $line(42, 692, 553, 692);
+                $table_top = 662;
             }
-            $stream .= "0.86 0.90 0.87 RG 36 45 m 576 45 l S\n";
-            $stream .= "BT /F1 8 Tf 0.35 0.40 0.37 rg 36 29 Td (Connect767 - support@connect767.com - 862-253-2076) Tj ET\n";
-            $stream .= "BT /F1 8 Tf 0.35 0.40 0.37 rg 508 29 Td (Page {$page_number} of " . count($pages) . ") Tj ET\nQ";
-            $objects[$page_id] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' . $content_id . ' 0 R >>';
+
+            $stream .= $text(42, $table_top + 18, 'QUOTE DETAILS', 8, 'F3', '0.03 0.47 0.26');
+            $stream .= "0.96 0.97 0.96 rg 42 " . ($table_top - 8) . " 511 24 re f\n";
+            $stream .= $line(42, $table_top + 16, 553, $table_top + 16);
+            $stream .= $line(42, $table_top - 8, 553, $table_top - 8);
+            $stream .= $text(52, $table_top, 'DESCRIPTION', 7, 'F2', '0.39 0.44 0.41');
+            $stream .= $text(352, $table_top, 'QTY', 7, 'F2', '0.39 0.44 0.41');
+            $stream .= $text(412, $table_top, 'UNIT PRICE', 7, 'F2', '0.39 0.44 0.41');
+            $stream .= $text(508, $table_top, 'AMOUNT', 7, 'F2', '0.39 0.44 0.41');
+            $row_y = $table_top - 36;
+            foreach ($page['rows'] as $item) {
+                $label = (string) ($item['label'] ?? 'Item');
+                $stream .= $text(52, $row_y, $label, 8.2, 'F2');
+                $stream .= $text(355, $row_y, (string) ((int) ($item['quantity'] ?? 0)), 8.2, 'F1', '0.36 0.41 0.38');
+                $stream .= $text(432, $row_y, $money($item['unitPrice'] ?? 0), 8.2, 'F1', '0.36 0.41 0.38');
+                $stream .= $text(507, $row_y, $money($item['total'] ?? 0), 8.2, 'F2');
+                $stream .= $line(42, $row_y - 13, 553, $row_y - 13, '0.90 0.93 0.91', 0.5);
+                $row_y -= 30;
+            }
+
+            if ($page_number === $total_pages) {
+                $totals = (array) ($quote['totals'] ?? []);
+                $total_y = min($row_y - 5, 245);
+                $label_x = 318;
+                $value_x = 505;
+                foreach ([
+                    ['Subtotal', $totals['subtotal'] ?? 0], ['Tax', $totals['tax'] ?? 0],
+                    [$totals['shippingLabel'] ?? 'Shipping', $totals['shipping'] ?? 0],
+                ] as $total_row) {
+                    $stream .= $text($label_x, $total_y, $total_row[0], 8.5, 'F1', '0.36 0.41 0.38');
+                    $stream .= $text($value_x, $total_y, $money($total_row[1]), 8.5, 'F1');
+                    $total_y -= 18;
+                }
+                if ((float) ($totals['designerFee'] ?? 0) > 0) {
+                    $stream .= $text($label_x, $total_y, $totals['designerFeeLabel'] ?? 'Connect767 Design Fee', 8.5, 'F1', '0.36 0.41 0.38');
+                    $stream .= $text($value_x, $total_y, $money($totals['designerFee']), 8.5, 'F1');
+                    $total_y -= 18;
+                }
+                $stream .= $line($label_x, $total_y + 6, 553, $total_y + 6, '0.03 0.17 0.11', 1.2);
+                $stream .= $text($label_x, $total_y - 18, 'Total', 13, 'F2', '0.03 0.17 0.11');
+                $stream .= $text(480, $total_y - 18, $money($totals['total'] ?? 0), 13, 'F2', '0.03 0.17 0.11');
+
+                $terms_y = max(76, $total_y - 72);
+                $stream .= "1.00 0.97 0.95 rg 42 " . ($terms_y - 7) . " 511 47 re f\n0.94 0.85 0.81 RG 0.7 w 42 " . ($terms_y - 7) . " 511 47 re S\n";
+                $stream .= $text(52, $terms_y + 24, 'OFFICIAL QUOTE TERMS', 7.5, 'F2', '0.62 0.24 0.17');
+                $terms = 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.';
+                $terms_lines = $wrap($terms, 112);
+                $stream .= $text(52, $terms_y + 8, $terms_lines[0] ?? '', 6.8, 'F1', '0.42 0.29 0.24');
+                if (!empty($terms_lines[1])) $stream .= $text(52, $terms_y - 2, $terms_lines[1], 6.8, 'F1', '0.42 0.29 0.24');
+            } else {
+                $stream .= $text(42, 76, 'Quote details continue on the next page.', 8, 'F2', '0.03 0.47 0.26');
+            }
+
+            $stream .= $line(42, 49, 553, 49);
+            $stream .= $text(42, 33, 'Connect767 - support@connect767.com - 862-253-2076', 7.2, 'F1', '0.44 0.48 0.46');
+            $stream .= $text(510, 33, "Page {$page_number} of {$total_pages}", 7.2, 'F1', '0.44 0.48 0.46');
+            $stream .= "Q";
+            $objects[$page_id] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << /Logo 6 0 R >> >> /Contents ' . $content_id . ' 0 R >>';
             $objects[$content_id] = "<< /Length " . strlen($stream) . " >>\nstream\n" . $stream . "\nendstream";
         }
 
@@ -173,7 +265,7 @@ class C767_REST_Uniform_Quotes
         if (file_put_contents($path, $pdf) === false) {
             return new WP_Error('c767_quote_pdf_failed', 'The official quote PDF could not be generated.', ['status' => 500]);
         }
-        return ['path' => $path, 'name' => basename($path), 'bytes' => strlen($pdf), 'total' => $total];
+        return ['path' => $path, 'name' => basename($path), 'bytes' => strlen($pdf), 'total' => (float) (($quote['totals']['total'] ?? 0))];
     }
 
     /** Email the customer-visible printable quote to the monitored support inbox. */
@@ -217,12 +309,15 @@ class C767_REST_Uniform_Quotes
 
         $details = (array) $request->get_param('details');
         $detail_lines = [];
+        $detail_values = [];
         foreach (['templateName' => 'Design', 'sportLabel' => 'Sport', 'fitType' => 'Fit Type', 'kitType' => 'Kit', 'collar' => 'Collar', 'sleeve' => 'Sleeve', 'logoApplication' => 'Logo Finish'] as $key => $label) {
             $value = sanitize_text_field((string) ($details[$key] ?? ''));
+            $detail_values[$key] = $value;
             if ($value !== '') $detail_lines[] = $label . ': ' . $value;
         }
 
         $item_lines = [];
+        $quote_items = [];
         foreach (array_slice((array) $request->get_param('lineItems'), 0, 30) as $item) {
             $item = (array) $item;
             $label = sanitize_text_field((string) ($item['label'] ?? 'Item'));
@@ -230,6 +325,7 @@ class C767_REST_Uniform_Quotes
             $unit_price = round(max(-100000, min(100000, (float) ($item['unitPrice'] ?? 0))), 2);
             $total = round(max(-100000, min(100000, (float) ($item['total'] ?? 0))), 2);
             $item_lines[] = sprintf('%s — Qty %d × US$%0.2f = US$%0.2f', $label, $quantity, $unit_price, $total);
+            $quote_items[] = ['label' => $label, 'quantity' => $quantity, 'unitPrice' => $unit_price, 'total' => $total];
         }
         if (empty($item_lines)) {
             return new WP_Error('c767_quote_items_required', 'The quote has no line items to email.', ['status' => 400]);
@@ -268,7 +364,37 @@ class C767_REST_Uniform_Quotes
             . "This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Custom and predesigned uniforms are non-refundable.";
 
         $body = "The official Connect767 quote PDF is attached.\n\n" . $body;
-        $pdf = self::official_quote_pdf($reference, $body, $customer_name, $total);
+        $pdf = self::official_quote_pdf($reference, [
+            'sourceLabel' => sanitize_text_field((string) ($details['sourceLabel'] ?? 'Custom Uniform Studio')),
+            'customerName' => $customer_name,
+            'customerEmail' => $customer_email,
+            'customerPhone' => $contact['phone'] !== '' ? $contact['phone'] : $shipping['phone'],
+            'customerClub' => $contact['club'] !== '' ? $contact['club'] : $shipping['company'],
+            'deliveryMethod' => $delivery_method,
+            'addressLines' => $address,
+            'templateName' => $detail_values['templateName'] ?? '',
+            'sportLabel' => $detail_values['sportLabel'] ?? '',
+            'fitType' => $detail_values['fitType'] ?? '',
+            'kitType' => $detail_values['kitType'] ?? '',
+            'collar' => $detail_values['collar'] ?? '',
+            'sleeve' => $detail_values['sleeve'] ?? '',
+            'logoApplication' => $detail_values['logoApplication'] ?? '',
+            'unitCount' => absint($details['unitCount'] ?? 0),
+            'supporterCount' => absint($details['supporterCount'] ?? 0),
+            'orderDesignCount' => max(1, absint($details['orderDesignCount'] ?? 1)),
+            'artworkCount' => absint($details['artworkCount'] ?? 0),
+            'rosterLineCount' => absint($details['rosterLineCount'] ?? 0),
+            'lineItems' => $quote_items,
+            'totals' => [
+                'subtotal' => $subtotal,
+                'tax' => $tax,
+                'shipping' => $shipping_total,
+                'shippingLabel' => $delivery_method,
+                'designerFee' => $designer_fee,
+                'designerFeeLabel' => 'Connect767 Design Fee',
+                'total' => $total,
+            ],
+        ]);
         if (is_wp_error($pdf)) return $pdf;
 
         $to = sanitize_email(apply_filters('c767_uniform_quote_recipient', 'support@connect767.com'));
