@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Button from "./ui/Button";
 import { Input, Select } from "./ui/FormField";
 import CollarAttachment from "./uniform-studio/CollarAttachment";
@@ -100,14 +100,55 @@ const emptyEntry = (productKey = "") => ({
   notes: "",
 });
 
-export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extras, setExtras, artwork = [], setArtwork, artworkReady = true, artworkStorageError = "", onContinue }) {
+function focusRosterIssue(section, issue) {
+  if (!issue) return;
+  const target = section?.querySelector(`[data-roster-control="${issue}"]`);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView?.({ block: "center" });
+}
+
+export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extras, setExtras, artwork = [], setArtwork, artworkReady = true, artworkStorageError = "", onContinue, validateOnMount = false }) {
   const readyMadeItems = useMemo(() => items.filter((item) => item.readyMade), [items]);
   const [entry, setEntry] = useState(() => emptyEntry(readyMadeItems[0]?.key));
-  const [attempted, setAttempted] = useState(false);
+  const [validationAction, setValidationAction] = useState(validateOnMount ? "continue" : null);
   const [artworkReading, setArtworkReading] = useState(false);
+  const sectionRef = useRef(null);
+  const focusedInitialIssue = useRef(false);
+  const hintId = useId();
   const status = readyMadeRosterStatus(items, roster);
   const extrasStatus = readyMadeExtrasStatus(items, extras, roster);
   const artworkError = readyMadeArtworkIssue(artwork, readyMadeItems);
+  const selectedRequirement = status.requirements.find((item) => item.key === entry.productKey);
+  const showDesignSelect = readyMadeItems.length > 1 || !selectedRequirement;
+  const remaining = selectedRequirement ? selectedRequirement.required - selectedRequirement.assigned : 0;
+  const missingRows = status.requirements.some((item) => item.assigned < item.required);
+  const overfilled = status.requirements.find((item) => item.assigned > item.required);
+  const designError = !selectedRequirement
+    ? "Choose a design for this player."
+    : remaining <= 0
+      ? (missingRows ? "Choose a design that still needs players." : "This design’s roster is full. Remove a saved player before adding another.")
+      : "";
+  const nameError = entry.name.trim() ? "" : "Enter a player or team name.";
+  const entryQuantity = Number(entry.quantity);
+  const quantityError = Number.isFinite(entryQuantity) && entryQuantity >= 1 ? "" : "Enter a quantity of at least 1.";
+  const entryIssue = (designError && (showDesignSelect ? "design" : "add"))
+    || (nameError && "name") || (quantityError && "quantity");
+  const attempted = validationAction === "continue";
+  const showEntryErrors = validationAction === "add" || (attempted && missingRows);
+  const needsAddPlayer = attempted && missingRows && !entryIssue;
+  const continueIssue = (overfilled && "overfilled")
+    || (missingRows && (entryIssue || "add"))
+    || (!extrasStatus.fitValid && "fit")
+    || (!extrasStatus.insideCollarValid && "collar")
+    || (!extrasStatus.socksValid && "socks")
+    || (artworkError && "artwork");
+
+  useEffect(() => {
+    if (!validateOnMount || focusedInitialIssue.current) return;
+    focusedInitialIssue.current = true;
+    setValidationAction("continue");
+    focusRosterIssue(sectionRef.current, continueIssue);
+  }, [validateOnMount, continueIssue]);
 
   useEffect(() => {
     if (!extrasStatus.requiredSocks || extrasStatus.socksQuantity >= extrasStatus.requiredSocks) return;
@@ -115,21 +156,28 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
   }, [extrasStatus.requiredSocks, extrasStatus.socksQuantity, setExtras]);
 
   const addPlayer = () => {
-    setAttempted(true);
-    if (!entry.productKey || !entry.name.trim() || Number(entry.quantity) < 1) return;
-    const requirement = status.requirements.find((item) => item.key === entry.productKey);
-    const remaining = Math.max(0, (requirement?.required || 0) - (requirement?.assigned || 0));
-    if (!remaining) return;
-    const quantity = Math.min(remaining, Math.max(1, Math.floor(Number(entry.quantity) || 1)));
+    if (entryIssue) {
+      setValidationAction("add");
+      focusRosterIssue(sectionRef.current, entryIssue);
+      return;
+    }
+    const quantity = Math.min(remaining, Math.floor(entryQuantity));
     const selectedProduct = readyMadeItems.find((item) => item.key === entry.productKey);
     setRoster((current) => [...current, { ...entry, productSlug: selectedProduct?.slug || "", productTitle: selectedProduct?.title || "", id: crypto.randomUUID?.() || `${Date.now()}-${current.length}`, quantity }]);
-    setEntry((current) => ({ ...emptyEntry(current.productKey), shirtSize: current.shirtSize, bottomSize: current.bottomSize }));
-    setAttempted(false);
+    const nextProductKey = quantity === remaining
+      ? status.requirements.find((item) => item.key !== entry.productKey && item.assigned < item.required)?.key
+      : null;
+    setEntry((current) => ({ ...emptyEntry(nextProductKey || current.productKey), shirtSize: current.shirtSize, bottomSize: current.bottomSize }));
+    setValidationAction(null);
   };
 
   const continueToReview = () => {
-    setAttempted(true);
-    if (status.valid && extrasStatus.fitValid && extrasStatus.socksValid && extrasStatus.insideCollarValid && artworkReady && !artworkReading && !artworkError) onContinue();
+    setValidationAction("continue");
+    if (continueIssue) {
+      focusRosterIssue(sectionRef.current, continueIssue);
+      return;
+    }
+    if (artworkReady && !artworkReading) onContinue();
   };
 
   const updateSupporterRow = (index, field, value) => setExtras((current) => ({
@@ -138,16 +186,18 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
   }));
 
   return (
-    <section aria-labelledby="ready-made-roster-title" className="rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
+    <section ref={sectionRef} aria-labelledby="ready-made-roster-title" className="rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       <p className="font-label text-[10px] font-bold uppercase tracking-[0.18em] text-primary-700">Step 2</p>
       <h2 id="ready-made-roster-title" className="mt-1 font-heading text-2xl font-semibold text-foreground-950">Team Roster</h2>
       <p className="mt-2 text-sm leading-relaxed text-foreground-600">Add names, numbers and sizes for every ready-made uniform in the cart. Quantities must match before review.</p>
 
       <div className="mt-5 space-y-2">
         {status.requirements.map((requirement) => (
-          <div key={requirement.key} role="status" className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-sm ${requirement.valid ? "border-primary-200 bg-primary-50" : attempted ? "border-accent-400 bg-accent-50 ring-2 ring-accent-100" : "border-background-200 bg-background-100/60"}`}>
-            <span className="font-semibold text-foreground-900">{requirement.title}</span>
-            <span className={requirement.valid ? "font-bold text-primary-700" : "font-semibold text-foreground-600"}>{requirement.assigned} / {requirement.required}</span>
+          <div key={requirement.key} role="status" tabIndex={requirement.key === overfilled?.key ? -1 : undefined} data-roster-control={requirement.key === overfilled?.key ? "overfilled" : undefined} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${requirement.valid ? "border-primary-200 bg-primary-50" : attempted ? "border-accent-400 bg-accent-50 ring-2 ring-accent-100" : "border-background-200 bg-background-100/60"}`}>
+            <span className="font-semibold text-foreground-900">{requirement.title}
+              {attempted && requirement.assigned > requirement.required && <span className="block text-xs text-accent-800">Remove a roster row to match the quantity in your cart.</span>}
+            </span>
+            <span className={`shrink-0 ${requirement.valid ? "font-bold text-primary-700" : "font-semibold text-foreground-600"}`}>{requirement.assigned} / {requirement.required}</span>
           </div>
         ))}
       </div>
@@ -155,11 +205,11 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
       <div className={`mt-5 rounded-2xl border bg-white p-4 ${attempted && !extrasStatus.fitValid ? "border-accent-400 ring-2 ring-accent-100" : "border-background-200"}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="flex items-center gap-2 text-sm font-semibold text-foreground-900">Fit Type <span className="rounded-full bg-accent-50 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-accent-700">Required</span></span>
-          <div role="group" aria-label="Fit type (required)" className="flex flex-wrap gap-2">
-            {fitTypes.map((fitType) => <button key={fitType} type="button" aria-pressed={extras.fitType === fitType} onClick={() => setExtras((current) => ({ ...current, fitType }))} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${extras.fitType === fitType ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-background-50 text-foreground-800"}`}>{fitType}</button>)}
+          <div role="group" aria-label="Fit type (required)" aria-describedby={attempted && !extrasStatus.fitValid ? `${hintId}-fit` : undefined} className="flex flex-wrap gap-2">
+            {fitTypes.map((fitType, index) => <button key={fitType} type="button" data-roster-control={index === 0 ? "fit" : undefined} aria-pressed={extras.fitType === fitType} onClick={() => setExtras((current) => ({ ...current, fitType }))} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${extras.fitType === fitType ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-background-50 text-foreground-800"}`}>{fitType}</button>)}
           </div>
         </div>
-        {attempted && !extrasStatus.fitValid && <p role="alert" className="mt-2 text-xs font-semibold text-accent-800">Select a fit type before continuing.</p>}
+        {attempted && !extrasStatus.fitValid && <p id={`${hintId}-fit`} role="alert" className="mt-2 text-xs font-semibold text-accent-800">Select a fit type before continuing.</p>}
       </div>
 
       <section aria-labelledby="ready-made-production-extras" className="mt-5 overflow-hidden rounded-2xl border-2 border-primary-500 bg-white">
@@ -195,9 +245,9 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
                 {[false, true].map((enabled) => <button key={String(enabled)} type="button" onClick={() => setExtras((current) => ({ ...current, insideCollarEnabled: enabled, ...(!enabled ? { insideCollarMessage: "", insideCollarAttachment: null } : {}) }))} className={`rounded-lg border px-3 py-2 text-xs font-bold ${Boolean(extras.insideCollarEnabled) === enabled ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-background-50 text-foreground-800"}`}>{enabled ? "Yes" : "No"}</button>)}
               </div>
               {extras.insideCollarEnabled && <div className="mt-3">
-                <label className="block text-xs font-semibold text-foreground-800">Inside-Collar Message <span className="text-red-600">*</span><Input className="mt-1.5" aria-label="Inside-collar message" placeholder="Message for the inside collar" value={extras.insideCollarMessage || ""} onChange={(event) => setExtras((current) => ({ ...current, insideCollarMessage: event.target.value }))} /></label>
+                <label className="block text-xs font-semibold text-foreground-800">Inside-Collar Message <span className="text-red-600">*</span><Input className="mt-1.5" aria-label="Inside-collar message" data-roster-control="collar" error={attempted && !extrasStatus.insideCollarValid} aria-describedby={attempted && !extrasStatus.insideCollarValid ? `${hintId}-collar` : undefined} placeholder="Message for the inside collar" value={extras.insideCollarMessage || ""} onChange={(event) => setExtras((current) => ({ ...current, insideCollarMessage: event.target.value }))} /></label>
                 <CollarAttachment attachment={extras.insideCollarAttachment || null} onChange={(attachment) => setExtras((current) => ({ ...current, insideCollarAttachment: attachment }))} />
-                {attempted && !extrasStatus.insideCollarValid && <p role="alert" className="mt-2 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-900">Enter an inside-collar message or attach a logo/artwork file.</p>}
+                {attempted && !extrasStatus.insideCollarValid && <p id={`${hintId}-collar`} role="alert" className="mt-2 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-900">Enter an inside-collar message or attach a logo/artwork file.</p>}
               </div>}
             </div>
           </div>
@@ -205,17 +255,22 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
       </section>
 
       <ReadyMadeArtworkFiles items={readyMadeItems} files={artwork} setFiles={setArtwork} ready={artworkReady} reading={artworkReading} setReading={setArtworkReading} storageError={artworkStorageError} />
-      {artworkError && <p role="alert" className="mt-2 text-xs font-semibold text-accent-800">{artworkError}</p>}
+      {artworkError && <p role="alert" tabIndex={-1} data-roster-control="artwork" className="mt-2 text-xs font-semibold text-accent-800">{artworkError}</p>}
 
-      <div className="mt-5 grid gap-3 rounded-xl border border-background-200 bg-white p-4 sm:grid-cols-2">
-        {readyMadeItems.length > 1 && (
+      <div className="mt-5 grid items-start gap-3 rounded-xl border border-background-200 bg-white p-4 sm:grid-cols-2">
+        {showDesignSelect && (
           <label className="sm:col-span-2 text-xs font-semibold text-foreground-700">Design
-            <Select className="mt-1" value={entry.productKey} onChange={(event) => setEntry((current) => ({ ...current, productKey: event.target.value }))}>
+            <Select className="mt-1" data-roster-control="design" error={showEntryErrors && designError} aria-describedby={showEntryErrors && designError ? `${hintId}-design` : undefined} value={entry.productKey} onChange={(event) => setEntry((current) => ({ ...current, productKey: event.target.value }))}>
+              {!selectedRequirement && <option value="">Choose a design</option>}
               {readyMadeItems.map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
             </Select>
+            {showEntryErrors && designError && <span id={`${hintId}-design`} role="alert" className="mt-1 block text-xs text-red-700">{designError}</span>}
           </label>
         )}
-        <Input aria-label="Player or team name" placeholder="Player or Team Name *" value={entry.name} error={attempted && !entry.name.trim()} onChange={(event) => setEntry((current) => ({ ...current, name: event.target.value }))} />
+        <div>
+          <Input aria-label="Player or team name" aria-required="true" data-roster-control="name" placeholder="Player or Team Name *" value={entry.name} error={showEntryErrors && nameError} aria-describedby={showEntryErrors && nameError ? `${hintId}-name` : undefined} onChange={(event) => setEntry((current) => ({ ...current, name: event.target.value }))} />
+          {showEntryErrors && nameError && <p id={`${hintId}-name`} role="alert" className="mt-1 text-xs font-semibold text-red-700">{nameError}</p>}
+        </div>
         <Input aria-label="Jersey number" placeholder="Jersey number" value={entry.number} onChange={(event) => setEntry((current) => ({ ...current, number: event.target.value }))} />
         <label className="text-xs font-semibold text-foreground-700">Top Size
           <Select className="mt-1" value={entry.shirtSize} onChange={(event) => setEntry((current) => ({ ...current, shirtSize: event.target.value }))}>{sizes.map((size) => <option key={size}>{size}</option>)}</Select>
@@ -227,10 +282,24 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
           <Select className="mt-1" value={entry.sleeve} onChange={(event) => setEntry((current) => ({ ...current, sleeve: event.target.value }))}><option>Short</option><option>Long</option></Select>
         </label>}
         <label className="text-xs font-semibold text-foreground-700">Quantity
-          <Input className="mt-1" type="number" min="1" max="99" value={entry.quantity} onChange={(event) => setEntry((current) => ({ ...current, quantity: event.target.value }))} />
+          <Input className="mt-1" aria-required="true" data-roster-control="quantity" type="number" min="1" max="99" value={entry.quantity} error={showEntryErrors && quantityError} aria-describedby={showEntryErrors && quantityError ? `${hintId}-quantity` : undefined} onChange={(event) => setEntry((current) => ({ ...current, quantity: event.target.value }))} />
+          {showEntryErrors && quantityError && <span id={`${hintId}-quantity`} role="alert" className="mt-1 block text-xs text-red-700">{quantityError}</span>}
         </label>
         <Input className="sm:col-span-2" aria-label="Player notes" placeholder="Player notes (optional)" value={entry.notes} onChange={(event) => setEntry((current) => ({ ...current, notes: event.target.value }))} />
-        <Button type="button" variant="secondary" className="sm:col-span-2" onClick={addPlayer} icon="ri-add-line">Add Player</Button>
+        <Button
+          type="button"
+          variant={needsAddPlayer ? "outline" : "secondary"}
+          className={`sm:col-span-2 ${needsAddPlayer ? "bg-accent-50 font-bold ring-2 ring-accent-400 ring-offset-2 hover:bg-accent-100" : ""}`}
+          data-roster-control="add"
+          data-validation-highlight={needsAddPlayer ? "true" : undefined}
+          aria-describedby={needsAddPlayer || (!showDesignSelect && showEntryErrors && designError) ? `${hintId}-add` : undefined}
+          onClick={addPlayer}
+          icon="ri-add-line"
+        >
+          Add Player
+        </Button>
+        {needsAddPlayer && <p id={`${hintId}-add`} role="alert" className="text-xs font-semibold text-accent-800 sm:col-span-2">Select Add Player to save this row before continuing.</p>}
+        {!showDesignSelect && showEntryErrors && designError && <p id={`${hintId}-add`} role="alert" className="text-xs font-semibold text-accent-800 sm:col-span-2">{designError}</p>}
       </div>
 
       {roster.length > 0 && (
@@ -272,10 +341,10 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
         <div className={`mt-4 rounded-2xl border p-4 ${attempted && !extrasStatus.socksValid ? "border-accent-400 bg-accent-50" : "border-background-200 bg-white"}`}>
           <div className="flex items-center justify-between gap-4">
             <span><strong className="block text-sm text-foreground-900">Socks</strong><span className="text-xs text-foreground-500">{extrasStatus.requiredSocks} included with the full-uniform order. Additional pairs are ${EXTRA_SOCK_PRICE.toFixed(2)} each.</span></span>
-            <label className="w-24 text-xs font-semibold text-foreground-700">Quantity<Input className="mt-1" aria-label="Sock quantity" type="number" min={extrasStatus.requiredSocks} max="999" value={extrasStatus.socksQuantity} onChange={(event) => setExtras((current) => ({ ...current, socksQuantity: event.target.value }))} /></label>
+            <label className="w-24 text-xs font-semibold text-foreground-700">Quantity<Input className="mt-1" aria-label="Sock quantity" data-roster-control="socks" error={attempted && !extrasStatus.socksValid} aria-describedby={attempted && !extrasStatus.socksValid ? `${hintId}-socks` : undefined} type="number" min={extrasStatus.requiredSocks} max="999" value={extrasStatus.socksQuantity} onChange={(event) => setExtras((current) => ({ ...current, socksQuantity: event.target.value }))} /></label>
           </div>
           {extrasStatus.extraSocks > 0 && <div className="mt-3 flex justify-between border-t border-background-200 pt-3 text-sm font-semibold"><span>{extrasStatus.extraSocks} Extra Pair{extrasStatus.extraSocks === 1 ? "" : "s"} × ${EXTRA_SOCK_PRICE.toFixed(2)}</span><span>${extrasStatus.extraSocksTotal.toFixed(2)}</span></div>}
-          {attempted && !extrasStatus.socksValid && <p role="alert" className="mt-2 text-xs font-semibold text-accent-800">Sock quantity must be at least {extrasStatus.requiredSocks}.</p>}
+          {attempted && !extrasStatus.socksValid && <p id={`${hintId}-socks`} role="alert" className="mt-2 text-xs font-semibold text-accent-800">Sock quantity must be at least {extrasStatus.requiredSocks}.</p>}
         </div>
       )}
 

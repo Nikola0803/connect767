@@ -1,5 +1,106 @@
-import { describe, expect, it } from "vitest";
-import { readyMadeExtrasStatus, readyMadeRosterStatus } from "./ReadyMadeCheckoutRoster";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import ReadyMadeCheckoutRoster, { readyMadeExtrasStatus, readyMadeRosterStatus } from "./ReadyMadeCheckoutRoster";
+
+const rosterItem = { key: "uniform", title: "Team Uniform", readyMade: true, qty: 22 };
+
+function renderRoster({
+  items = [rosterItem],
+  savedRoster = [],
+  savedExtras = { fitType: "Men" },
+  validateOnMount = false,
+} = {}) {
+  const onContinue = vi.fn();
+  function Harness() {
+    const [roster, setRoster] = useState(savedRoster);
+    const [extras, setExtras] = useState(savedExtras);
+    return <ReadyMadeCheckoutRoster items={items} roster={roster} setRoster={setRoster} extras={extras} setExtras={setExtras} onContinue={onContinue} validateOnMount={validateOnMount} />;
+  }
+  render(<Harness />);
+  return onContinue;
+}
+
+describe("ready-made roster field guidance", () => {
+  it("highlights and focuses Add Player when a complete row is still unsaved", () => {
+    const onContinue = renderRoster();
+    const name = screen.getByRole("textbox", { name: "Player or team name" });
+    const add = screen.getByRole("button", { name: "Add Player" });
+    const next = screen.getByRole("button", { name: "Continue to Review & Checkout" });
+    fireEvent.change(name, { target: { value: "Paul" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Quantity" }), { target: { value: "22" } });
+    fireEvent.click(next);
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(add).toHaveAttribute("data-validation-highlight", "true");
+    expect(add).toHaveFocus();
+    expect(add).toHaveAccessibleDescription("Select Add Player to save this row before continuing.");
+    expect(name).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(add);
+    expect(screen.getByText("Paul")).toBeInTheDocument();
+    expect(add).not.toHaveAttribute("data-validation-highlight");
+    fireEvent.click(next);
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  it("highlights the missing name and quantity without requiring a jersey number", () => {
+    renderRoster();
+    const name = screen.getByRole("textbox", { name: "Player or team name" });
+    const quantity = screen.getByRole("spinbutton", { name: "Quantity" });
+    const number = screen.getByRole("textbox", { name: "Jersey number" });
+    const add = screen.getByRole("button", { name: "Add Player" });
+    fireEvent.change(quantity, { target: { value: "" } });
+    fireEvent.click(add);
+    expect(name).toHaveFocus();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(quantity).toHaveAttribute("aria-invalid", "true");
+    expect(number).not.toHaveAttribute("aria-invalid");
+    fireEvent.change(name, { target: { value: "Paul" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Review & Checkout" }));
+    expect(quantity).toHaveFocus();
+    expect(name).not.toHaveAttribute("aria-invalid");
+    expect(add).not.toHaveAttribute("data-validation-highlight");
+  });
+
+  it("sends a restored incomplete roster to the first missing field", () => {
+    renderRoster({ validateOnMount: true });
+    const name = screen.getByRole("textbox", { name: "Player or team name" });
+    expect(name).toHaveFocus();
+    expect(name).toHaveAccessibleDescription("Enter a player or team name.");
+  });
+
+  it("directs the user to the incomplete design when the current design is full", () => {
+    renderRoster({
+      items: [rosterItem, { ...rosterItem, key: "away", title: "Away Uniform" }],
+      savedRoster: [{ id: "home-player", productKey: "uniform", name: "Paul", quantity: 22 }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Review & Checkout" }));
+    const design = screen.getByRole("combobox", { name: /^Design/ });
+    expect(design).toHaveFocus();
+    expect(design).toHaveAccessibleDescription("Choose a design that still needs players.");
+    fireEvent.change(design, { target: { value: "away" } });
+    expect(design).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("highlights missing fit and inside-collar details after the roster is complete", () => {
+    const onContinue = renderRoster({
+      savedRoster: [{ id: "full", productKey: "uniform", name: "Paul", quantity: 22 }],
+      savedExtras: { insideCollarEnabled: true },
+    });
+    const next = screen.getByRole("button", { name: "Continue to Review & Checkout" });
+    const fit = screen.getByRole("button", { name: "Men" });
+    const collar = screen.getByRole("textbox", { name: "Inside-collar message" });
+    fireEvent.click(next);
+    expect(fit).toHaveFocus();
+    expect(collar).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "Player or team name" })).not.toHaveAttribute("aria-invalid");
+    fireEvent.click(fit);
+    fireEvent.click(next);
+    expect(collar).toHaveFocus();
+    fireEvent.change(collar, { target: { value: "One Team" } });
+    fireEvent.click(next);
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+});
 
 describe("ready-made checkout roster", () => {
   const items = [

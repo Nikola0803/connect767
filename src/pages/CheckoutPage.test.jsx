@@ -1,5 +1,50 @@
-import { describe, expect, it } from "vitest";
-import { buildReadyMadeQuoteData, cartAllowsQuoteRequest } from "./CheckoutPage";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { useCart } from "../hooks/useCart";
+import CheckoutPage, { buildReadyMadeQuoteData, cartAllowsQuoteRequest } from "./CheckoutPage";
+
+vi.mock("../hooks/useCart", () => ({ useCart: vi.fn() }));
+vi.mock("../hooks/useReadyMadeArtwork", () => ({
+  default: () => ({ files: [], setFiles: () => {}, ready: true, storageError: "" }),
+}));
+vi.mock("../data/repository", async (importOriginal) => ({
+  ...await importOriginal(),
+  getCheckoutConfig: async () => ({ stripeEnabled: false }),
+}));
+
+const restoredItems = [{ key: "soccer-kit", title: "Soccer Kit", readyMade: true, uniformCategory: "soccer", qty: 22, price: 30 }];
+
+function renderRestoredCheckout(savedRoster) {
+  useCart.mockImplementation(() => {
+    const [readyMadeRoster, setReadyMadeRoster] = useState(savedRoster);
+    const [readyMadeExtras, setReadyMadeExtras] = useState({ fitType: "Men", socksQuantity: 22 });
+    return { items: restoredItems, readyMadeRoster, setReadyMadeRoster, readyMadeExtras, setReadyMadeExtras };
+  });
+  return render(<MemoryRouter initialEntries={["/checkout?step=review"]}><CheckoutPage /></MemoryRouter>);
+}
+
+describe("ready-made review restoration", () => {
+  it("returns an incomplete roster to its first missing field and waits for Continue", async () => {
+    renderRestoredCheckout([]);
+    const name = await screen.findByRole("textbox", { name: "Player or team name" });
+    expect(name).toHaveFocus();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(name, { target: { value: "Paul" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Quantity" }), { target: { value: "22" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Player" }));
+    expect(name).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Review & Checkout" }));
+    expect(await screen.findByText("Team Roster Confirmed")).toBeInTheDocument();
+  });
+
+  it("preserves the restored review step for a complete roster", async () => {
+    renderRestoredCheckout([{ id: "team", productKey: "soccer-kit", name: "Paul", quantity: 22 }]);
+    expect(await screen.findByText("Team Roster Confirmed")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Player or team name" })).not.toBeInTheDocument();
+  });
+});
 
 describe("cartAllowsQuoteRequest", () => {
   it("allows quote requests for pre-designed uniform carts", () => {

@@ -254,6 +254,16 @@ const newRosterEntry = () => ({
   notes: "",
 });
 
+function validRosterEntryQuantity(value) {
+  return Number.isFinite(Number(value)) && Number(value) >= 1;
+}
+
+function focusStudioRosterControl(field) {
+  const control = document.querySelector(`[data-studio-roster-control="${field}"]`);
+  control?.focus({ preventScroll: true });
+  control?.scrollIntoView?.({ block: "center" });
+}
+
 const newSupporterJersey = () => ({ size: "M", sleeve: "Short", quantity: 1 });
 const legacySupporterSizeMap = { YS: "S", YM: "M", YL: "L", AS: "S", AM: "M", AL: "L", AXL: "XL", A2XL: "2XL" };
 const normalizeSupporterJerseys = (rows = []) => rows.map((row) => ({
@@ -720,6 +730,8 @@ export default function UniformStudioPage() {
   const socksQuantity = sockQuantityOverride ?? requiredSocksQuantity;
   const socksQuantityValid = !sportConfig.hasSocks || socksQuantity === requiredSocksQuantity;
   const rosterReadyForReview = minimumKitsMet && socksQuantityValid;
+  const hasRosterDraft = Object.entries(newRosterEntry())
+    .some(([field, defaultValue]) => String(rosterEntry[field]).trim() !== String(defaultValue));
   // Customer-facing studio is AI-only, including legacy saved projects.
   const manualEditingAllowed = false;
   const strictAIPreview = isAIPreviewMode(studioMode);
@@ -784,7 +796,21 @@ export default function UniformStudioPage() {
   const openWorkflowStep = (index) => {
     const nextStep = studioWorkflow[Math.max(0, Math.min(studioWorkflow.length - 1, index))];
     if (nextStep.key !== "design" && !canContinueDesign) return;
-    if (nextStep.key === "review" && !rosterReadyForReview) return;
+    if (nextStep.key === "review" && (!rosterReadyForReview || hasRosterDraft)) {
+      if (workflowStep.key === "roster") {
+        setRosterValidationAttempted(true);
+        if (minimumKitsMet && !hasRosterDraft) {
+          focusStudioRosterControl("socks");
+        } else if (!rosterEntry.name.trim()) {
+          focusStudioRosterControl("name");
+        } else if (!validRosterEntryQuantity(rosterEntry.quantity)) {
+          focusStudioRosterControl("quantity");
+        } else {
+          focusStudioRosterControl("add");
+        }
+      }
+      return;
+    }
     setPendingLayer(null);
     setSelectedLayerId(null);
     setActiveTool(nextStep.defaultTool);
@@ -814,13 +840,6 @@ export default function UniformStudioPage() {
       );
       target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       target?.querySelector?.("button, input, select")?.focus();
-      return;
-    }
-    if (workflowStep.key === "roster" && !rosterReadyForReview) {
-      setRosterValidationAttempted(true);
-      const target = document.getElementById(minimumKitsMet ? "socks-quantity-warning" : "roster-entry-form");
-      target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-      target?.querySelector?.("input, button, select")?.focus();
       return;
     }
     openWorkflowStep(workflowIndex + 1);
@@ -1631,7 +1650,7 @@ export default function UniformStudioPage() {
   };
 
   const addToRoster = () => {
-    if (!rosterEntry.name.trim()) return;
+    if (!rosterEntry.name.trim() || !validRosterEntryQuantity(rosterEntry.quantity)) return;
     setRoster((r) => [
       ...r,
       {
@@ -1641,6 +1660,7 @@ export default function UniformStudioPage() {
       },
     ]);
     setRosterEntry(newRosterEntry());
+    setRosterValidationAttempted(false);
   };
   const removeFromRoster = (id) => setRoster((r) => r.filter((entry) => entry.id !== id));
 
@@ -2179,7 +2199,8 @@ export default function UniformStudioPage() {
             {studioWorkflow.map((step, index) => {
               const active = index === workflowIndex;
               const complete = index < workflowIndex;
-              const locked = (step.key !== "design" && !canContinueDesign) || (step.key === "review" && !rosterReadyForReview);
+              const locked = (step.key !== "design" && !canContinueDesign)
+                || (step.key === "review" && (!rosterReadyForReview || (hasRosterDraft && workflowStep.key !== "roster")));
               const stepDescription = step.key === "design" && categoryConfirmed
                 ? `${categoryDetails[activeSport]?.title || "Category"} · ${hasSelectedFit ? fitType : "Fit required"}`
                 : step.description;
@@ -2564,6 +2585,7 @@ export default function UniformStudioPage() {
                     hasSocks={sportConfig.hasSocks}
                     sleeveOptions={sportConfig.sleeveOptions}
                     rosterEntry={rosterEntry}
+                    hasRosterDraft={hasRosterDraft}
                     setRosterEntry={setRosterEntry}
                     roster={roster}
                     addToRoster={addToRoster}
@@ -2792,6 +2814,7 @@ function RosterTool({
   hasSocks = false,
   sleeveOptions = [],
   rosterEntry,
+  hasRosterDraft,
   setRosterEntry,
   roster,
   addToRoster,
@@ -2810,16 +2833,23 @@ function RosterTool({
   const unitCount = rosterUnitCount(roster);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [importMessage, setImportMessage] = useState("");
-  const [rosterError, setRosterError] = useState("");
+  const [addAttempted, setAddAttempted] = useState(false);
   const rosterFileRef = useRef(null);
+  const hasName = Boolean(rosterEntry.name.trim());
+  const hasValidQuantity = validRosterEntryQuantity(rosterEntry.quantity);
+  const showRosterGuidance = validationAttempted && (unitCount < minimumKits || hasRosterDraft);
+  const showNameError = (addAttempted || showRosterGuidance) && !hasName;
+  const showQuantityError = (addAttempted || showRosterGuidance) && !hasValidQuantity;
+  const needsAddPlayer = showRosterGuidance && hasName && hasValidQuantity;
 
   const handleAddPlayer = () => {
-    if (!rosterEntry.name.trim()) {
-      setRosterError("Enter the player's name before adding this roster row.");
+    if (!hasName || !hasValidQuantity) {
+      setAddAttempted(true);
+      focusStudioRosterControl(hasName ? "quantity" : "name");
       return;
     }
     addToRoster();
-    setRosterError("");
+    setAddAttempted(false);
   };
 
   const handleRosterFile = async (event) => {
@@ -2964,10 +2994,10 @@ function RosterTool({
         </div>
       )}
 
-      <div id="roster-entry-form" data-validation-highlight={validationAttempted && unitCount < minimumKits ? "true" : undefined} className={`mb-4 space-y-3 rounded-xl border transition ${validationAttempted && unitCount < minimumKits ? "border-accent-400 bg-accent-50/60 p-3 ring-2 ring-accent-200" : "border-transparent p-0"}`}>
-        {validationAttempted && unitCount < minimumKits && (
-          <p role="alert" className="text-[11px] font-semibold text-accent-800">
-            {rosterEntry.name.trim()
+      <div id="roster-entry-form" data-validation-highlight={showRosterGuidance ? "true" : undefined} className={`mb-4 space-y-3 rounded-xl border transition ${showRosterGuidance ? "border-accent-400 bg-accent-50/60 p-3 ring-2 ring-accent-200" : "border-transparent p-0"}`}>
+        {showRosterGuidance && (needsAddPlayer || unitCount < minimumKits) && (
+          <p id="roster-entry-guidance" role="alert" className="text-[11px] font-semibold text-accent-800">
+            {needsAddPlayer
               ? "Click Add player to include this row in the team total."
               : `Add player details until the ${minimumKits}-kit minimum is reached.`}
           </p>
@@ -2975,19 +3005,16 @@ function RosterTool({
         <Input
           placeholder="Name"
           aria-label="Name"
-          error={Boolean(rosterError) || (validationAttempted && unitCount < minimumKits && !rosterEntry.name.trim())}
-          aria-invalid={Boolean(rosterError) || (validationAttempted && unitCount < minimumKits && !rosterEntry.name.trim())}
-          aria-describedby={rosterError ? "roster-name-error" : undefined}
+          data-studio-roster-control="name"
+          error={showNameError}
+          aria-describedby={showNameError ? "roster-name-error" : undefined}
           required
           value={rosterEntry.name}
-          onChange={(e) => {
-            setRosterEntry((r) => ({ ...r, name: e.target.value }));
-            if (e.target.value.trim()) setRosterError("");
-          }}
+          onChange={(e) => setRosterEntry((r) => ({ ...r, name: e.target.value }))}
         />
-        {rosterError && (
+        {showNameError && (
           <p id="roster-name-error" role="alert" className="-mt-1 text-[11px] font-label text-accent-700">
-            {rosterError}
+            Enter the player's name before adding this roster row.
           </p>
         )}
         <Input
@@ -3033,11 +3060,16 @@ function RosterTool({
           <Input
             type="number"
             aria-label="Player quantity"
+            data-studio-roster-control="quantity"
+            error={showQuantityError}
+            aria-describedby={showQuantityError ? "roster-quantity-error" : undefined}
+            required
             min="1"
             max="99"
             value={rosterEntry.quantity}
             onChange={(e) => setRosterEntry((r) => ({ ...r, quantity: e.target.value }))}
           />
+          {showQuantityError && <p id="roster-quantity-error" role="alert" className="mt-1 text-[11px] font-semibold text-red-700">Enter a player quantity of at least 1.</p>}
         </div>
         {mixedSleeves && sleeveOptions?.length > 0 && (
           <div>
@@ -3075,7 +3107,10 @@ function RosterTool({
         onClick={handleAddPlayer}
         icon="ri-add-line"
         iconPosition="left"
-        className="w-full mb-4"
+        data-studio-roster-control="add"
+        data-validation-highlight={needsAddPlayer ? "true" : undefined}
+        aria-describedby={needsAddPlayer ? "roster-entry-guidance" : undefined}
+        className={`w-full mb-4 ${needsAddPlayer ? "bg-accent-50 font-bold ring-2 ring-accent-400 ring-offset-2 hover:bg-accent-100" : ""}`}
       >
         Add player
       </Button>
@@ -3137,6 +3172,7 @@ function RosterTool({
                 max={requiredSocksQuantity}
                 required
                 aria-label="Socks quantity"
+                data-studio-roster-control="socks"
                 aria-invalid={!socksQuantityValid}
                 aria-describedby={!socksQuantityValid ? "socks-quantity-warning" : undefined}
                 value={socksQuantity}

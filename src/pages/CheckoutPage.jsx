@@ -22,7 +22,7 @@ import { Spinner } from "../components/ui/States";
 import PaypalButton from "../components/PaypalButton";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
 import { getStoredUser } from "../lib/apiClient";
-import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus } from "../components/ReadyMadeCheckoutRoster";
+import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus, readyMadeRosterStatus } from "../components/ReadyMadeCheckoutRoster";
 import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
 import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
@@ -128,7 +128,7 @@ export default function CheckoutPage() {
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
   const [orderContact, setOrderContact] = useState(emptyOrderContact);
   const [additionalDetails, setAdditionalDetails] = useState("");
-  const [checkoutStep, setCheckoutStep] = useState(() => (
+  const [requestedCheckoutStep, setCheckoutStep] = useState(() => (
     new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster"
   ));
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
@@ -145,8 +145,12 @@ export default function CheckoutPage() {
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
   const artworkError = readyMadeArtworkIssue(readyMadeArtwork, items.filter((item) => item.readyMade));
   const accountRequired = !getStoredUser();
-  const signInHref = authRedirectHref("login", returnPathFor(location, { step: checkoutStep }));
   const extrasStatus = readyMadeExtrasStatus(items, readyMadeExtras, readyMadeRoster);
+  const rosterValid = readyMadeRosterStatus(items, readyMadeRoster).valid;
+  const needsRosterReview = hasReadyMadeDesigns && requestedCheckoutStep === "review"
+    && (!rosterValid || !extrasStatus.fitValid || !extrasStatus.socksValid || !extrasStatus.insideCollarValid);
+  const checkoutStep = needsRosterReview ? "roster" : requestedCheckoutStep;
+  const signInHref = authRedirectHref("login", returnPathFor(location, { step: checkoutStep }));
   const extrasTotal = extrasStatus.supporterTotal + extrasStatus.extraSocksTotal + extrasStatus.productionTotal;
   const total = productTotal + extrasTotal;
   const readyMadeShippingUnits = items.filter((item) => item.readyMade).reduce((sum, item) => sum + Math.max(0, Number(item.qty) || 0), 0) + extrasStatus.supporterQuantity;
@@ -209,6 +213,11 @@ export default function CheckoutPage() {
     const value = event.target.value;
     setShipping((current) => field === "country" ? { ...current, country: value, state: "", postcode: "" } : { ...current, [field]: value });
   };
+
+  useEffect(() => {
+    // Repairing a restored roster should still require the customer's Continue action.
+    if (needsRosterReview && !loading) setCheckoutStep("roster");
+  }, [needsRosterReview, loading]);
 
   const requireShipping = () => {
     if (accountRequired) {
@@ -420,7 +429,7 @@ export default function CheckoutPage() {
         )}
 
         {hasReadyMadeDesigns && checkoutStep === "roster" && (
-          <ReadyMadeCheckoutRoster items={items} roster={readyMadeRoster} setRoster={setReadyMadeRoster} extras={readyMadeExtras} setExtras={setReadyMadeExtras} artwork={readyMadeArtwork} setArtwork={setReadyMadeArtwork} artworkReady={artworkReady} artworkStorageError={artworkStorageError} onContinue={() => setCheckoutStep("review")} />
+          <ReadyMadeCheckoutRoster items={items} roster={readyMadeRoster} setRoster={setReadyMadeRoster} extras={readyMadeExtras} setExtras={setReadyMadeExtras} artwork={readyMadeArtwork} setArtwork={setReadyMadeArtwork} artworkReady={artworkReady} artworkStorageError={artworkStorageError} validateOnMount={needsRosterReview} onContinue={() => setCheckoutStep("review")} />
         )}
 
         {hasReadyMadeDesigns && checkoutStep === "review" && readyMadeRoster.length > 0 && (

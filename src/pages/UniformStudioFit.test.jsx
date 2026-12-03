@@ -364,6 +364,9 @@ describe("required uniform fit selection", () => {
 
     expect(screen.getAllByText("Click Add player to include this row in the team total.").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Click Add player to include this row in the team total.")[0].closest("div")).toHaveAttribute("data-validation-highlight", "true");
+    const addPlayer = screen.getAllByRole("button", { name: "Add player" })[0];
+    expect(addPlayer).toHaveAttribute("data-validation-highlight", "true");
+    expect(addPlayer).toHaveFocus();
     expect(progress.getByRole("button", { name: /Team roster/ })).toHaveAttribute("aria-current", "step");
   });
 
@@ -378,12 +381,42 @@ describe("required uniform fit selection", () => {
     expect(screen.getAllByRole("alert")[0]).toHaveTextContent("Enter the player's name");
 
     const nameInputs = screen.getAllByRole("textbox", { name: "Name" });
+    expect(nameInputs[0]).toHaveAttribute("aria-invalid", "true");
+    expect(nameInputs[0]).toHaveFocus();
     fireEvent.change(nameInputs[0], { target: { value: "Alex James" } });
     fireEvent.click(addButtons[0]);
 
     expect(screen.getAllByText("Alex James").length).toBeGreaterThan(0);
     expect(nameInputs[0]).toHaveValue("");
     expect(screen.queryByText("Enter the player's name before adding this roster row.")).not.toBeInTheDocument();
+  });
+
+  it("highlights an incomplete draft from the review shortcut even after the kit minimum is met", () => {
+    const progress = openStudio("design");
+    fireEvent.click(openUniformSetup().getByRole("button", { name: "Men", exact: true }));
+    fireEvent.click(progress.getByRole("button", { name: /Team roster/ }));
+
+    const name = screen.getAllByRole("textbox", { name: "Name" })[0];
+    const quantity = screen.getAllByRole("spinbutton", { name: "Player quantity" })[0];
+    const addPlayer = screen.getAllByRole("button", { name: "Add player" })[0];
+    fireEvent.change(name, { target: { value: "Minimum team" } });
+    fireEvent.change(quantity, { target: { value: "22" } });
+    fireEvent.click(addPlayer);
+    fireEvent.change(name, { target: { value: "One more player" } });
+    fireEvent.change(quantity, { target: { value: "" } });
+    fireEvent.click(progress.getByRole("button", { name: /Review & quote/ }));
+
+    expect(quantity).toHaveFocus();
+    expect(quantity).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByRole("textbox", { name: "Jersey number" })[0]).not.toHaveAttribute("aria-invalid");
+    expect(addPlayer).not.toHaveAttribute("data-validation-highlight");
+    expect(progress.getByRole("button", { name: /Team roster/ })).toHaveAttribute("aria-current", "step");
+
+    fireEvent.change(quantity, { target: { value: "1" } });
+    expect(addPlayer).toHaveAttribute("data-validation-highlight", "true");
+    fireEvent.click(addPlayer);
+    fireEvent.click(progress.getByRole("button", { name: /Review & quote/ }));
+    expect(progress.getByRole("button", { name: /Review & quote/ })).toHaveAttribute("aria-current", "step");
   });
 
   it("moves supporter jersey quantities to Team roster and uses the Step 2 Shirt Only price", () => {
