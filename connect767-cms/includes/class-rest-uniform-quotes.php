@@ -151,7 +151,16 @@ class C767_REST_Uniform_Quotes
         }
 
         $user = get_user_by('id', get_current_user_id());
-        $to = get_option('admin_email');
+        // Uniform quote requests belong in the monitored support inbox rather
+        // than the general WordPress administrator address. Keep the address
+        // filterable for deployments that use a different support mailbox.
+        $to = sanitize_email(apply_filters(
+            'c767_uniform_quote_recipient',
+            'support@connect767.com'
+        ));
+        if (!is_email($to)) {
+            $to = sanitize_email(get_option('admin_email'));
+        }
         $subject = sprintf(
             '[Connect767] Uniform quote — %s — %d design%s / %d kits',
             $contact['club'] !== '' ? $contact['club'] : ($contact['name'] !== '' ? $contact['name'] : 'New request'),

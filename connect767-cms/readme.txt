@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.11 =
+* Routes internal Uniform Studio quote notifications to support@connect767.com while preserving customer confirmations at the customer's submitted address.
+
 = 2.12.10 =
 * Routes quote and directory transactional mail through the verified no-reply Brevo connection instead of sending from and to info@connect767.com.
 * Adds support@connect767.com as the default Reply-To address while preserving customer Reply-To headers on administrator quote notifications.

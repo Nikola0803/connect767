@@ -62,6 +62,17 @@ describe("Connect767 email branding", () => {
     expect(quotes).toContain("the confirmation email could not be sent");
   });
 
+  it("routes internal uniform quote notifications to the support inbox", () => {
+    const quotes = fs.readFileSync(
+      path.join(cmsRoot, "includes/class-rest-uniform-quotes.php"),
+      "utf8",
+    );
+
+    expect(quotes).toContain("'c767_uniform_quote_recipient'");
+    expect(quotes).toContain("'support@connect767.com'");
+    expect(quotes).toContain("$contact['email']");
+  });
+
   it("sends quote requests through a dedicated protected-file confirmation email", () => {
     const commerce = fs.readFileSync(
       path.join(cmsRoot, "includes/class-woocommerce.php"),
