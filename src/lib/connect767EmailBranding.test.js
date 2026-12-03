@@ -27,9 +27,12 @@ describe("Connect767 email branding", () => {
       "utf8",
     );
     expect(notifications).toContain('data-c767-email="1"');
-    expect(notifications).toContain("Connect767 Directory");
+    expect(notifications).toContain('data-c767-email-title="1"');
+    expect(notifications).toContain("background:#007a4d");
     expect(notifications).toContain("brand_outgoing_mail");
     expect(notifications).toContain("woocommerce_email_styles");
+    expect(notifications).toContain('data-c767-woocommerce-email="1"');
+    expect(notifications).toContain("woocommerce_email_css");
 
     for (const file of [
       "class-rest-messages.php",

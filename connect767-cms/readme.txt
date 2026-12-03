@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.8 =
+* Standardizes Shop, WooCommerce order, directory and quote-request emails with the approved cream card, green title bar and Connect767 footer.
+* Reapplies WooCommerce branding at the final mail stage so administrator new-order emails cannot lose the approved formatting.
+
 = 2.12.7 =
 * Adds an independent Short or Long sleeve choice to each Design Studio supporter-jersey size row.
 * Applies the existing US$2.00 long-sleeve upgrade to supporter jerseys in saved designs, quotes and server-authoritative checkout.

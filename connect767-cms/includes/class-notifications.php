@@ -42,8 +42,8 @@ class C767_Notifications
         add_filter('wp_mail_from', [__CLASS__, 'mail_from'], PHP_INT_MAX);
         add_filter('wp_mail_from_name', [__CLASS__, 'mail_from_name'], PHP_INT_MAX);
         add_filter('wp_mail', [__CLASS__, 'brand_outgoing_mail'], PHP_INT_MAX);
-        add_filter('woocommerce_email_styles', [__CLASS__, 'woocommerce_email_styles'], 20, 2);
-        add_filter('woocommerce_email_footer_text', [__CLASS__, 'woocommerce_email_footer_text']);
+        add_filter('woocommerce_email_styles', [__CLASS__, 'woocommerce_email_styles'], PHP_INT_MAX, 2);
+        add_filter('woocommerce_email_footer_text', [__CLASS__, 'woocommerce_email_footer_text'], PHP_INT_MAX);
 
         add_action('c767_user_registered', [__CLASS__, 'on_user_registered'], 10, 2);
         add_action(self::PROFILE_REMINDER_HOOK, [__CLASS__, 'send_profile_completion_reminder'], 10, 2);
@@ -183,17 +183,21 @@ class C767_Notifications
         $website_url = self::frontend_url('/');
         $preheader = trim((string) $args['preheader']);
 
-        return '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#f8f5ef;font-family:Arial,sans-serif;color:#172019;">'
+        return '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#ffffff;font-family:Arial,sans-serif;color:#172019;">'
             . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' . esc_html($preheader) . '</div>' : '')
-            . '<div style="max-width:620px;margin:0 auto;padding:36px;border:1px solid #e4ded2;border-radius:18px;background:#fffdf9;">'
-            . '<p style="margin:0 0 20px;color:#006a46;font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;">Connect767 Directory</p>'
-            . '<h1 style="margin:0 0 18px;font-family:Georgia,serif;font-size:30px;line-height:1.2;color:#111a14;">' . esc_html($heading) . '</h1>'
-            . '<div style="font-size:16px;line-height:1.7;color:#172019;">' . $content . '</div>'
+            . '<div style="max-width:620px;margin:0 auto;">'
+            . '<p style="margin:0 0 6px;padding-left:24px;color:#172019;font-size:12px;font-weight:700;">Connect767</p>'
+            . '<div style="overflow:hidden;border:1px solid #ded7ca;border-radius:16px;background:#fffdf9;">'
+            . '<div data-c767-email-title="1" style="padding:13px 24px;background:#007a4d;">'
+            . '<h1 style="margin:0;font-family:Georgia,serif;font-size:28px;line-height:1.2;color:#ffffff;">' . esc_html($heading) . '</h1></div>'
+            . '<div style="padding:24px;">'
+            . '<div style="font-size:15px;line-height:1.65;color:#172019;">' . $content . '</div>'
             . ($cta_url ? '<p style="margin:26px 0 0;"><a href="' . esc_url($cta_url) . '" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#006a46;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;">' . esc_html($args['cta_label']) . ' &rarr;</a></p>' : '')
             . ($cta_url ? '<p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#5d675f;">If the button does not open, copy this link into your browser:<br><a href="' . esc_url($cta_url) . '" style="color:#006a46;word-break:break-all;">' . esc_html($cta_url) . '</a></p>' : '')
-            . '<div style="margin:24px 0 0;padding-top:20px;border-top:1px solid #ece6dc;">'
-            . '<p style="margin:0 0 10px;"><img src="' . esc_url($favicon_url) . '" alt="Connect767 C" width="38" height="38" style="display:block;width:38px;height:38px;border:0;object-fit:contain;" /></p>'
-            . '<p style="margin:0;font-size:15px;line-height:1.6;color:#172019;"><strong>The Connect767 Team</strong><br><a href="' . esc_url($website_url) . '" style="color:#006a46;text-decoration:none;">connect767.com</a></p>'
+            . '</div></div>'
+            . '<div style="padding:22px 16px 0;text-align:center;">'
+            . '<p style="margin:0 0 8px;"><img src="' . esc_url($favicon_url) . '" alt="Connect767 C" width="34" height="34" style="display:inline-block;width:34px;height:34px;border:0;object-fit:contain;" /></p>'
+            . '<p style="margin:0;font-size:12px;line-height:1.6;color:#5d675f;">The Connect767 Team &mdash; <a href="' . esc_url($website_url) . '" style="color:#006a46;text-decoration:none;">connect767.com</a></p>'
             . '</div></div></div>';
     }
 
@@ -203,7 +207,14 @@ class C767_Notifications
         if (!is_array($mail) || empty($mail['message'])) {
             return $mail;
         }
-        if (!self::is_branded_email($mail['message']) && !self::is_woocommerce_email($mail['message'])) {
+        if (self::is_woocommerce_email($mail['message'])) {
+            $style = '<style type="text/css" data-c767-woocommerce-email="1">' . self::woocommerce_email_css() . '</style>';
+            if (stripos($mail['message'], '</head>') !== false) {
+                $mail['message'] = preg_replace('/<\/head>/i', $style . '</head>', $mail['message'], 1);
+            } else {
+                $mail['message'] = $style . $mail['message'];
+            }
+        } elseif (!self::is_branded_email($mail['message'])) {
             $is_html = self::has_html_content_type($mail['headers'] ?? []);
             $mail['message'] = self::branded_email_html(
                 $mail['message'],
@@ -218,16 +229,21 @@ class C767_Notifications
     /** Bring native WooCommerce order and sales emails into the same palette and card treatment. */
     public static function woocommerce_email_styles($css, $email = null)
     {
-        return (string) $css . "\n"
-            . 'body,#wrapper{background:#f8f5ef!important;color:#172019!important;font-family:Arial,sans-serif!important;}'
-            . '#template_container{max-width:620px!important;border:1px solid #e4ded2!important;border-radius:18px!important;background:#fffdf9!important;box-shadow:none!important;overflow:hidden!important;}'
-            . '#template_header{background:#006a46!important;border-radius:18px 18px 0 0!important;}'
-            . '#template_header h1{font-family:Georgia,serif!important;font-size:30px!important;color:#fff!important;}'
-            . '#body_content,#body_content_inner{background:#fffdf9!important;color:#172019!important;font-size:16px!important;line-height:1.7!important;}'
-            . '#body_content a,#template_footer a{color:#006a46!important;}'
-            . 'h2,h3{font-family:Georgia,serif!important;color:#111a14!important;}'
-            . '.button,a.button{background:#006a46!important;border-radius:999px!important;color:#fff!important;font-weight:700!important;}'
-            . '#template_footer{color:#5d675f!important;}';
+        return (string) $css . "\n" . self::woocommerce_email_css();
+    }
+
+    /** Final-stage CSS also covers WooCommerce's newer email-improvement markup. */
+    private static function woocommerce_email_css()
+    {
+        return 'body,#wrapper,.email-wrapper{background:#ffffff!important;color:#172019!important;font-family:Arial,sans-serif!important;}'
+            . '#template_container,.email-container{max-width:620px!important;border:1px solid #ded7ca!important;border-radius:16px!important;background:#fffdf9!important;box-shadow:none!important;overflow:hidden!important;}'
+            . '#template_header,.email-header,.email-heading{background:#007a4d!important;border-radius:16px 16px 0 0!important;}'
+            . '#template_header h1,.email-header h1,.email-heading h1{margin:0!important;font-family:Georgia,serif!important;font-size:28px!important;line-height:1.2!important;color:#ffffff!important;}'
+            . '#body_content,#body_content_inner,.email-body,.email-content{background:#fffdf9!important;color:#172019!important;font-size:15px!important;line-height:1.65!important;}'
+            . '#body_content a,#template_footer a,.email-footer a{color:#006a46!important;}'
+            . '#body_content h2,#body_content h3,.email-body h2,.email-body h3{font-family:Georgia,serif!important;color:#111a14!important;}'
+            . '.button,a.button,.email-button{background:#006a46!important;border-radius:999px!important;color:#ffffff!important;font-weight:700!important;}'
+            . '#template_footer,.email-footer{color:#5d675f!important;text-align:center!important;}';
     }
 
     public static function woocommerce_email_footer_text($text)
