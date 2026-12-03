@@ -1671,10 +1671,7 @@ export default function UniformStudioPage() {
   // Orders carry the actual AI preview; no manual canvas or production export is created.
   const capturePreview = async () => aiWorkspaceConcept?.src || null;
 
-  const contactValid =
-    contact.name.trim().length > 1 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contact.email.trim());
-
-  const buildUniformPayload = (previewImage = null) => {
+  const buildUniformPayload = (previewImage = null, orderContact = contact) => {
     const unitCount = rosterUnitCount(roster);
     const categoryPricing = uniformPricingFor(activeSport);
     return {
@@ -1701,7 +1698,7 @@ export default function UniformStudioPage() {
       designMode: stageMode === "3d" ? "3d" : "flat",
       roster,
       socksQuantity,
-      contact,
+      contact: orderContact,
       previewImage,
       projectId: designSecurityContext?.projectId || "",
       aiDesignName: aiUniformPlan?.name || aiWorkspaceConcept?.name || null,
@@ -1782,7 +1779,12 @@ export default function UniformStudioPage() {
     if (editingOrderDesignId === id) setEditingOrderDesignId("");
   };
 
-  const handleRequestQuote = async () => {
+  const handleRequestQuote = async (requestedContact = contact) => {
+    const quoteContact = requestedContact && typeof requestedContact === "object"
+      ? { ...contact, ...requestedContact }
+      : contact;
+    const quoteContactValid = quoteContact.name.trim().length > 1
+      && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(quoteContact.email.trim());
     if (!hasSelectedFit) {
       setQuoteError("Select Men, Women or Youth in Design before continuing.");
       return;
@@ -1795,7 +1797,7 @@ export default function UniformStudioPage() {
       setQuoteError(`Socks quantity must be ${requiredSocksQuantity} to match the full-kit order.`);
       return;
     }
-    if (!contactValid) {
+    if (!quoteContactValid) {
       setQuoteError("Add your name and a valid email so we can send the quote back to you.");
       return;
     }
@@ -1806,7 +1808,7 @@ export default function UniformStudioPage() {
     setQuoteError(null);
     setSubmittingQuote(true);
     try {
-      const current = buildUniformPayload(preview);
+      const current = buildUniformPayload(preview, quoteContact);
       const designs = combinedOrderDesigns(current);
       await submitUniformQuote({
         ...current,
@@ -3773,7 +3775,10 @@ export function ReviewOrderTool({
           type="button"
           variant="secondary"
           disabled={!minimumKitsMet || submitting}
-          onClick={onRequestQuote}
+          onClick={() => {
+            setAddressValidationAttempted(true);
+            onRequestQuote(checkoutContact);
+          }}
           icon="ri-file-list-3-line"
           className="w-full"
         >

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import UniformStudioPage from "./UniformStudioPage";
@@ -460,7 +460,7 @@ describe("required uniform fit selection", () => {
     expect(openUniformSetup().getByRole("group", { name: "Fit type (required)" })).toBeVisible();
   });
 
-  it("uses the shipping contact by default and reveals a different order contact only when requested", () => {
+  it("uses the shipping contact by default and reveals a different order contact only when requested", async () => {
     const progress = openStudio("design");
     fireEvent.click(openUniformSetup().getByRole("button", { name: "Men", exact: true }));
     fireEvent.click(progress.getByRole("button", { name: /Team roster/ }));
@@ -481,8 +481,13 @@ describe("required uniform fit selection", () => {
     fireEvent.click(differentContact);
     expect(screen.queryByRole("heading", { name: "Order contact" })).not.toBeInTheDocument();
 
+    fireEvent.change(screen.getAllByRole("textbox", { name: "Shipping first name" })[0], { target: { value: "Kli" } });
+    fireEvent.change(screen.getAllByRole("textbox", { name: "Shipping last name" })[0], { target: { value: "Hyuo" } });
+    fireEvent.change(screen.getAllByRole("textbox", { name: "Shipping email address" })[0], { target: { value: "customer@example.com" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Request a quote instead" })[0]);
     expect(screen.queryByRole("heading", { name: "Order contact" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Add your name and a valid email so we can send the quote back to you.")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Quote request sent" })).toBeVisible());
   });
 
   it("offers Short or Long for each player when Mixed Sleeve Team Order is selected", () => {
