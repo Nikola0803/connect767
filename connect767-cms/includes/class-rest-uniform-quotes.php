@@ -55,6 +55,127 @@ class C767_REST_Uniform_Quotes
         ]);
     }
 
+    private static function pdf_ascii($value)
+    {
+        $value = wp_strip_all_tags((string) $value);
+        if (function_exists('iconv')) {
+            $converted = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $value);
+            if ($converted !== false) $value = $converted;
+        }
+        return preg_replace('/[^\x20-\x7E]/', '', $value);
+    }
+
+    private static function pdf_escape($value)
+    {
+        return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], self::pdf_ascii($value));
+    }
+
+    /** Build a dependency-free, standards-compliant PDF attachment for wp_mail(). */
+    private static function official_quote_pdf($reference, $body, $customer_name, $total)
+    {
+        $lines = [];
+        foreach (preg_split('/\r\n|\r|\n/', (string) $body) as $source_line) {
+            $source_line = trim(self::pdf_ascii($source_line));
+            if ($source_line === '') {
+                $lines[] = ['text' => '', 'type' => 'blank'];
+                continue;
+            }
+            $type = preg_match('/^[A-Z][A-Z &\/]+$/', $source_line) ? 'section' : (strpos($source_line, 'TOTAL:') === 0 ? 'total' : 'body');
+            foreach (explode("\n", wordwrap($source_line, $type === 'body' ? 92 : 78, "\n", true)) as $wrapped) {
+                $lines[] = ['text' => $wrapped, 'type' => $type];
+            }
+        }
+
+        $pages = [];
+        $current = [];
+        $used = 0;
+        foreach ($lines as $line) {
+            $height = $line['type'] === 'blank' ? 7 : ($line['type'] === 'section' ? 19 : ($line['type'] === 'total' ? 20 : 14));
+            if ($used + $height > 570 && !empty($current)) {
+                $pages[] = $current;
+                $current = [];
+                $used = 0;
+            }
+            $current[] = $line;
+            $used += $height;
+        }
+        if (!empty($current)) $pages[] = $current;
+        if (empty($pages)) $pages[] = [];
+
+        $objects = [];
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+        $kids = [];
+        foreach ($pages as $index => $unused) $kids[] = (5 + ($index * 2)) . ' 0 R';
+        $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($pages) . ' >>';
+        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+        $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+
+        foreach ($pages as $index => $page_lines) {
+            $page_id = 5 + ($index * 2);
+            $content_id = $page_id + 1;
+            $page_number = $index + 1;
+            $stream = "q\n0.000 0.239 0.125 rg\n0 736 612 56 re f\n0.937 0.353 0.235 rg\n0 732 612 4 re f\n";
+            $stream .= "0.937 0.353 0.235 rg\n28 748 52 28 re f\n";
+            $stream .= "BT /F2 13 Tf 1 1 1 rg 38 758 Td (C767) Tj ET\n";
+            $stream .= "BT /F2 20 Tf 1 1 1 rg 94 758 Td (Connect767) Tj ET\n";
+            $stream .= "BT /F1 8 Tf 0.75 0.91 0.82 rg 94 745 Td (CUSTOM UNIFORMS) Tj ET\n";
+            $stream .= "BT /F1 8 Tf 1 1 1 rg 431 760 Td (connect767.com) Tj ET\n";
+            $stream .= "BT /F1 8 Tf 1 1 1 rg 425 747 Td (support@connect767.com) Tj ET\n";
+            $stream .= "BT /F2 18 Tf 0.031 0.169 0.106 rg 36 699 Td (OFFICIAL UNIFORM QUOTE) Tj ET\n";
+            $stream .= "BT /F1 9 Tf 0.35 0.40 0.37 rg 36 682 Td (Quote " . self::pdf_escape($reference) . ") Tj ET\n";
+            $stream .= "BT /F1 9 Tf 0.35 0.40 0.37 rg 350 682 Td (Prepared for: " . self::pdf_escape($customer_name) . ") Tj ET\n";
+            $stream .= "0.86 0.90 0.87 RG 36 670 m 576 670 l S\n";
+            $y = 649;
+            foreach ($page_lines as $line) {
+                if ($line['type'] === 'blank') {
+                    $y -= 7;
+                    continue;
+                }
+                if ($line['type'] === 'section') {
+                    $y -= 5;
+                    $stream .= "BT /F2 10 Tf 0.031 0.467 0.263 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
+                    $y -= 14;
+                    continue;
+                }
+                if ($line['type'] === 'total') {
+                    $stream .= "0.031 0.169 0.106 RG 350 " . ($y + 8) . " m 576 " . ($y + 8) . " l S\n";
+                    $stream .= "BT /F2 13 Tf 0.031 0.169 0.106 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
+                    $y -= 20;
+                    continue;
+                }
+                $stream .= "BT /F1 9 Tf 0.12 0.16 0.13 rg 36 {$y} Td (" . self::pdf_escape($line['text']) . ") Tj ET\n";
+                $y -= 14;
+            }
+            $stream .= "0.86 0.90 0.87 RG 36 45 m 576 45 l S\n";
+            $stream .= "BT /F1 8 Tf 0.35 0.40 0.37 rg 36 29 Td (Connect767 - support@connect767.com - 862-253-2076) Tj ET\n";
+            $stream .= "BT /F1 8 Tf 0.35 0.40 0.37 rg 508 29 Td (Page {$page_number} of " . count($pages) . ") Tj ET\nQ";
+            $objects[$page_id] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' . $content_id . ' 0 R >>';
+            $objects[$content_id] = "<< /Length " . strlen($stream) . " >>\nstream\n" . $stream . "\nendstream";
+        }
+
+        ksort($objects);
+        $pdf = "%PDF-1.4\n%Connect767\n";
+        $offsets = [0];
+        foreach ($objects as $id => $object) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= $id . " 0 obj\n" . $object . "\nendobj\n";
+        }
+        $xref = strlen($pdf);
+        $count = max(array_keys($objects)) + 1;
+        $pdf .= "xref\n0 {$count}\n0000000000 65535 f \n";
+        for ($id = 1; $id < $count; $id++) {
+            $pdf .= sprintf('%010d 00000 n ', $offsets[$id] ?? 0) . "\n";
+        }
+        $pdf .= "trailer\n<< /Size {$count} /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
+
+        $filename = sanitize_file_name('Connect767-Official-Quote-' . $reference . '.pdf');
+        $path = trailingslashit(get_temp_dir()) . wp_unique_filename(get_temp_dir(), $filename);
+        if (file_put_contents($path, $pdf) === false) {
+            return new WP_Error('c767_quote_pdf_failed', 'The official quote PDF could not be generated.', ['status' => 500]);
+        }
+        return ['path' => $path, 'name' => basename($path), 'bytes' => strlen($pdf), 'total' => $total];
+    }
+
     /** Email the customer-visible printable quote to the monitored support inbox. */
     public static function email_copy(WP_REST_Request $request)
     {
@@ -146,21 +267,39 @@ class C767_REST_Uniform_Quotes
             . "NOTES\n" . ($contact['notes'] !== '' ? $contact['notes'] : '(none)') . "\n\n"
             . "This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Custom and predesigned uniforms are non-refundable.";
 
+        $body = "The official Connect767 quote PDF is attached.\n\n" . $body;
+        $pdf = self::official_quote_pdf($reference, $body, $customer_name, $total);
+        if (is_wp_error($pdf)) return $pdf;
+
         $to = sanitize_email(apply_filters('c767_uniform_quote_recipient', 'support@connect767.com'));
         if (!is_email($to)) $to = 'support@connect767.com';
         $headers = [sprintf('Reply-To: %s <%s>', $customer_name, $customer_email)];
-        $sent = C767_Notifications::send_branded_mail(
-            $to,
-            sprintf('[Connect767] Uniform quote copy — %s — %s', $reference, $customer_name),
-            $body,
-            $headers,
-            []
-        );
+        try {
+            $sent = C767_Notifications::send_branded_mail(
+                $to,
+                sprintf('[Connect767] Official uniform quote — %s — %s', $reference, $customer_name),
+                $body,
+                $headers,
+                [
+                    'heading' => 'Official uniform quote - ' . $reference,
+                    'preheader' => 'The official Connect767 quote PDF is attached.',
+                    'attachments' => [$pdf['path']],
+                ]
+            );
+        } finally {
+            if (is_file($pdf['path'])) unlink($pdf['path']);
+        }
         if (!$sent) {
             return new WP_Error('c767_quote_email_failed', 'The quote could not be emailed. Please try again or contact Connect767 support.', ['status' => 502]);
         }
 
-        return rest_ensure_response(['sent' => true, 'recipient' => $to, 'message' => 'Quote emailed to Connect767 Support.']);
+        return rest_ensure_response([
+            'sent' => true,
+            'recipient' => $to,
+            'attachmentName' => $pdf['name'],
+            'attachmentBytes' => $pdf['bytes'],
+            'message' => 'Official quote emailed to Connect767 Support with the PDF attached.',
+        ]);
     }
 
     public static function submit(WP_REST_Request $request)

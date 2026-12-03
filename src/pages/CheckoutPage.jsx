@@ -264,7 +264,7 @@ export default function CheckoutPage() {
         lineItems: readyMadeQuoteData.lineItems,
         totals: readyMadeQuoteData.totals,
       });
-      setReadyMadeQuoteEmailStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email this quote to support@connect767.com." : (result?.message || "Quote emailed to support@connect767.com.") });
+      setReadyMadeQuoteEmailStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email the official quote PDF to support@connect767.com." : (result?.message || "Official quote emailed to support@connect767.com with the PDF attached.") });
     } catch (err) {
       setReadyMadeQuoteEmailStatus({ type: "error", message: err.message || "The quote could not be emailed. Please try again." });
     } finally {
@@ -484,7 +484,7 @@ export default function CheckoutPage() {
           {hasReadyMadeDesigns && (
             <button type="button" onClick={openReadyMadeQuote} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50">
               <i className="ri-printer-line" aria-hidden="true" />
-              Print or Email Quote
+              Generate Official Quote
             </button>
           )}
           <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>

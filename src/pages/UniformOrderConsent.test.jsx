@@ -55,7 +55,7 @@ describe("custom uniform payment consent", () => {
     mocks.intent.mockResolvedValue({ ...totals, clientSecret: "test", orderId: 99, accessToken: "test" });
     mocks.paypal.mockResolvedValue({ orderId: 99, paypalOrderId: "test" });
     mocks.confirm.mockResolvedValue({ error: { message: "Fixture: no real card payment" } });
-    mocks.emailQuote.mockResolvedValue({ sent: true, message: "Quote emailed to Connect767 Support." });
+    mocks.emailQuote.mockResolvedValue({ sent: true, attachmentName: "Connect767-Official-Quote-C767-DRAFT.pdf", message: "Official quote emailed to Connect767 Support with the PDF attached." });
   });
   const calculate = async () => {
     expect(screen.queryByRole("button", { name: /Calculate tax, shipping/ })).not.toBeInTheDocument();
@@ -108,7 +108,7 @@ describe("custom uniform payment consent", () => {
     renderOrder();
     await calculate();
 
-    fireEvent.click(screen.getByRole("button", { name: "Print Quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate Official Quote" }));
     const dialog = screen.getByRole("dialog", { name: "Uniform Quote" });
     expect(dialog).toBeVisible();
     expect(screen.getByAltText("Connect767")).toHaveAttribute("src", "/connect767-ai-logo-transparent.png");
@@ -119,7 +119,7 @@ describe("custom uniform payment consent", () => {
     expect(dialog).toHaveTextContent("Soccer full kits (Shirt, Shorts & Socks)");
     expect(dialog).toHaveTextContent("$880.00");
 
-    fireEvent.click(screen.getByRole("button", { name: "Email Quote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Email Official Quote" }));
     await waitFor(() => expect(mocks.emailQuote).toHaveBeenCalledOnce());
     expect(mocks.emailQuote.mock.calls[0][0]).toMatchObject({
       contact: { name: "Avery Miller", email: "test@example.com" },
@@ -127,9 +127,9 @@ describe("custom uniform payment consent", () => {
       details: { sportLabel: "Soccer", unitCount: 22 },
       totals,
     });
-    expect(await screen.findByText("Quote emailed to Connect767 Support.")).toBeVisible();
+    expect(await screen.findByText("Official quote emailed to Connect767 Support with the PDF attached.")).toBeVisible();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Print Quote" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Print / Save PDF" }));
     expect(window.print).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Uniform Quote" })).not.toBeInTheDocument();

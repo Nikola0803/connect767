@@ -49,13 +49,13 @@ export default function PrintableUniformQuote({
 
       <div className="quote-preview-controls sticky top-0 z-10 mx-auto mb-3 flex max-w-[794px] items-center justify-between rounded-2xl bg-white px-4 py-3 shadow-xl">
         <div>
-          <p className="text-sm font-bold text-foreground-900">Print Quote Preview</p>
-          <p className="text-[11px] text-foreground-500">Review the quote, then print or save it as a PDF.</p>
+          <p className="text-sm font-bold text-foreground-900">Official Quote Preview</p>
+          <p className="text-[11px] text-foreground-500">Review the official quote, then print or save it as a PDF.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="rounded-xl border border-background-200 px-4 py-2 text-xs font-semibold text-foreground-700">Close</button>
-          <button type="button" onClick={onEmail} disabled={emailing} className="rounded-xl border border-primary-300 bg-primary-50 px-4 py-2 text-xs font-semibold text-primary-800 disabled:cursor-wait disabled:opacity-60"><i className={`${emailing ? "ri-loader-4-line animate-spin" : "ri-mail-send-line"} mr-1.5`} aria-hidden="true" />{emailing ? "Emailing…" : "Email Quote"}</button>
-          <button type="button" onClick={() => window.print()} className="rounded-xl bg-primary-700 px-4 py-2 text-xs font-semibold text-white shadow-sm"><i className="ri-printer-line mr-1.5" aria-hidden="true" />Print Quote</button>
+          <button type="button" onClick={onEmail} disabled={emailing} className="rounded-xl border border-primary-300 bg-primary-50 px-4 py-2 text-xs font-semibold text-primary-800 disabled:cursor-wait disabled:opacity-60"><i className={`${emailing ? "ri-loader-4-line animate-spin" : "ri-mail-send-line"} mr-1.5`} aria-hidden="true" />{emailing ? "Emailing…" : "Email Official Quote"}</button>
+          <button type="button" onClick={() => window.print()} className="rounded-xl bg-primary-700 px-4 py-2 text-xs font-semibold text-white shadow-sm"><i className="ri-printer-line mr-1.5" aria-hidden="true" />Print / Save PDF</button>
         </div>
       </div>
       {emailStatus && <p role="status" className={`quote-preview-controls sticky top-[76px] z-10 mx-auto mb-3 max-w-[794px] rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-lg ${emailStatus.type === "success" ? "border-primary-200 bg-primary-50 text-primary-900" : "border-accent-300 bg-accent-50 text-accent-800"}`}>{emailStatus.message}</p>}
@@ -111,7 +111,7 @@ export default function PrintableUniformQuote({
           </section>
 
           {contact.notes && <section className="mb-5 rounded-xl border border-[#dce5df] bg-[#f8faf9] p-4"><h2 className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#087743]">Order Notes</h2><p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#5d6862]">{contact.notes}</p></section>}
-          <footer className="rounded-xl border border-[#f0d8ce] bg-[#fff7f3] p-4 text-[10px] leading-5 text-[#6a4b3e]"><p className="font-bold text-[#9d3e2c]">Quote Terms</p><p>This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees shown above are based on the supplied delivery details. Government customs duties, taxes or assessments charged to release an international shipment remain the customer’s responsibility. Custom and predesigned uniforms are non-refundable.</p></footer>
+          <footer className="rounded-xl border border-[#f0d8ce] bg-[#fff7f3] p-4 text-[10px] leading-5 text-[#6a4b3e]"><p className="font-bold text-[#9d3e2c]">Official Quote Terms</p><p>This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees shown above are based on the supplied delivery details. Government customs duties, taxes or assessments charged to release an international shipment remain the customer’s responsibility. Custom and predesigned uniforms are non-refundable.</p></footer>
         </div>
       </article>
     </div>

@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.14 =
+* Renames Print Quote to Generate Official Quote in both uniform checkout workflows.
+* Generates a branded official quote PDF server-side and attaches it to support@connect767.com quote emails.
+
 = 2.12.13 =
 * Adds signed-in Print Quote and Email Quote workflows to both the Custom Uniform Studio and ready-made uniform checkout.
 * Sends the complete customer-visible quote, including contact, delivery, production, discount, line-item and total details, to support@connect767.com.

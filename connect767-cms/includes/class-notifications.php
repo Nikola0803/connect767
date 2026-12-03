@@ -287,8 +287,11 @@ class C767_Notifications
             $headers[] = 'Reply-To: support@connect767.com';
         }
         $headers[] = 'BIMI-Selector: v=BIMI1; s=default;';
+        $attachments = array_values(array_filter((array) ($args['attachments'] ?? []), function ($path) {
+            return is_string($path) && is_readable($path);
+        }));
         try {
-            return wp_mail($to, $subject, $body, $headers);
+            return wp_mail($to, $subject, $body, $headers, $attachments);
         } finally {
             self::$mail_from_override = '';
         }

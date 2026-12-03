@@ -3305,7 +3305,7 @@ export function ReviewOrderTool({
         lineItems: quoteLineItems,
         totals,
       });
-      setEmailQuoteStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email this quote to support@connect767.com." : (result?.message || "Quote emailed to support@connect767.com.") });
+      setEmailQuoteStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email the official quote PDF to support@connect767.com." : (result?.message || "Official quote emailed to support@connect767.com with the PDF attached.") });
     } catch (err) {
       setEmailQuoteStatus({ type: "error", message: err.message || "The quote could not be emailed. Please try again." });
     } finally {
@@ -3778,7 +3778,7 @@ export function ReviewOrderTool({
               className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50"
             >
               <i className="ri-printer-line" aria-hidden="true" />
-              Print Quote
+              Generate Official Quote
             </button>
             <h3 className="mb-3 text-sm font-semibold text-foreground-900">Choose Payment Method</h3>
             <div className="mb-3 grid grid-cols-2 gap-2">
