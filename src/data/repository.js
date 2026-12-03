@@ -1433,6 +1433,15 @@ export async function submitUniformQuote(payload) {
   return customClient.post("/uniform-quotes", payload);
 }
 
+/** Send the customer-visible printable Uniform Studio quote to Connect767 Support. */
+export async function emailUniformQuoteCopy(payload) {
+  if (!isLiveApi) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    return { sent: true, recipient: "support@connect767.com", demo: true };
+  }
+  return customClient.post("/uniform-quotes/email-copy", payload);
+}
+
 /**
  * Keep quotes correct while a newly deployed frontend is waiting for the
  * matching WordPress plugin update. Payment creation remains server-gated so

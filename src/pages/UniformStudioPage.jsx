@@ -33,6 +33,7 @@ import useDesignHistory from "../components/uniform-studio/useDesignHistory";
 import Header from "../components/Header";
 import AIUniformSample from "../components/uniform-studio/AIUniformSample";
 import UniformOrderAgreement, { UNIFORM_ORDER_TERMS_VERSION } from "../components/uniform-studio/UniformOrderAgreement";
+import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
 import "../components/uniform-studio/mobileStudio.css";
 import ProductionViewport from "../components/uniform-studio/ProductionViewport";
 import useGarmentColors from "../components/uniform-studio/useGarmentColors";
@@ -94,6 +95,7 @@ import {
   createUniformLocalDominicaOrder,
   createUniformPaypalOrder,
   getCheckoutConfig,
+  emailUniformQuoteCopy,
   quoteUniformCheckout,
   submitUniformQuote,
 } from "../data/repository";
@@ -3243,6 +3245,9 @@ export function ReviewOrderTool({
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
   const [savingDesign, setSavingDesign] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [showPrintQuote, setShowPrintQuote] = useState(false);
+  const [emailingQuote, setEmailingQuote] = useState(false);
+  const [emailQuoteStatus, setEmailQuoteStatus] = useState(null);
   const accountRequiredError = /sign in/i.test(`${error || ""} ${checkoutError || ""}`);
   const shippingContact = {
     name: `${shipping.firstName || ""} ${shipping.lastName || ""}`.trim(),
@@ -3267,6 +3272,46 @@ export function ReviewOrderTool({
     grandTotal: combinedGrandTotal,
     shippingUnitCount,
   });
+  const quoteReference = `C767-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(orderPayload.projectId || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase() || "DRAFT"}`;
+  const quoteLineItems = [
+    { key: "kits", label: `${sportLabel} ${categoryPricing.checkoutLabel}`, quantity: unitCount, unitPrice: categoryPricing.fullPrice, total: baseKitsTotal },
+    ...kitAddOns.map((item) => ({ key: item.key, label: item.label, quantity: item.count, unitPrice: item.unitPrice, total: item.total })),
+    ...(extraShirtCount > 0 ? [{ key: "extra-shirts", label: "Extra team tops", quantity: extraShirtCount, unitPrice: categoryPricing.shirtPrice, total: extraShirtTotal }] : []),
+    ...(supporterCount > 0 ? [{ key: "supporter-shirts", label: "Supporter jerseys", quantity: supporterCount, unitPrice: categoryPricing.shirtPrice, total: supporterBaseTotal }] : []),
+    ...(supporterLongSleeveCount > 0 ? [{ key: "supporter-long-sleeve", label: "Supporter long-sleeve upgrades", quantity: supporterLongSleeveCount, unitPrice: ADD_ON_PRICES.sleeveLong, total: supporterLongSleeveTotal }] : []),
+    ...additionalOrderDesigns.map((item, index) => ({ key: `saved-design-${item.id}`, label: `Saved design ${index + 1} · ${sports.find((sport) => sport.slug === item.payload?.sport)?.label || "Uniform"}`, quantity: 1, unitPrice: Number(item.payload?.grandTotal) || 0, total: Number(item.payload?.grandTotal) || 0 })),
+  ];
+  const emailPrintableQuote = async () => {
+    setEmailingQuote(true);
+    setEmailQuoteStatus(null);
+    try {
+      const result = await emailUniformQuoteCopy({
+        quoteReference,
+        contact: checkoutContact,
+        shipping,
+        details: {
+          templateName: template?.name || orderPayload.templateName,
+          sportLabel,
+          fitType: orderPayload.fitType,
+          kitType,
+          collar,
+          sleeve,
+          logoApplication,
+          unitCount,
+          supporterCount,
+          orderDesignCount,
+          artworkCount: layers.length,
+        },
+        lineItems: quoteLineItems,
+        totals,
+      });
+      setEmailQuoteStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email this quote to support@connect767.com." : (result?.message || "Quote emailed to support@connect767.com.") });
+    } catch (err) {
+      setEmailQuoteStatus({ type: "error", message: err.message || "The quote could not be emailed. Please try again." });
+    } finally {
+      setEmailingQuote(false);
+    }
+  };
 
   useEffect(() => {
     getCheckoutConfig()
@@ -3727,6 +3772,14 @@ export function ReviewOrderTool({
 
         {totals && (
           <div className="mb-4 rounded-2xl border border-background-200 bg-background-50 p-3.5">
+            <button
+              type="button"
+              onClick={() => setShowPrintQuote(true)}
+              className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50"
+            >
+              <i className="ri-printer-line" aria-hidden="true" />
+              Print Quote
+            </button>
             <h3 className="mb-3 text-sm font-semibold text-foreground-900">Choose Payment Method</h3>
             <div className="mb-3 grid grid-cols-2 gap-2">
               <div className="rounded-xl border border-primary-200 bg-primary-50 p-3 text-center">
@@ -3801,6 +3854,31 @@ export function ReviewOrderTool({
             )}
           </div>
         )}
+
+        <PrintableUniformQuote
+          open={showPrintQuote}
+          onClose={() => setShowPrintQuote(false)}
+          onEmail={emailPrintableQuote}
+          emailing={emailingQuote}
+          emailStatus={emailQuoteStatus}
+          quoteReference={quoteReference}
+          templateName={template?.name || orderPayload.templateName}
+          sportLabel={sportLabel}
+          fitType={orderPayload.fitType}
+          kitType={kitType}
+          collar={collar}
+          sleeve={sleeve}
+          logoApplication={logoApplication}
+          unitCount={unitCount}
+          roster={roster}
+          supporterCount={supporterCount}
+          orderDesignCount={orderDesignCount}
+          artworkCount={layers.length}
+          contact={checkoutContact}
+          shipping={shipping}
+          lineItems={quoteLineItems}
+          totals={totals}
+        />
 
         <p className="mt-2 text-center text-[10px] font-label leading-relaxed text-foreground-400">Payments are processed securely by Stripe or PayPal. The production team confirms artwork before manufacturing.</p>
       </div>

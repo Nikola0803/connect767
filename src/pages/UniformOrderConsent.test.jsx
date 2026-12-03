@@ -5,7 +5,7 @@ import { ReviewOrderTool } from "./UniformStudioPage";
 import { UNIFORM_ORDER_TERMS_VERSION } from "../components/uniform-studio/UniformOrderAgreement";
 
 const mocks = vi.hoisted(() => ({
-  intent: vi.fn(), paypal: vi.fn(), capture: vi.fn(), local: vi.fn(), quote: vi.fn(),
+  intent: vi.fn(), paypal: vi.fn(), capture: vi.fn(), local: vi.fn(), quote: vi.fn(), emailQuote: vi.fn(),
   confirm: vi.fn(), error: vi.fn(),
 }));
 vi.mock("../lib/config", async (original) => ({ ...(await original()), isLiveApi: true }));
@@ -13,6 +13,7 @@ vi.mock("../data/repository", async (original) => ({
   ...(await original()),
   getCheckoutConfig: async () => ({ stripeEnabled: true, stripePublishableKey: "pk_test_fixture", paypalEnabled: true, paypalClientId: "test" }),
   quoteUniformCheckout: mocks.quote,
+  emailUniformQuoteCopy: mocks.emailQuote,
   createUniformPaymentIntent: mocks.intent,
   createUniformPaypalOrder: mocks.paypal,
   captureUniformPaypalOrder: mocks.capture,
@@ -49,10 +50,12 @@ const renderOrder = () => {
 describe("custom uniform payment consent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.print = vi.fn();
     mocks.quote.mockResolvedValue(totals);
     mocks.intent.mockResolvedValue({ ...totals, clientSecret: "test", orderId: 99, accessToken: "test" });
     mocks.paypal.mockResolvedValue({ orderId: 99, paypalOrderId: "test" });
     mocks.confirm.mockResolvedValue({ error: { message: "Fixture: no real card payment" } });
+    mocks.emailQuote.mockResolvedValue({ sent: true, message: "Quote emailed to Connect767 Support." });
   });
   const calculate = async () => {
     expect(screen.queryByRole("button", { name: /Calculate tax, shipping/ })).not.toBeInTheDocument();
@@ -99,6 +102,37 @@ describe("custom uniform payment consent", () => {
     fireEvent.click(consent());
     fireEvent.submit(pay.closest("form"));
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  });
+
+  it("previews and prints a branded customer quote", async () => {
+    renderOrder();
+    await calculate();
+
+    fireEvent.click(screen.getByRole("button", { name: "Print Quote" }));
+    const dialog = screen.getByRole("dialog", { name: "Uniform Quote" });
+    expect(dialog).toBeVisible();
+    expect(screen.getByAltText("Connect767")).toHaveAttribute("src", "/connect767-ai-logo-transparent.png");
+    expect(dialog).toHaveTextContent("support@connect767.com");
+    expect(dialog).toHaveTextContent("862-253-2076");
+    expect(dialog).toHaveTextContent("Avery Miller");
+    expect(dialog).toHaveTextContent("10 Stadium Road");
+    expect(dialog).toHaveTextContent("Soccer full kits (Shirt, Shorts & Socks)");
+    expect(dialog).toHaveTextContent("$880.00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Email Quote" }));
+    await waitFor(() => expect(mocks.emailQuote).toHaveBeenCalledOnce());
+    expect(mocks.emailQuote.mock.calls[0][0]).toMatchObject({
+      contact: { name: "Avery Miller", email: "test@example.com" },
+      shipping: baseShipping,
+      details: { sportLabel: "Soccer", unitCount: 22 },
+      totals,
+    });
+    expect(await screen.findByText("Quote emailed to Connect767 Support.")).toBeVisible();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Print Quote" })[1]);
+    expect(window.print).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Uniform Quote" })).not.toBeInTheDocument();
   });
 
   it("shows the flat US$60 Dominica pickup-service charge", () => {

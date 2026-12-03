@@ -48,6 +48,119 @@ class C767_REST_Uniform_Quotes
             'callback' => [__CLASS__, 'submit'],
             'permission_callback' => '__return_true',
         ]);
+        register_rest_route(self::NAMESPACE_, '/uniform-quotes/email-copy', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'email_copy'],
+            'permission_callback' => '__return_true',
+        ]);
+    }
+
+    /** Email the customer-visible printable quote to the monitored support inbox. */
+    public static function email_copy(WP_REST_Request $request)
+    {
+        $limited = C767_Stripe_Checkout::check_public_rate_limit('uniform-quote-email', 10, HOUR_IN_SECONDS);
+        if (is_wp_error($limited)) return $limited;
+
+        $user = C767_REST_Auth::user_from_request($request);
+        if (is_wp_error($user)) {
+            return new WP_Error('c767_account_required', 'Sign in before emailing a uniform quote.', ['status' => 401]);
+        }
+
+        $contact = self::sanitize_contact($request->get_param('contact'));
+        $shipping_in = (array) $request->get_param('shipping');
+        $shipping = [
+            'firstName' => sanitize_text_field((string) ($shipping_in['firstName'] ?? '')),
+            'lastName' => sanitize_text_field((string) ($shipping_in['lastName'] ?? '')),
+            'company' => sanitize_text_field((string) ($shipping_in['company'] ?? '')),
+            'address1' => sanitize_text_field((string) ($shipping_in['address1'] ?? '')),
+            'address2' => sanitize_text_field((string) ($shipping_in['address2'] ?? '')),
+            'city' => sanitize_text_field((string) ($shipping_in['city'] ?? '')),
+            'state' => sanitize_text_field((string) ($shipping_in['state'] ?? '')),
+            'postcode' => sanitize_text_field((string) ($shipping_in['postcode'] ?? '')),
+            'country' => sanitize_text_field((string) ($shipping_in['country'] ?? '')),
+            'email' => sanitize_email((string) ($shipping_in['email'] ?? '')),
+            'phone' => sanitize_text_field((string) ($shipping_in['phone'] ?? '')),
+            'fulfillmentMethod' => sanitize_key((string) ($shipping_in['fulfillmentMethod'] ?? 'shipping')),
+        ];
+        $customer_name = $contact['name'] !== ''
+            ? $contact['name']
+            : trim($shipping['firstName'] . ' ' . $shipping['lastName']);
+        $customer_email = $contact['email'] !== '' ? $contact['email'] : $shipping['email'];
+        if ($customer_name === '' || !is_email($customer_email)) {
+            return new WP_Error('c767_quote_contact_required', 'Add a customer name and valid email before emailing the quote.', ['status' => 400]);
+        }
+
+        $reference = strtoupper(sanitize_text_field((string) $request->get_param('quoteReference')));
+        $reference = preg_replace('/[^A-Z0-9-]/', '', $reference);
+        if ($reference === '') $reference = 'C767-DRAFT';
+
+        $details = (array) $request->get_param('details');
+        $detail_lines = [];
+        foreach (['templateName' => 'Design', 'sportLabel' => 'Sport', 'fitType' => 'Fit Type', 'kitType' => 'Kit', 'collar' => 'Collar', 'sleeve' => 'Sleeve', 'logoApplication' => 'Logo Finish'] as $key => $label) {
+            $value = sanitize_text_field((string) ($details[$key] ?? ''));
+            if ($value !== '') $detail_lines[] = $label . ': ' . $value;
+        }
+
+        $item_lines = [];
+        foreach (array_slice((array) $request->get_param('lineItems'), 0, 30) as $item) {
+            $item = (array) $item;
+            $label = sanitize_text_field((string) ($item['label'] ?? 'Item'));
+            $quantity = max(0, min(999, absint($item['quantity'] ?? 0)));
+            $unit_price = round(max(-100000, min(100000, (float) ($item['unitPrice'] ?? 0))), 2);
+            $total = round(max(-100000, min(100000, (float) ($item['total'] ?? 0))), 2);
+            $item_lines[] = sprintf('%s — Qty %d × US$%0.2f = US$%0.2f', $label, $quantity, $unit_price, $total);
+        }
+        if (empty($item_lines)) {
+            return new WP_Error('c767_quote_items_required', 'The quote has no line items to email.', ['status' => 400]);
+        }
+
+        $totals_in = (array) $request->get_param('totals');
+        $subtotal = round(max(0, (float) ($totals_in['subtotal'] ?? 0)), 2);
+        $tax = round(max(0, (float) ($totals_in['tax'] ?? 0)), 2);
+        $shipping_total = round(max(0, (float) ($totals_in['shipping'] ?? 0)), 2);
+        $designer_fee = round(max(0, (float) ($totals_in['designerFee'] ?? 0)), 2);
+        $total = round(max(0, (float) ($totals_in['total'] ?? 0)), 2);
+        if ($total <= 0) return new WP_Error('c767_quote_total_required', 'Calculate the quote total before emailing it.', ['status' => 400]);
+
+        $delivery_method = $shipping['fulfillmentMethod'] === 'local-pickup' ? 'Local Pickup in Dominica' : sanitize_text_field((string) ($totals_in['shippingLabel'] ?? 'Shipping'));
+        $address = array_filter([
+            $shipping['company'], $shipping['address1'], $shipping['address2'],
+            trim(implode(', ', array_filter([$shipping['city'], $shipping['state'], $shipping['postcode']]))),
+            $shipping['country'],
+        ]);
+        $body = "QUOTE " . $reference . "\n\nCUSTOMER\n"
+            . 'Name: ' . $customer_name . "\n"
+            . 'Email: ' . $customer_email . "\n"
+            . 'Phone: ' . ($contact['phone'] !== '' ? $contact['phone'] : ($shipping['phone'] ?: '(not provided)')) . "\n"
+            . 'Club / Team: ' . ($contact['club'] !== '' ? $contact['club'] : ($shipping['company'] ?: '(not provided)')) . "\n\n"
+            . "DELIVERY\nMethod: " . $delivery_method . "\n" . implode("\n", $address) . "\n\n"
+            . "DESIGN & PRODUCTION\n" . implode("\n", $detail_lines) . "\n"
+            . 'Full Kits: ' . absint($details['unitCount'] ?? 0) . "\n"
+            . 'Supporter Jerseys: ' . absint($details['supporterCount'] ?? 0) . "\n"
+            . 'Designs: ' . max(1, absint($details['orderDesignCount'] ?? 1)) . "\n"
+            . 'Artwork Layers: ' . absint($details['artworkCount'] ?? 0) . "\n\n"
+            . "QUOTE DETAILS\n" . implode("\n", $item_lines) . "\n\n"
+            . sprintf("Subtotal: US$%0.2f\nTax: US$%0.2f\n%s: US$%0.2f\n", $subtotal, $tax, $delivery_method, $shipping_total)
+            . ($designer_fee > 0 ? sprintf("Connect767 Design Fee: US$%0.2f\n", $designer_fee) : '')
+            . sprintf("TOTAL: US$%0.2f\n\n", $total)
+            . "NOTES\n" . ($contact['notes'] !== '' ? $contact['notes'] : '(none)') . "\n\n"
+            . "This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Custom and predesigned uniforms are non-refundable.";
+
+        $to = sanitize_email(apply_filters('c767_uniform_quote_recipient', 'support@connect767.com'));
+        if (!is_email($to)) $to = 'support@connect767.com';
+        $headers = [sprintf('Reply-To: %s <%s>', $customer_name, $customer_email)];
+        $sent = C767_Notifications::send_branded_mail(
+            $to,
+            sprintf('[Connect767] Uniform quote copy — %s — %s', $reference, $customer_name),
+            $body,
+            $headers,
+            []
+        );
+        if (!$sent) {
+            return new WP_Error('c767_quote_email_failed', 'The quote could not be emailed. Please try again or contact Connect767 support.', ['status' => 502]);
+        }
+
+        return rest_ensure_response(['sent' => true, 'recipient' => $to, 'message' => 'Quote emailed to Connect767 Support.']);
     }
 
     public static function submit(WP_REST_Request $request)

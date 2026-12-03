@@ -19,6 +19,7 @@ import {
   createUniformPaymentIntent,
   createUniformPaypalOrder,
   createUniformLocalDominicaOrder,
+  emailUniformQuoteCopy,
   quoteUniformCheckout,
 } from "./repository";
 
@@ -167,6 +168,20 @@ describe("shop checkout payloads", () => {
 
     expect(fetch.mock.calls[0][0]).toContain("/uniform-checkout/quote");
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ order, email: "coach@example.com", shipping });
+  });
+
+  it("sends the displayed printable quote to the protected support-email endpoint", async () => {
+    const quote = {
+      quoteReference: "C767-20261203-DRAFT",
+      contact: { name: "Avery Miller", email: "coach@example.com" },
+      shipping,
+      lineItems: [{ key: "kits", label: "Soccer kits", quantity: 22, unitPrice: 35, total: 770 }],
+      totals: { subtotal: 770, shipping: 300, tax: 0, total: 1070 },
+    };
+
+    await emailUniformQuoteCopy(quote);
+    expect(fetch.mock.calls[0][0]).toContain("/uniform-quotes/email-copy");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(quote);
   });
 
   it("adds the Connect767 Design Fee to legacy quote responses below the threshold", async () => {

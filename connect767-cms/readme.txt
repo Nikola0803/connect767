@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.13 =
+* Adds signed-in Print Quote and Email Quote workflows to both the Custom Uniform Studio and ready-made uniform checkout.
+* Sends the complete customer-visible quote, including contact, delivery, production, discount, line-item and total details, to support@connect767.com.
+
 = 2.12.12 =
 * Raises signed-in AI usage to 15 prompts per active day.
 * Limits pre-order AI access to two active days per UTC week, while paid uniform customers retain the daily allowance without the weekly-day restriction.

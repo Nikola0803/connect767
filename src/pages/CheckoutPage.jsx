@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -13,6 +13,7 @@ import {
   captureCartPaypalOrder,
   createCartLocalDominicaOrder,
   createCartQuoteRequest,
+  emailUniformQuoteCopy,
 } from "../data/repository";
 import { isLiveApi } from "../lib/config";
 import Button from "../components/ui/Button";
@@ -21,7 +22,8 @@ import { Spinner } from "../components/ui/States";
 import PaypalButton from "../components/PaypalButton";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
 import { getStoredUser } from "../lib/apiClient";
-import ReadyMadeCheckoutRoster, { readyMadeExtrasStatus } from "../components/ReadyMadeCheckoutRoster";
+import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus } from "../components/ReadyMadeCheckoutRoster";
+import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
 import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
@@ -51,6 +53,50 @@ function getStripe(publishableKey) {
 
 export function cartAllowsQuoteRequest(items = []) {
   return items.length > 0 && items.every((item) => item.readyMade === true);
+}
+
+export function buildReadyMadeQuoteData({ items, extras, extrasStatus, roster, artwork, shipping, email, orderContact, useDifferentOrderContact, additionalDetails, discount, totals, quoteReference }) {
+  const contact = useDifferentOrderContact
+    ? { ...orderContact, notes: [orderContact.notes, additionalDetails].filter(Boolean).join("\n\n") }
+    : {
+        name: `${shipping.firstName || ""} ${shipping.lastName || ""}`.trim(),
+        email,
+        phone: shipping.phone || "",
+        club: shipping.company || "",
+        notes: additionalDetails || "",
+      };
+  const lineItems = [
+    ...items.map((item) => ({ key: `product-${item.key}`, label: `${item.title}${item.variationLabel ? ` (${item.variationLabel})` : ""}`, quantity: item.qty, unitPrice: item.price, total: item.price * item.qty })),
+    ...(extrasStatus.supporterQuantity > 0 ? [{ key: "supporter-jerseys", label: "Supporter Jerseys", quantity: extrasStatus.supporterQuantity, unitPrice: SUPPORTER_JERSEY_PRICE, total: extrasStatus.supporterTotal }] : []),
+    ...(extrasStatus.extraSocks > 0 ? [{ key: "extra-socks", label: "Extra Socks", quantity: extrasStatus.extraSocks, unitPrice: EXTRA_SOCK_PRICE, total: extrasStatus.extraSocksTotal }] : []),
+    ...(extrasStatus.poloCollarTotal > 0 ? [{ key: "polo-collars", label: "Polo Style Collars", quantity: extrasStatus.kitQuantity, unitPrice: POLO_COLLAR_PRICE, total: extrasStatus.poloCollarTotal }] : []),
+    ...(extrasStatus.longSleeveTotal > 0 ? [{ key: "long-sleeves", label: "Long-Sleeve Upgrades", quantity: extrasStatus.longSleeveQuantity, unitPrice: LONG_SLEEVE_PRICE, total: extrasStatus.longSleeveTotal }] : []),
+    ...(extrasStatus.embroideryTotal > 0 ? [{ key: "embroidery", label: "Embroidered Team Logos", quantity: extrasStatus.kitQuantity, unitPrice: EMBROIDERED_LOGO_PRICE, total: extrasStatus.embroideryTotal }] : []),
+    ...(extrasStatus.insideCollarTotal > 0 ? [{ key: "inside-collar", label: "Inside-Collar Logo or Message", quantity: extrasStatus.kitQuantity, unitPrice: INSIDE_COLLAR_PRICE, total: extrasStatus.insideCollarTotal }] : []),
+    ...(discount > 0 ? [{ key: "discount", label: "Coupon / Discount", quantity: 1, unitPrice: -discount, total: -discount }] : []),
+  ];
+  const categories = [...new Set(items.map((item) => String(item.uniformCategory || "Uniform")).filter(Boolean))];
+  const titleCase = (value) => value.replace(/(^|\s|-)\S/g, (letter) => letter.toUpperCase());
+  return {
+    quoteReference,
+    sourceLabel: "Ready-Made Uniform Checkout",
+    templateName: items.map((item) => item.title).join(", "),
+    sportLabel: categories.map(titleCase).join(", "),
+    fitType: extras.fitType,
+    kitType: "Ready-Made Uniform",
+    collar: extras.poloCollar ? "Polo Style" : "Standard",
+    sleeve: extras.mixedSleeves || extrasStatus.longSleeveQuantity > 0 ? "Short & Long" : "Short",
+    logoApplication: extras.embroideredLogo ? "Embroidered" : "Sublimated",
+    unitCount: extrasStatus.kitQuantity,
+    roster,
+    supporterCount: extrasStatus.supporterQuantity,
+    orderDesignCount: items.filter((item) => item.readyMade).length,
+    artworkCount: artwork.length,
+    contact,
+    shipping: { ...shipping, email },
+    lineItems,
+    totals,
+  };
 }
 
 export default function CheckoutPage() {
@@ -87,6 +133,9 @@ export default function CheckoutPage() {
   ));
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
   const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
+  const [showReadyMadeQuote, setShowReadyMadeQuote] = useState(false);
+  const [emailingReadyMadeQuote, setEmailingReadyMadeQuote] = useState(false);
+  const [readyMadeQuoteEmailStatus, setReadyMadeQuoteEmailStatus] = useState(null);
 
   const productTotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   const minimumIssues = readyMadeCartIssues(items);
@@ -132,6 +181,29 @@ export default function CheckoutPage() {
     orderContact.name.trim().length > 1 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(orderContact.email.trim()),
   );
   const shippingComplete = Boolean(emailValid && orderContactValid && (hasReadyMadeDesigns ? readyMadeAddressValidation.valid : standardShippingComplete));
+  const readyMadeQuoteReference = useMemo(() => `C767-RM-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(items[0]?.slug || items[0]?.key || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "DRAFT"}`, [readyMadeItemKeys]);
+  const readyMadeQuoteData = buildReadyMadeQuoteData({
+    items: items.filter((item) => item.readyMade),
+    extras: readyMadeExtras,
+    extrasStatus,
+    roster: readyMadeRoster,
+    artwork: readyMadeArtwork,
+    shipping,
+    email,
+    orderContact,
+    useDifferentOrderContact,
+    additionalDetails,
+    discount,
+    totals: {
+      subtotal: Math.max(0, total - discount),
+      tax: 0,
+      shipping: shippingCost,
+      shippingLabel: readyMadeShippingRate?.label || "Shipping",
+      designerFee: 0,
+      total: discountedOrderTotal,
+    },
+    quoteReference: readyMadeQuoteReference,
+  });
 
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
@@ -160,6 +232,44 @@ export default function CheckoutPage() {
     setShippingAddressOpen(true);
     setError(useDifferentOrderContact && !orderContactValid ? "Enter the order contact name and a valid email address." : "Enter your email and complete every required shipping-address field.");
     return false;
+  };
+
+  const openReadyMadeQuote = () => {
+    if (!requireShipping()) return;
+    setReadyMadeQuoteEmailStatus(null);
+    setShowReadyMadeQuote(true);
+  };
+
+  const emailReadyMadeQuote = async () => {
+    setEmailingReadyMadeQuote(true);
+    setReadyMadeQuoteEmailStatus(null);
+    try {
+      const result = await emailUniformQuoteCopy({
+        quoteReference: readyMadeQuoteData.quoteReference,
+        contact: readyMadeQuoteData.contact,
+        shipping: readyMadeQuoteData.shipping,
+        details: {
+          templateName: readyMadeQuoteData.templateName,
+          sportLabel: readyMadeQuoteData.sportLabel,
+          fitType: readyMadeQuoteData.fitType,
+          kitType: readyMadeQuoteData.kitType,
+          collar: readyMadeQuoteData.collar,
+          sleeve: readyMadeQuoteData.sleeve,
+          logoApplication: readyMadeQuoteData.logoApplication,
+          unitCount: readyMadeQuoteData.unitCount,
+          supporterCount: readyMadeQuoteData.supporterCount,
+          orderDesignCount: readyMadeQuoteData.orderDesignCount,
+          artworkCount: readyMadeQuoteData.artworkCount,
+        },
+        lineItems: readyMadeQuoteData.lineItems,
+        totals: readyMadeQuoteData.totals,
+      });
+      setReadyMadeQuoteEmailStatus({ type: "success", message: result?.demo ? "Preview successful. The live site will email this quote to support@connect767.com." : (result?.message || "Quote emailed to support@connect767.com.") });
+    } catch (err) {
+      setReadyMadeQuoteEmailStatus({ type: "error", message: err.message || "The quote could not be emailed. Please try again." });
+    } finally {
+      setEmailingReadyMadeQuote(false);
+    }
   };
 
   useEffect(() => {
@@ -371,6 +481,12 @@ export default function CheckoutPage() {
             <span>Order Total</span>
             <span>{formatUsd(discountedOrderTotal)}</span>
           </div>
+          {hasReadyMadeDesigns && (
+            <button type="button" onClick={openReadyMadeQuote} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50">
+              <i className="ri-printer-line" aria-hidden="true" />
+              Print or Email Quote
+            </button>
+          )}
           <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>
           {!readyMadeShippingRate && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
           {hasReadyMadeDesigns && <label className="mt-4 block border-t border-background-200 pt-4 text-xs font-semibold text-foreground-800">
@@ -383,6 +499,15 @@ export default function CheckoutPage() {
             <span>Custom &amp; Predesign Uniforms are non-refundable</span>
           </div>}
         </div>}
+
+        <PrintableUniformQuote
+          open={showReadyMadeQuote}
+          onClose={() => setShowReadyMadeQuote(false)}
+          onEmail={emailReadyMadeQuote}
+          emailing={emailingReadyMadeQuote}
+          emailStatus={readyMadeQuoteEmailStatus}
+          {...readyMadeQuoteData}
+        />
 
         {error && (
           <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700">
