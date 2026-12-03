@@ -1479,7 +1479,7 @@ class C767_WooCommerce
                 if (in_array($size, $allowed_sizes, true) && $quantity > 0) {
                     $supporter_rows[] = [
                         'size' => $size,
-                        'sleeve' => rest_sanitize_boolean($extras['mixedSleeves'] ?? false) && ($row['sleeve'] ?? 'Short') === 'Long' ? 'Long' : 'Short',
+                        'sleeve' => ($row['sleeve'] ?? 'Short') === 'Long' ? 'Long' : 'Short',
                         'quantity' => $quantity,
                     ];
                     $supporter_quantity += $quantity;
@@ -1501,10 +1501,10 @@ class C767_WooCommerce
                     $long_sleeve_quantity += max(0, (int) ($row['quantity'] ?? 0));
                 }
             }
-            foreach ($supporter_rows as $row) {
-                if (($row['sleeve'] ?? 'Short') === 'Long') {
-                    $long_sleeve_quantity += max(0, (int) ($row['quantity'] ?? 0));
-                }
+        }
+        foreach ($supporter_rows as $row) {
+            if (($row['sleeve'] ?? 'Short') === 'Long') {
+                $long_sleeve_quantity += max(0, (int) ($row['quantity'] ?? 0));
             }
         }
         $embroidered_logo = rest_sanitize_boolean($extras['embroideredLogo'] ?? false);

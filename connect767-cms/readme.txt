@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.6 =
+* Adds an independent Short or Long sleeve choice to each ready-made supporter-jersey size row.
+* Applies the existing US$2.00 long-sleeve upgrade consistently in the browser and server-authoritative checkout.
+
 = 2.12.5 =
 * Sets the Dominica pickup-service charge to a flat US$60.00 throughout checkout.
 * Keeps the service inclusions and separately billed government customs-duty disclosure visible.

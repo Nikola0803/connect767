@@ -82,9 +82,8 @@ describe("ready-made checkout roster", () => {
     expect(readyMadeExtrasStatus(items, { insideCollarEnabled: true, insideCollarAttachment: { src: "data:image/png;base64,AA==" } }).insideCollarValid).toBe(true);
   });
 
-  it("applies mixed sleeve selection and long-sleeve pricing to supporter jerseys", () => {
+  it("applies supporter-jersey sleeve selection and long-sleeve pricing independently", () => {
     const status = readyMadeExtrasStatus(items, {
-      mixedSleeves: true,
       supporterEnabled: true,
       supporterJerseys: [
         { size: "S", sleeve: "Long", quantity: 3 },
@@ -100,6 +99,14 @@ describe("ready-made checkout roster", () => {
         { size: "L", sleeve: "Short", quantity: 2 },
       ],
     });
+  });
+
+  it("keeps short-sleeve supporter jerseys at the base supporter price", () => {
+    const status = readyMadeExtrasStatus(items, {
+      supporterEnabled: true,
+      supporterJerseys: [{ size: "M", sleeve: "Short", quantity: 2 }],
+    });
+    expect(status).toMatchObject({ supporterQuantity: 2, supporterTotal: 30, supporterLongSleeveQuantity: 0, longSleeveTotal: 0 });
   });
 
   it("requires one of the supported ready-made fit types", () => {

@@ -30,7 +30,7 @@ export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
     ? (Array.isArray(extras.supporterJerseys) ? extras.supporterJerseys : [])
         .map((row) => ({
           size: sizes.includes(String(row.size || "")) ? String(row.size) : "M",
-          sleeve: extras.mixedSleeves && row.sleeve === "Long" ? "Long" : "Short",
+          sleeve: row.sleeve === "Long" ? "Long" : "Short",
           quantity: Math.max(0, Math.floor(Number(row.quantity) || 0)),
         }))
         .filter((row) => row.quantity > 0)
@@ -42,9 +42,8 @@ export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
         .filter((row) => readyMadeItemKeys.has(row.productKey))
         .reduce((sum, row) => sum + (row.sleeve === "Long" ? Math.max(0, Math.floor(Number(row.quantity) || 0)) : 0), 0)
     : 0;
-  const supporterLongSleeveQuantity = extras.mixedSleeves
-    ? supporterJerseys.reduce((sum, row) => sum + (row.sleeve === "Long" ? row.quantity : 0), 0)
-    : 0;
+  const supporterLongSleeveQuantity = supporterJerseys
+    .reduce((sum, row) => sum + (row.sleeve === "Long" ? row.quantity : 0), 0);
   const longSleeveQuantity = rosterLongSleeveQuantity + supporterLongSleeveQuantity;
   const insideCollarEnabled = Boolean(extras.insideCollarEnabled);
   const fitValid = fitTypes.includes(extras.fitType);
@@ -180,8 +179,8 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
             </label>
             <p className="mt-2 text-xs text-foreground-600">Crew, V-Neck and short sleeves included in base price.</p>
             <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm font-semibold text-foreground-900">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" checked={Boolean(extras.mixedSleeves)} onChange={(event) => { const checked = event.target.checked; setExtras((current) => ({ ...current, mixedSleeves: checked, supporterJerseys: !checked ? (current.supporterJerseys || []).map((row) => ({ ...row, sleeve: "Short" })) : current.supporterJerseys })); if (!checked) { setRoster((current) => current.map((row) => ({ ...row, sleeve: "Short" }))); setEntry((current) => ({ ...current, sleeve: "Short" })); } }} />
-              <span>Mixed Sleeve Team Order<span className="mt-0.5 block text-xs font-normal text-foreground-500">Choose each player and supporter jersey sleeve. Long sleeves +${LONG_SLEEVE_PRICE.toFixed(2)}/kit.</span></span>
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-700" checked={Boolean(extras.mixedSleeves)} onChange={(event) => { const checked = event.target.checked; setExtras((current) => ({ ...current, mixedSleeves: checked })); if (!checked) { setRoster((current) => current.map((row) => ({ ...row, sleeve: "Short" }))); setEntry((current) => ({ ...current, sleeve: "Short" })); } }} />
+              <span>Mixed Sleeve Team Order<span className="mt-0.5 block text-xs font-normal text-foreground-500">Choose each player's sleeve. Long sleeves +${LONG_SLEEVE_PRICE.toFixed(2)}/kit.</span></span>
             </label>
           </div>
           <div className="border-t border-background-200 pt-4">
@@ -248,15 +247,15 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
       <div className="mt-5 rounded-2xl border border-background-200 bg-white p-4">
         <label className="flex cursor-pointer items-start gap-3">
           <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-background-300 text-primary-700" checked={Boolean(extras.supporterEnabled)} onChange={(event) => setExtras((current) => ({ ...current, supporterEnabled: event.target.checked, supporterJerseys: current.supporterJerseys?.length ? current.supporterJerseys : [{ size: "M", sleeve: "Short", quantity: 1 }] }))} />
-          <span><strong className="block text-sm text-foreground-900">Add Supporter Jerseys</strong><span className="text-xs text-foreground-500">Same team design without player numbers · ${SUPPORTER_JERSEY_PRICE.toFixed(2)} each</span></span>
+          <span><strong className="block text-sm text-foreground-900">Add Supporter Jerseys</strong><span className="text-xs text-foreground-500">Same team design without player numbers · ${SUPPORTER_JERSEY_PRICE.toFixed(2)} each · Long sleeves +${LONG_SLEEVE_PRICE.toFixed(2)} each</span></span>
         </label>
         {extras.supporterEnabled && (
           <div className="mt-4 space-y-2 border-t border-background-200 pt-4">
             {(extras.supporterJerseys || []).map((row, index) => (
               <div key={`${index}-${row.size}`} className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.5rem] gap-2">
-                <div className={`grid min-w-0 gap-2 ${extras.mixedSleeves ? "grid-cols-2" : "grid-cols-1"}`}>
+                <div className="grid min-w-0 grid-cols-2 gap-2">
                   <Select aria-label={`Supporter jersey size ${index + 1}`} value={sizes.includes(row.size) ? row.size : "M"} onChange={(event) => updateSupporterRow(index, "size", event.target.value)}>{sizes.map((size) => <option key={size} disabled={(extras.supporterJerseys || []).some((other, rowIndex) => rowIndex !== index && other.size === size)}>{size}</option>)}</Select>
-                  {extras.mixedSleeves && <Select aria-label={`Supporter jersey sleeve ${index + 1}`} value={row.sleeve === "Long" ? "Long" : "Short"} onChange={(event) => updateSupporterRow(index, "sleeve", event.target.value)}><option>Short</option><option>Long</option></Select>}
+                  <Select aria-label={`Supporter jersey sleeve ${index + 1}`} value={row.sleeve === "Long" ? "Long" : "Short"} onChange={(event) => updateSupporterRow(index, "sleeve", event.target.value)}><option>Short</option><option>Long</option></Select>
                 </div>
                 <Input aria-label={`Supporter jersey quantity ${index + 1}`} type="number" min="1" max="99" value={row.quantity} onChange={(event) => updateSupporterRow(index, "quantity", event.target.value)} />
                 <button type="button" aria-label={`Remove supporter jersey size ${row.size}`} className="rounded-lg text-accent-600 hover:bg-accent-50" onClick={() => setExtras((current) => { const supporterJerseys = (current.supporterJerseys || []).filter((_, rowIndex) => rowIndex !== index); return { ...current, supporterEnabled: supporterJerseys.length > 0, supporterJerseys }; })}><i className="ri-delete-bin-line" /></button>
