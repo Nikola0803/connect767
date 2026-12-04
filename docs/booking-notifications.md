@@ -44,7 +44,7 @@ A confirmation typically produces one email to the customer and one to the owner
 
 The isolated WordPress checks exercise free and verified paid lifecycle transitions, guest and account separation, preset and custom offsets, short-notice bookings, a canceled reminder, a canceled booking, rescheduling, worker retries, deduplication, in-app storage, and calendar contents. Email checks inspect the rendered handoff locally. A provider-delivered inbox receipt requires the administrator's staging test.
 
-The exact 2.14.0 staging ZIP replaced 2.13.8 successfully on WordPress 7.1.5 with PHP 8.3.37. The plugin remained active, saved data persisted, the worker event was scheduled, and the admin page rendered. All 18 WordPress assertions passed. The frontend passed 815 Vitest tests, eight owner and guest browser checks across Android Chromium, iPhone and iPad WebKit, and desktop Chromium, and the production build and performance budget. The existing 3D product chunk remains above the build advisory threshold.
+The exact 2.14.0 staging ZIP replaced 2.13.8 successfully on WordPress 7.1.5 with PHP 8.3.37. The plugin remained active, saved data persisted, the worker event was scheduled, and the admin page rendered. All 18 WordPress assertions passed. The confirmation email's labeled calendar links fit at 390px and 920px in Chromium. The frontend passed 815 Vitest tests, eight owner and guest browser checks across Android Chromium, iPhone and iPad WebKit, and desktop Chromium, and the production build and performance budget. The existing 3D product chunk remains above the build advisory threshold.
 
 ## Staging and rollout
 

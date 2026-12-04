@@ -130,9 +130,10 @@ final class C767_Booking_Notification_Messages
             $lines[] = '';
             $lines[] = 'You can change or turn off optional reminders using Manage booking.';
         }
+        $calendar_links = [];
         if ($private_details && $schedule) {
             foreach (self::calendar_links($schedule) as $provider => $url) {
-                $lines[] = 'Add to ' . $provider . ': ' . $url;
+                $calendar_links['Add to ' . $provider] = $url;
             }
         }
         $ics = '';
@@ -150,6 +151,7 @@ final class C767_Booking_Notification_Messages
             'cta_url' => $manage, 'cta_label' => 'Manage booking',
             'attachments' => $ics ? [$ics] : [],
             'show_brand_label' => false,
+            'secondary_links' => $calendar_links,
         ];
         $footer = (string) get_option('c767_booking_notification_email_footer', '');
         if ($footer !== '') {

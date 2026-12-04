@@ -149,6 +149,7 @@ class C767_Notifications
             'html' => false,
             'footer_mark_as_text' => false,
             'show_brand_label' => true,
+            'secondary_links' => [],
         ]);
         $plain_body = trim((string) $body);
         $heading = trim((string) $args['heading']);
@@ -180,6 +181,13 @@ class C767_Notifications
             : '<p style="margin:0 0 8px;"><img src="' . esc_url(self::frontend_url('/connect767-favicon.png')) . '" alt="Connect767 C" width="34" height="34" style="display:inline-block;width:34px;height:34px;border:0;object-fit:contain;" /></p>';
         $website_url = self::frontend_url('/');
         $preheader = trim((string) $args['preheader']);
+        $secondary_links = [];
+        foreach ((array) $args['secondary_links'] as $label => $url) {
+            $href = esc_url($url, ['https']);
+            if ($href) {
+                $secondary_links[] = '<a href="' . $href . '" style="display:inline-block;margin:0 16px 4px 0;color:#006a46;font-weight:600;">' . esc_html($label) . '</a>';
+            }
+        }
 
         return '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#ffffff;font-family:Arial,sans-serif;color:#172019;">'
             . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' . esc_html($preheader) . '</div>' : '')
@@ -190,6 +198,7 @@ class C767_Notifications
             . '<h1 style="margin:0;font-family:Georgia,serif;font-size:28px;line-height:1.2;color:#ffffff;">' . esc_html($heading) . '</h1></div>'
             . '<div style="padding:24px;">'
             . '<div style="font-size:15px;line-height:1.65;color:#172019;">' . $content . '</div>'
+            . ($secondary_links ? '<p style="margin:14px 0 0;font-size:15px;line-height:1.6;">' . implode(' ', $secondary_links) . '</p>' : '')
             . ($cta_url ? '<p style="margin:26px 0 0;"><a href="' . esc_url($cta_url) . '" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#006a46;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;">' . esc_html($args['cta_label']) . ' &rarr;</a></p>' : '')
             . ($cta_url ? '<p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#5d675f;">If the button does not open, copy this link into your browser:<br><a href="' . esc_url($cta_url) . '" style="color:#006a46;word-break:break-all;">' . esc_html($cta_url) . '</a></p>' : '')
             . '</div></div>'

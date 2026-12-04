@@ -126,7 +126,9 @@ $check(count($confirmation) === 2 && str_contains($host['html'] ?? '', 'Booking 
     && str_contains($host['html'] ?? '', 'https://meet.example.test/room')
     && str_contains($host['html'] ?? '', 'Sign in before joining.')
     && str_contains($ical, 'UID:connect767-booking-' . $booking_id . '@connect767.com')
-    && !str_contains($ical, 'token='), 'both confirmation emails hand off, and the owner receives their meeting, customer profile and token-free calendar');
+    && !str_contains($ical, 'token=')
+    && str_contains($host['html'] ?? '', '>Add to Google Calendar</a>')
+    && str_contains($host['html'] ?? '', '>Add to Outlook</a>'), 'both confirmation emails hand off, and the owner receives their meeting, customer profile and labeled, token-free calendar');
 $check((bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'email', 'status' => 'sent'])
     && (bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'in_app', 'status' => 'delivered']),
     'email handoff is sent and the separate in-app store records delivery');
