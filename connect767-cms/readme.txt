@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.1 =
+* Expose each listing's effective booking time zone so customers see the zone used for appointment validation and confirmation.
+* Highlight, explain, and focus missing or invalid booking fields before a request is sent.
+
 = 2.14.0 =
 * Add separate customer and listing-owner booking notification preferences, secure guest booking management, a durable reminder queue, and calendar invitations.
 * Configure a system WP-Cron runner and validate email delivery before enabling booking notifications on a production site.

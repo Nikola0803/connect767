@@ -45,6 +45,49 @@ describe("BookingForm", () => {
     vi.mocked(getMyListings).mockReset().mockResolvedValue([]);
     vi.mocked(getBookingNotificationConfig).mockReset().mockResolvedValue(null);
     vi.mocked(getCustomerReminderDefaults).mockReset().mockResolvedValue(null);
+    vi.mocked(submitBooking).mockClear();
+  });
+
+  it("shows the listing time zone and highlights every missing field", () => {
+    render(
+      <BookingForm
+        slug="consultation"
+        businessName="Island Consulting"
+        timezone="America/Dominica"
+      />,
+    );
+
+    expect(screen.getByText(/booking time zone: America\/Dominica/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+
+    expect(screen.getByText(/review the highlighted fields/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/your name/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/^email/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/^phone/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/preferred date/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/preferred time/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/notes & preferences/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/your name/i)).toHaveFocus();
+    expect(submitBooking).not.toHaveBeenCalled();
+  });
+
+  it("rejects and highlights an appointment that is already past in the listing time zone", () => {
+    render(
+      <BookingForm
+        slug="consultation"
+        businessName="Island Consulting"
+        timezone="America/Dominica"
+      />,
+    );
+    fillFreeAppointment();
+    fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2000-01-01" } });
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+
+    expect(screen.getByLabelText(/preferred date/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/preferred time/i)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByText(/choose a future date and time in America\/Dominica/i).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(/preferred date/i)).toHaveFocus();
+    expect(submitBooking).not.toHaveBeenCalled();
   });
 
   it("handles a guest reminder opt-in without enabling account-only channels", async () => {

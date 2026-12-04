@@ -6,7 +6,7 @@ const twoDigits = (number) => String(number).padStart(2, "0");
 const hours = Array.from({ length: 12 }, (_, index) => index + 1);
 const minutes = Array.from({ length: 60 }, (_, index) => twoDigits(index));
 
-export default function BookingTimePicker({ id, value, onChange }) {
+export default function BookingTimePicker({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) {
   const [draft, setDraft] = useState(null);
   const picker = useRef(null);
   const toggle = useRef(null);
@@ -53,12 +53,14 @@ export default function BookingTimePicker({ id, value, onChange }) {
         }
       }}
     >
-      <div className="flex min-h-11 items-center gap-1 rounded-lg border border-background-300 bg-background-50 py-1 pl-2.5 pr-1.5 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100">
+      <div className={`flex min-h-11 items-center gap-1 rounded-lg border bg-background-50 py-1 pl-2.5 pr-1.5 focus-within:ring-2 ${ariaInvalid ? "border-red-500 ring-4 ring-red-100 focus-within:border-red-500 focus-within:ring-red-100" : "border-background-300 focus-within:border-primary-400 focus-within:ring-primary-100"}`}>
         <input
           id={id}
           type="time"
           value={value}
           onChange={(event) => onChange(event.target.value)}
+          aria-invalid={ariaInvalid || undefined}
+          aria-describedby={ariaDescribedBy}
           required
           className="min-w-0 flex-1 bg-transparent text-sm font-label tabular-nums text-foreground-950 outline-none [&::-webkit-calendar-picker-indicator]:hidden"
         />

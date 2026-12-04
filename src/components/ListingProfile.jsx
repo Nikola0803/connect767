@@ -967,6 +967,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                     durationMinutes={data.bookingDurationMinutes}
                     priceUnit={data.bookingPriceUnit}
                     maxDurationMinutes={data.bookingMaxDurationMinutes}
+                    timezone={data.bookingTimezone}
                   />
                 )}
 

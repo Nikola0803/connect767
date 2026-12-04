@@ -59,6 +59,37 @@ const formatStayRange = (start, end) => {
   return `${startLabel}–${endLabel}`;
 };
 
+const timezoneLabel = (timezone) => {
+  if (!timezone) return "the listing's time zone";
+  try {
+    const abbreviation = new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "short" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    const location = timezone.replaceAll("_", " ");
+    return abbreviation && abbreviation !== location ? `${location} (${abbreviation})` : location;
+  } catch {
+    return timezone.replaceAll("_", " ");
+  }
+};
+
+const zonedMinute = (timezone, instant = new Date()) => {
+  if (!timezone) return "";
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(instant).map((part) => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+  } catch {
+    return "";
+  }
+};
+
 function BookingCardPayment({ booking, amountCents, onSuccess }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -108,6 +139,7 @@ export default function BookingForm({
   durationMinutes = 30,
   priceUnit = "appointment",
   maxDurationMinutes = 120,
+  timezone = "",
 }) {
   const [form, setForm] = useState({
     name: "",
@@ -131,6 +163,7 @@ export default function BookingForm({
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const { isAuthenticated, email: signedInEmail } = useAuth();
   const profileAccount = isAuthenticated ? signedInEmail : null;
@@ -184,7 +217,22 @@ export default function BookingForm({
     ? clientListings.find((listing) => String(listing.id) === profileSelection.id)
     : null;
 
-  const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+  const setFieldValue = (field, value) => {
+    setForm((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+  const clearFieldErrors = (...fields) => setFieldErrors((current) => {
+    if (!fields.some((field) => current[field])) return current;
+    const next = { ...current };
+    fields.forEach((field) => delete next[field]);
+    return next;
+  });
+  const update = (field) => (event) => setFieldValue(field, event.target.value);
   const isRental = isRentalBookingType(bookingType);
   const rateUnit = isRentalBookingType(bookingType)
     ? normalizeRentalRateUnit(rentalRateUnit, bookingType)
@@ -209,6 +257,8 @@ export default function BookingForm({
   const isPaid = hasDateSelection ? totalCents > 0 : hasPaidRates;
   const paymentAmountCents = Math.max(0, Number(booking?.amountCents ?? totalCents) || 0);
   const showingPayment = step === "choosePayment" || step === "card";
+  const listingNow = zonedMinute(timezone);
+  const listingToday = listingNow.slice(0, 10) || new Date().toISOString().slice(0, 10);
   const commonValid = [form.name, form.email, form.phone, form.notes].every((value) => value.trim());
   const valid = commonValid && (!isPaid || termsAccepted) && (isRental
     ? Boolean(form.checkIn && form.checkOut && units > 0)
@@ -220,12 +270,37 @@ export default function BookingForm({
       setError("You must accept the Paid Booking Terms before continuing to payment.");
       return;
     }
-    if (!valid) {
-      setError(isRental
-        ? `Complete every required field and choose an end date after the ${rateUnit === "night" ? "check-in" : "start"} date.`
-        : "Complete every required field before submitting your appointment request.");
+    const errors = {};
+    if (!form.name.trim()) errors.name = "Enter your name.";
+    if (!form.email.trim()) errors.email = "Enter your email address.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = "Enter a valid email address.";
+    if (!form.phone.trim()) errors.phone = "Enter your phone number.";
+    if (!form.notes.trim()) errors.notes = "Tell the host what you need.";
+    if (isRental) {
+      if (!form.checkIn) errors.checkIn = `Choose a ${rateUnit === "night" ? "check-in" : "start"} date.`;
+      else if (form.checkIn < listingToday) errors.checkIn = `Choose today or later in ${timezoneLabel(timezone)}.`;
+      if (!form.checkOut || units <= 0) errors.checkOut = `Choose an end date after the ${rateUnit === "night" ? "check-in" : "start"} date.`;
+    } else {
+      if (!form.preferredDate) errors.preferredDate = "Choose a preferred date.";
+      if (!form.preferredTime) errors.preferredTime = "Choose a preferred time.";
+      if (form.preferredDate && form.preferredTime) {
+        if (listingNow && `${form.preferredDate}T${form.preferredTime}` <= listingNow) {
+          const message = `Choose a future date and time in ${timezoneLabel(timezone)}.`;
+          errors.preferredDate = message;
+          errors.preferredTime = message;
+        }
+      }
+    }
+    if (!valid || Object.keys(errors).length) {
+      setFieldErrors(errors);
+      setError("Review the highlighted fields before sending your booking request.");
+      const firstField = ["name", "email", "phone", "checkIn", "checkOut", "preferredDate", "preferredTime", "notes"]
+        .find((field) => errors[field]);
+      const ids = { name: "booking-name", email: "booking-email", phone: "booking-phone", checkIn: "booking-check-in", checkOut: "booking-check-out", preferredDate: "booking-date", preferredTime: "booking-time", notes: "booking-notes" };
+      if (firstField) document.getElementById(ids[firstField])?.focus();
       return;
     }
+    setFieldErrors({});
     setError(null);
     setSending(true);
     try {
@@ -258,6 +333,11 @@ export default function BookingForm({
         setStep("requested");
       }
     } catch (requestError) {
+      if (requestError?.payload?.code === "c767_bad_appointment_date" || /valid future date and time/i.test(requestError?.message || "")) {
+        const message = `Choose a future date and time in ${timezoneLabel(timezone)}.`;
+        setFieldErrors((current) => ({ ...current, preferredDate: message, preferredTime: message }));
+        document.getElementById("booking-date")?.focus();
+      }
       setError(requestError.message || "Couldn't send your request. Please try again.");
     } finally {
       setSending(false);
@@ -378,16 +458,16 @@ export default function BookingForm({
       {isPaid && <p className="-mt-3 mb-5 text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>}
 
       {step === "details" && (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="space-y-3">
-            <FormField label="Your name" htmlFor="booking-name" required>
+            <FormField label="Your name" htmlFor="booking-name" required error={fieldErrors.name}>
               <Input id="booking-name" name="name" autoComplete="name" value={form.name} onChange={update("name")} placeholder="Full name" required />
             </FormField>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Email" htmlFor="booking-email" required>
+              <FormField label="Email" htmlFor="booking-email" required error={fieldErrors.email}>
                 <Input id="booking-email" name="email" type="email" autoComplete="email" value={form.email} onChange={update("email")} placeholder="you@email.com" required />
               </FormField>
-              <FormField label="Phone" htmlFor="booking-phone" required>
+              <FormField label="Phone" htmlFor="booking-phone" required error={fieldErrors.phone}>
                 <Input id="booking-phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update("phone")} placeholder="+1 (767) 555-0100" required />
               </FormField>
             </div>
@@ -397,21 +477,26 @@ export default function BookingForm({
               mode={isRental ? "range" : "single"}
               selectedStart={isRental ? form.checkIn : form.preferredDate}
               selectedEnd={isRental ? form.checkOut : ""}
-              onSelect={(start, end) => setForm((current) => isRental
-                ? { ...current, checkIn: start, checkOut: end }
-                : { ...current, preferredDate: start })}
+              onSelect={(start, end) => {
+                clearFieldErrors(...(isRental ? ["checkIn", "checkOut"] : ["preferredDate"]));
+                setForm((current) => isRental
+                  ? { ...current, checkIn: start, checkOut: end }
+                  : { ...current, preferredDate: start });
+              }}
               unitLabel={isRental ? rateUnit : priceUnit === "minute" ? "minute" : priceUnit === "hour" ? "hour" : "meeting"}
               endDateIsCheckout={isRental}
+              minimumDate={listingToday}
             />
             {isRental ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label={rateUnit === "night" ? "Check-in" : "Start date"} htmlFor="booking-check-in" required>
+              <FormField label={rateUnit === "night" ? "Check-in" : "Start date"} htmlFor="booking-check-in" required error={fieldErrors.checkIn}>
                 <Input
                   id="booking-check-in"
                   type="date"
-                  min={new Date().toISOString().slice(0, 10)}
+                  min={listingToday}
                   value={form.checkIn}
                   onChange={(event) => {
                     const checkIn = event.target.value;
+                    clearFieldErrors("checkIn", "checkOut");
                     setForm((current) => ({
                       ...current,
                       checkIn,
@@ -421,28 +506,32 @@ export default function BookingForm({
                   required
                 />
               </FormField>
-              <FormField label={rateUnit === "night" ? "Check-out" : "End date"} htmlFor="booking-check-out" required>
+              <FormField label={rateUnit === "night" ? "Check-out" : "End date"} htmlFor="booking-check-out" required error={fieldErrors.checkOut}>
                 <Input
                   id="booking-check-out"
                   type="date"
-                  min={form.checkIn || new Date().toISOString().slice(0, 10)}
+                  min={form.checkIn || listingToday}
                   value={form.checkOut}
-                  onChange={(event) => setForm((current) => ({
-                    ...current,
-                    checkOut: checkoutAfterFlatRateSelection(current.checkIn, event.target.value, normalizedRules),
-                  }))}
+                  onChange={(event) => {
+                    clearFieldErrors("checkOut");
+                    setForm((current) => ({
+                      ...current,
+                      checkOut: checkoutAfterFlatRateSelection(current.checkIn, event.target.value, normalizedRules),
+                    }));
+                  }}
                   required
                 />
               </FormField>
             </div> : <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
-              <FormField label="Preferred date" htmlFor="booking-date" required>
-                <Input id="booking-date" type="date" value={form.preferredDate} onChange={update("preferredDate")} required />
+              <FormField label="Preferred date" htmlFor="booking-date" required error={fieldErrors.preferredDate}>
+                <Input id="booking-date" type="date" min={listingToday} value={form.preferredDate} onChange={update("preferredDate")} aria-describedby="booking-timezone-note" required />
               </FormField>
-              <FormField label="Preferred time" htmlFor="booking-time" required>
+              <FormField label="Preferred time" htmlFor="booking-time" required error={fieldErrors.preferredTime}>
                 <BookingTimePicker
                   id="booking-time"
                   value={form.preferredTime}
-                  onChange={(preferredTime) => setForm((current) => ({ ...current, preferredTime }))}
+                  onChange={(preferredTime) => setFieldValue("preferredTime", preferredTime)}
+                  aria-describedby="booking-timezone-note"
                 />
               </FormField>
               <FormField label="Meeting length" htmlFor="booking-duration" required>
@@ -454,6 +543,12 @@ export default function BookingForm({
                 </Select>
               </FormField>
             </div>}
+            {!isRental && (
+              <p id="booking-timezone-note" className="flex items-center gap-1.5 rounded-lg bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 font-label">
+                <i className="ri-global-line" aria-hidden="true" />
+                Booking time zone: {timezoneLabel(timezone)}
+              </p>
+            )}
             {isRental && units > 0 && (
               <div className="flex items-center justify-between rounded-lg bg-primary-50 px-4 py-3 text-sm font-label">
                 <span>{formatStayRange(form.checkIn, form.checkOut)} · {units} {unitLabel} · rates shown on calendar</span>
@@ -466,7 +561,7 @@ export default function BookingForm({
                 <strong className="text-primary-900">{totalCents > 0 ? formatPrice(totalCents) : "Free"}</strong>
               </div>
             )}
-            <FormField label="Notes & Preferences" htmlFor="booking-notes" required>
+            <FormField label="Notes & Preferences" htmlFor="booking-notes" required error={fieldErrors.notes}>
               <Textarea id="booking-notes" rows={3} value={form.notes} onChange={update("notes")} placeholder="What do you need, how many people, or anything that helps them prepare…" required />
             </FormField>
             {clientListings.length > 0 && (

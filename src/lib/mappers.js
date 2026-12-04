@@ -499,6 +499,7 @@ export function mapListingCpt(wp) {
     bookingDurationMinutes: Math.max(15, Number(acf.booking_duration_minutes) || 30),
     bookingPriceUnit: ["appointment", "minute", "hour"].includes(acf.booking_price_unit) ? acf.booking_price_unit : "appointment",
     bookingMaxDurationMinutes: Math.max(15, Number(acf.booking_max_duration_minutes) || 120),
+    bookingTimezone: wp.booking_timezone || "",
     rating: acf.rating || "0",
     dateCreated: wp.date_gmt || wp.date || "",
     reviews: `(${acf.review_count ?? 0})`,

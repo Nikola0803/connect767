@@ -394,6 +394,7 @@ describe("mapListingCpt", () => {
       id: 4,
       slug: "consultation",
       title: "Consultation",
+      booking_timezone: "America/Dominica",
       acf: {
         booking_enabled: "1",
         booking_price_cents: "7500",
@@ -404,6 +405,7 @@ describe("mapListingCpt", () => {
     expect(mapped.bookingEnabled).toBe(true);
     expect(mapped.bookingPriceCents).toBe(7500);
     expect(mapped.bookingDurationMinutes).toBe(60);
+    expect(mapped.bookingTimezone).toBe("America/Dominica");
     expect(mapped).not.toHaveProperty("bookingMeetingUrl");
   });
 

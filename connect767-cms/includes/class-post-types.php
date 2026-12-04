@@ -64,6 +64,25 @@ class C767_Post_Types
                 'context' => ['view', 'edit'],
             ],
         ]);
+
+        register_rest_field('listing', 'booking_timezone', [
+            'get_callback' => [__CLASS__, 'get_listing_booking_timezone'],
+            'schema' => [
+                'description' => 'Effective time zone used to validate and confirm bookings for this listing.',
+                'type' => 'string',
+                'context' => ['view', 'edit'],
+            ],
+        ]);
+    }
+
+    public static function get_listing_booking_timezone($object)
+    {
+        $post_id = isset($object['id']) ? (int) $object['id'] : 0;
+        $timezone = $post_id ? (string) get_post_meta($post_id, '_c767_booking_timezone', true) : '';
+        if ($timezone !== '' && in_array($timezone, timezone_identifiers_list(DateTimeZone::ALL_WITH_BC), true)) {
+            return $timezone;
+        }
+        return wp_timezone()->getName();
     }
 
     public static function get_listing_featured_image($object)
