@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import {
   captureBookingPaypalOrder,
@@ -11,6 +11,9 @@ import {
 } from "../data/repository";
 import { bookingNotificationConfigForAccount, getBookingNotificationConfig, getCustomerReminderDefaults } from "../data/customerBookings";
 import { useAuth } from "../hooks/useAuth";
+import { formatBookingSchedule } from "../lib/bookingCalendar";
+import { bookingTimeZoneLabel, resolveBookingMinute, zonedMinute } from "../lib/bookingTimeZone";
+import { isLiveApi } from "../lib/config";
 import { getStripe } from "../lib/stripeClient";
 import {
   bookingRateUnit,
@@ -25,6 +28,7 @@ import BookingPriceCalendar from "./booking/BookingPriceCalendar";
 import BookingCalendarActions from "./booking/BookingCalendarActions";
 import BookingReminderPreferences from "./booking/BookingReminderPreferences";
 import BookingTimePicker from "./booking/BookingTimePicker";
+import BookingTimezoneSelect from "./booking/BookingTimezoneSelect";
 import Button from "./ui/Button";
 import { FormField, Input, Select, Textarea } from "./ui/FormField";
 import { formatUsdCents, getCurrencyDisclosure } from "../lib/currency";
@@ -57,37 +61,6 @@ const formatStayRange = (start, end) => {
         year: "numeric",
       });
   return `${startLabel}–${endLabel}`;
-};
-
-const timezoneLabel = (timezone) => {
-  if (!timezone) return "the listing's time zone";
-  try {
-    const abbreviation = new Intl.DateTimeFormat("en-US", { timeZone: timezone, timeZoneName: "short" })
-      .formatToParts(new Date())
-      .find((part) => part.type === "timeZoneName")?.value;
-    const location = timezone.replaceAll("_", " ");
-    return abbreviation && abbreviation !== location ? `${location} (${abbreviation})` : location;
-  } catch {
-    return timezone.replaceAll("_", " ");
-  }
-};
-
-const zonedMinute = (timezone, instant = new Date()) => {
-  if (!timezone) return "";
-  try {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(instant).map((part) => [part.type, part.value]));
-    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-  } catch {
-    return "";
-  }
 };
 
 function BookingCardPayment({ booking, amountCents, onSuccess }) {
@@ -158,6 +131,7 @@ export default function BookingForm({
   const [clientSecret, setClientSecret] = useState("");
   const [bookingConfirmation, setBookingConfirmation] = useState(null);
   const [notificationConfig, setNotificationConfig] = useState(null);
+  const [selectedTimezone, setSelectedTimezone] = useState("");
   const [reminderDefaults, setReminderDefaults] = useState(null);
   const [reminderDraft, setReminderDraft] = useState(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
@@ -174,7 +148,9 @@ export default function BookingForm({
     ? reminderDraft.preferences
     : null;
   const reminderPreferences = selectedPreferences || accountPreferences || availableNotificationConfig?.defaults;
-  const effectiveTimezone = timezone || notificationConfig?.siteTimezone || "UTC";
+  const configuredTimezone = timezone || notificationConfig?.siteTimezone;
+  const hostTimezone = configuredTimezone || "UTC";
+  const appointmentTimezone = selectedTimezone || hostTimezone;
   useEffect(() => {
     let active = true;
     getBookingNotificationConfig().then((config) => {
@@ -235,17 +211,48 @@ export default function BookingForm({
   });
   const update = (field) => (event) => setFieldValue(field, event.target.value);
   const isRental = isRentalBookingType(bookingType);
+  const usesOtherTimezone = appointmentTimezone !== hostTimezone;
+  const appointment = useMemo(() => {
+    if (isRental || !form.preferredDate || !form.preferredTime) return null;
+    const selection = resolveBookingMinute(form.preferredDate, form.preferredTime, appointmentTimezone);
+    if (selection.status !== "valid") return selection;
+
+    const [date, time] = zonedMinute(hostTimezone, selection.instant).split("T");
+    // The booking endpoint accepts host-local dates and times. During a
+    // fall-back overlap it cannot tell the two occurrences apart.
+    if (usesOtherTimezone) {
+      const hostTime = resolveBookingMinute(date, time, hostTimezone);
+      if (hostTime.status !== "valid" || hostTime.instant.getTime() !== selection.instant.getTime()) {
+        return { status: "host-unavailable" };
+      }
+    }
+    return { ...selection, date, time };
+  }, [isRental, form.preferredDate, form.preferredTime, appointmentTimezone, hostTimezone, usesOtherTimezone]);
+
+  const changeAppointmentTimezone = (nextTimezone) => {
+    setSelectedTimezone(nextTimezone);
+    clearFieldErrors("preferredDate", "preferredTime");
+    if (!form.preferredDate || !form.preferredTime) return;
+    if (appointment?.status !== "valid") {
+      setFieldValue("preferredTime", "");
+      return;
+    }
+    const [preferredDate, preferredTime] = zonedMinute(nextTimezone || hostTimezone, appointment.instant).split("T");
+    setForm((current) => ({ ...current, preferredDate, preferredTime }));
+  };
+
   const rateUnit = isRentalBookingType(bookingType)
     ? normalizeRentalRateUnit(rentalRateUnit, bookingType)
     : bookingRateUnit(bookingType);
   const units = rentalUnitsBetween(form.checkIn, form.checkOut, rateUnit);
   const unitLabel = pluralize(rateUnit, units);
   const normalizedRules = normalizeBookingRateRules(rateRules);
+  const pricingDate = appointment?.status === "valid" ? appointment.date : usesOtherTimezone ? "" : form.preferredDate;
   const totalCents = bookingPriceForSelection({
     bookingType: isRental ? bookingType : "appointment",
     basePriceCents: priceCents,
     rules: normalizedRules,
-    preferredDate: form.preferredDate,
+    preferredDate: pricingDate,
     checkIn: form.checkIn,
     checkOut: form.checkOut,
     rateUnit,
@@ -254,12 +261,12 @@ export default function BookingForm({
   });
   const hasPaidRates = Number(priceCents) > 0 || normalizedRules.some((rule) => rule.priceCents > 0);
   const variablePricing = normalizedRules.length > 0;
-  const hasDateSelection = isRental ? units > 0 : Boolean(form.preferredDate);
+  const hasDateSelection = isRental ? units > 0 : Boolean(pricingDate);
   const isPaid = hasDateSelection ? totalCents > 0 : hasPaidRates;
   const paymentAmountCents = Math.max(0, Number(booking?.amountCents ?? totalCents) || 0);
   const showingPayment = step === "choosePayment" || step === "card";
-  const listingNow = zonedMinute(effectiveTimezone);
-  const listingToday = listingNow.slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const bookingTimezone = isRental ? hostTimezone : appointmentTimezone;
+  const bookingToday = zonedMinute(bookingTimezone).slice(0, 10) || new Date().toISOString().slice(0, 10);
   const commonValid = [form.name, form.email, form.phone, form.notes].every((value) => value.trim());
   const valid = commonValid && (!isPaid || termsAccepted) && (isRental
     ? Boolean(form.checkIn && form.checkOut && units > 0)
@@ -279,17 +286,21 @@ export default function BookingForm({
     if (!form.notes.trim()) errors.notes = "Tell the host what you need.";
     if (isRental) {
       if (!form.checkIn) errors.checkIn = `Choose a ${rateUnit === "night" ? "check-in" : "start"} date.`;
-      else if (form.checkIn < listingToday) errors.checkIn = `Choose today or later in ${timezoneLabel(effectiveTimezone)}.`;
+      else if (form.checkIn < bookingToday) errors.checkIn = `Choose today or later in ${bookingTimeZoneLabel(hostTimezone)}.`;
       if (!form.checkOut || units <= 0) errors.checkOut = `Choose an end date after the ${rateUnit === "night" ? "check-in" : "start"} date.`;
     } else {
       if (!form.preferredDate) errors.preferredDate = "Choose a preferred date.";
       if (!form.preferredTime) errors.preferredTime = "Choose a preferred time.";
-      if (form.preferredDate && form.preferredTime) {
-        if (listingNow && `${form.preferredDate}T${form.preferredTime}` <= listingNow) {
-          const message = `Choose a future date and time in ${timezoneLabel(effectiveTimezone)}.`;
-          errors.preferredDate = message;
-          errors.preferredTime = message;
-        }
+      if (appointment?.status === "invalid") {
+        errors.preferredTime = "That time is unavailable in the selected time zone. Choose another time.";
+      } else if (appointment?.status === "ambiguous") {
+        errors.preferredTime = "That time occurs twice in the selected time zone when clocks change. Choose another time.";
+      } else if (appointment?.status === "host-unavailable") {
+        errors.preferredTime = "That time falls during a clock change for the host. Choose another time.";
+      } else if (appointment?.status === "valid" && appointment.instant.getTime() <= Date.now()) {
+        const message = `Choose a future date and time in ${bookingTimeZoneLabel(appointmentTimezone, appointment.instant)}.`;
+        errors.preferredDate = message;
+        errors.preferredTime = message;
       }
     }
     if (!valid || Object.keys(errors).length) {
@@ -314,6 +325,7 @@ export default function BookingForm({
       }
       const result = await submitBooking(slug, {
         ...form,
+        ...(!isRental ? { preferredDate: appointment.date, preferredTime: appointment.time } : {}),
         ...(clientListing ? { clientListingId: Number(clientListing.id) } : {}),
         ...(selectedPreferences ? { notificationPreferences: selectedPreferences } : {}),
         durationMinutes: Number(form.durationMinutes),
@@ -335,7 +347,7 @@ export default function BookingForm({
       }
     } catch (requestError) {
       if (requestError?.payload?.code === "c767_bad_appointment_date" || /valid future date and time/i.test(requestError?.message || "")) {
-        const message = `Choose a future date and time in ${timezoneLabel(effectiveTimezone)}.`;
+        const message = `Choose a future date and time in ${bookingTimeZoneLabel(appointmentTimezone)}.`;
         setFieldErrors((current) => ({ ...current, preferredDate: message, preferredTime: message }));
         document.getElementById("booking-date")?.focus();
       }
@@ -373,19 +385,22 @@ export default function BookingForm({
     const calendarBooking = {
       id: bookingId,
       listingTitle: businessName,
-      preferredDate: form.preferredDate,
-      preferredTime: form.preferredTime,
+      preferredDate: appointment?.date || form.preferredDate,
+      preferredTime: appointment?.time || form.preferredTime,
       checkIn: form.checkIn,
       checkOut: form.checkOut,
       durationMinutes: form.durationMinutes,
-      startUtc: bookingConfirmation?.startUtc,
-      endUtc: bookingConfirmation?.endUtc,
-      timezone: bookingConfirmation?.timezone,
+      startUtc: bookingConfirmation?.startUtc || booking?.startUtc || appointment?.instant?.toISOString(),
+      endUtc: bookingConfirmation?.endUtc || booking?.endUtc,
+      timezone: isRental ? bookingConfirmation?.timezone : appointmentTimezone,
       allDay: bookingConfirmation?.allDay,
       location: bookingConfirmation?.location,
       meetingUrl,
       meetingInstructions,
     };
+    const appointmentSummary = !isRental && usesOtherTimezone && calendarBooking.startUtc
+      ? formatBookingSchedule(calendarBooking)
+      : "";
     return (
       <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-6 text-center">
         <div className="w-12 h-12 mx-auto flex items-center justify-center rounded-full bg-primary-100 text-primary-700 mb-3">
@@ -405,6 +420,7 @@ export default function BookingForm({
               ? `${businessName} will review your rental dates and confirm with you directly.`
               : `${businessName} will review your preferred time and confirm with you directly.`}
         </p>
+        {appointmentSummary && <p className="mt-2 text-sm font-semibold text-primary-900">{appointmentSummary}</p>}
         {confirmed && !isRental && meetingUrl && (
           <a
             href={meetingUrl}
@@ -472,6 +488,28 @@ export default function BookingForm({
                 <Input id="booking-phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update("phone")} placeholder="+1 (767) 555-0100" required />
               </FormField>
             </div>
+            {!isRental && (
+              <div className="rounded-lg bg-primary-50 px-3.5 py-3">
+                <BookingTimezoneSelect
+                  id="booking-timezone"
+                  label="Booking time zone"
+                  defaultLabel={`Host time · ${bookingTimeZoneLabel(hostTimezone)}`}
+                  value={selectedTimezone}
+                  onChange={changeAppointmentTimezone}
+                  disabled={sending || (isLiveApi && !configuredTimezone)}
+                  describedBy="booking-timezone-note"
+                />
+                <p id="booking-timezone-note" className="mt-2 text-xs text-foreground-700">
+                  Dates and times below use this time zone.
+                  {usesOtherTimezone && variablePricing && " Your rate follows the host’s date."}
+                </p>
+                {usesOtherTimezone && appointment?.status === "valid" && (
+                  <p className="mt-1 text-xs font-semibold text-primary-900" aria-live="polite">
+                    Host time · {appointment.date} at {appointment.time} · {bookingTimeZoneLabel(hostTimezone, appointment.instant)}
+                  </p>
+                )}
+              </div>
+            )}
             <BookingPriceCalendar
               basePriceCents={priceCents}
               rules={normalizedRules}
@@ -486,14 +524,15 @@ export default function BookingForm({
               }}
               unitLabel={isRental ? rateUnit : priceUnit === "minute" ? "minute" : priceUnit === "hour" ? "hour" : "meeting"}
               endDateIsCheckout={isRental}
-              minimumDate={listingToday}
+              minimumDate={bookingToday}
+              showRates={isRental || !usesOtherTimezone || !variablePricing}
             />
             {isRental ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField label={rateUnit === "night" ? "Check-in" : "Start date"} htmlFor="booking-check-in" required error={fieldErrors.checkIn}>
                 <Input
                   id="booking-check-in"
                   type="date"
-                  min={listingToday}
+                  min={bookingToday}
                   value={form.checkIn}
                   onChange={(event) => {
                     const checkIn = event.target.value;
@@ -511,7 +550,7 @@ export default function BookingForm({
                 <Input
                   id="booking-check-out"
                   type="date"
-                  min={form.checkIn || listingToday}
+                  min={form.checkIn || bookingToday}
                   value={form.checkOut}
                   onChange={(event) => {
                     clearFieldErrors("checkOut");
@@ -525,7 +564,7 @@ export default function BookingForm({
               </FormField>
             </div> : <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
               <FormField label="Preferred date" htmlFor="booking-date" required error={fieldErrors.preferredDate}>
-                <Input id="booking-date" type="date" min={listingToday} value={form.preferredDate} onChange={update("preferredDate")} aria-describedby="booking-timezone-note" required />
+                <Input id="booking-date" type="date" min={bookingToday} value={form.preferredDate} onChange={update("preferredDate")} aria-describedby="booking-timezone-note" required />
               </FormField>
               <FormField label="Preferred time" htmlFor="booking-time" required error={fieldErrors.preferredTime}>
                 <BookingTimePicker
@@ -544,19 +583,13 @@ export default function BookingForm({
                 </Select>
               </FormField>
             </div>}
-            {!isRental && (
-              <p id="booking-timezone-note" className="flex items-center gap-1.5 rounded-lg bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 font-label">
-                <i className="ri-global-line" aria-hidden="true" />
-                Booking time zone: {timezoneLabel(effectiveTimezone)}
-              </p>
-            )}
             {isRental && units > 0 && (
               <div className="flex items-center justify-between rounded-lg bg-primary-50 px-4 py-3 text-sm font-label">
                 <span>{formatStayRange(form.checkIn, form.checkOut)} · {units} {unitLabel} · rates shown on calendar</span>
                 <strong className="text-primary-900">Total {formatPrice(totalCents)}</strong>
               </div>
             )}
-            {!isRental && form.preferredDate && (
+            {!isRental && hasDateSelection && (
               <div className="flex items-center justify-between rounded-lg bg-primary-50 px-4 py-3 text-sm font-label">
                 <span>{new Date(`${form.preferredDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · {formatDuration(form.durationMinutes)}</span>
                 <strong className="text-primary-900">{totalCents > 0 ? formatPrice(totalCents) : "Free"}</strong>
@@ -625,7 +658,7 @@ export default function BookingForm({
           </div>
           {error && <p className="text-xs text-accent-600 font-label mt-3">{error}</p>}
           <Button type="submit" variant="primary" icon="ri-calendar-check-line" iconPosition="left" disabled={sending || (isPaid && !termsAccepted)} className="w-full mt-4">
-            {sending ? "Starting…" : isPaid && isRental && units === 0 ? "Select rental dates" : isPaid ? `Continue to payment · ${formatPrice(totalCents)}` : "Send booking request"}
+            {sending ? "Starting…" : isPaid && isRental && units === 0 ? "Select rental dates" : isPaid ? `Continue to payment${usesOtherTimezone && !hasDateSelection ? "" : ` · ${formatPrice(totalCents)}`}` : "Send booking request"}
           </Button>
         </form>
       )}

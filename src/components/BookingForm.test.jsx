@@ -57,7 +57,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByText(/booking time zone: America\/Dominica/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue(/host time · America\/Dominica/i);
     fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
 
     expect(screen.getByText(/review the highlighted fields/i)).toBeInTheDocument();
@@ -82,8 +82,67 @@ describe("BookingForm", () => {
 
     render(<BookingForm slug="consultation" businessName="Island Consulting" />);
 
-    expect(await screen.findByText(/booking time zone: America\/Dominica/i)).toBeInTheDocument();
-    expect(screen.queryByText(/the listing's time zone/i)).not.toBeInTheDocument();
+    const hostOption = await screen.findByRole("option", { name: /host time · America\/Dominica/i });
+    expect(hostOption.selected).toBe(true);
+  });
+
+  it("keeps the same appointment when switching zones after entering a date and time", () => {
+    render(<BookingForm slug="consultation" businessName="Island Consulting" timezone="+00:00" />);
+    fillFreeAppointment();
+    fireEvent.change(screen.getByLabelText(/preferred time/i), { target: { value: "02:00" } });
+    fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "America/Dominica" } });
+
+    expect(screen.getByLabelText(/preferred date/i)).toHaveValue("2030-06-11");
+    expect(screen.getByLabelText(/preferred time/i)).toHaveValue("22:00");
+    expect(screen.getByText(/host time · 2030-06-12 at 02:00 · UTC/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "" } });
+    expect(screen.getByLabelText(/preferred date/i)).toHaveValue("2030-06-12");
+    expect(screen.getByLabelText(/preferred time/i)).toHaveValue("02:00");
+  });
+
+  it("uses the host's next-day rate when the customer's appointment crosses midnight", async () => {
+    vi.mocked(submitBooking).mockResolvedValueOnce({
+      bookingId: 123, paymentRequired: true, amountCents: 12000, accessToken: "preview-token",
+    });
+    render(
+      <BookingForm
+        slug="consultation"
+        businessName="Island Consulting"
+        timezone="America/New_York"
+        priceCents={7500}
+        rateRules={[{ id: "next-day", startDate: "2030-06-13", endDate: "2030-06-13", priceCents: 12000 }]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "America/Los_Angeles" } });
+    expect(screen.getByRole("button", { name: "Next month" })).toBeInTheDocument();
+    expect(screen.queryByText("Special rate")).not.toBeInTheDocument();
+    fillFreeAppointment();
+    fireEvent.change(screen.getByLabelText(/preferred time/i), { target: { value: "22:00" } });
+
+    expect(screen.getByText(/host time · 2030-06-13 at 01:00/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /paid booking terms/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to payment · \$120\.00/i }));
+
+    expect(await screen.findByRole("button", { name: /pay \$120\.00 USD with card/i })).toBeInTheDocument();
+    expect(submitBooking).toHaveBeenCalledWith("consultation", expect.objectContaining({
+      preferredDate: "2030-06-13",
+      preferredTime: "01:00",
+      quotedAmountCents: 12000,
+    }));
+  });
+
+  it("asks for another time when the host's local clock repeats that minute", () => {
+    render(<BookingForm slug="consultation" businessName="Island Consulting" timezone="America/New_York" />);
+    fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "UTC" } });
+    fillFreeAppointment();
+    fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2030-11-03" } });
+    fireEvent.change(screen.getByLabelText(/preferred time/i), { target: { value: "05:30" } });
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+
+    expect(screen.getByText(/falls during a clock change for the host/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/preferred time/i)).toHaveFocus();
+    expect(submitBooking).not.toHaveBeenCalled();
   });
 
   it("rejects and highlights an appointment that is already past in the listing time zone", () => {
