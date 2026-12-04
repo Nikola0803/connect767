@@ -2516,7 +2516,7 @@ export default function UniformStudioPage() {
                             </div>
                           </ProductionViewport>
                         </div>
-                        <div data-testid="ai-workspace-empty-caption" className="shrink-0 px-3 py-2 text-center text-[11px] text-foreground-700"><h2 className="font-semibold">Your Design Will Appear Here</h2></div>
+                        <div data-testid="ai-workspace-empty-caption" className="studio-foundation-caption shrink-0 px-3 py-2 text-center text-[11px] text-foreground-700"><h2 className="font-semibold">Your Design Will Appear Here</h2></div>
                       </div>
                     )}
 
@@ -2526,7 +2526,7 @@ export default function UniformStudioPage() {
               <aside className={`studio-fields-panel ${workflowStep.key !== "design" ? "is-order" : ""} hidden w-full flex-shrink-0 flex-col overflow-hidden border-l border-black/10 bg-[#f7f5ef] md:flex ${(activeTool === "ai" || workflowStep.key === "category") ? "md:w-[340px] md:max-w-[340px] lg:w-[380px] lg:max-w-[380px] 2xl:w-[410px] 2xl:max-w-[410px]" : "max-w-[420px]"}`} aria-label={(activeTool === "ai" || workflowStep.key === "category") ? "AI prompt chat" : undefined}>
                 <div className="studio-sheet-heading"><strong>{activeTool === "ai" ? "AI designer" : activeToolConfig?.label}</strong><button type="button" aria-label="Minimize design panel" onClick={() => setMobilePanel("")}><i className="ri-arrow-down-s-line" /></button></div>
                 {activeTool === "ai" && workflowStep.key === "design" && (
-                  <div className="flex flex-shrink-0 items-center justify-start border-b border-background-200 bg-white px-3 py-2">
+                  <div className="ai-panel-toolbar flex flex-shrink-0 items-center justify-start border-b border-background-200 bg-white px-3 py-2">
                     <div ref={setAiPanelToolbarTarget} className="relative shrink-0" aria-label="AI prompt tools" />
                   </div>
                 )}
@@ -3664,7 +3664,7 @@ export function ReviewOrderTool({
           <Input error={addressValidationAttempted && addressValidation.errors.firstName} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.firstName)} placeholder="First name *" aria-label="Shipping first name" autoComplete="given-name" value={shipping.firstName} onChange={updateShipping("firstName")} />
           <Input error={addressValidationAttempted && addressValidation.errors.lastName} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.lastName)} placeholder="Last name *" aria-label="Shipping last name" autoComplete="family-name" value={shipping.lastName} onChange={updateShipping("lastName")} />
           <Input className="col-span-2" type="email" error={addressValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(shipping.email || "").trim())} aria-invalid={addressValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(shipping.email || "").trim())} placeholder="Email address *" aria-label="Shipping email address" autoComplete="email" value={shipping.email || ""} onChange={updateShipping("email")} />
-          <Input className="col-span-2" placeholder="Phone number" aria-label="Shipping phone number" autoComplete="tel" value={shipping.phone || ""} onChange={updateShipping("phone")} />
+          <Input className="col-span-2" type="tel" placeholder="Phone number" aria-label="Shipping phone number" autoComplete="tel" value={shipping.phone || ""} onChange={updateShipping("phone")} />
           <Input className="col-span-2" placeholder="Company (optional)" aria-label="Shipping company" autoComplete="organization" value={shipping.company} onChange={updateShipping("company")} />
           <UsShippingStreet verification={addressVerification} error={addressValidationAttempted && addressValidation.errors.address1} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.address1)} className="col-span-2" placeholder="Street address *" aria-label="Shipping street address" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} />
           <Input className="col-span-2" placeholder="Apartment, suite or unit" aria-label="Shipping address line two" autoComplete="address-line2" value={shipping.address2} onChange={updateShipping("address2")} />

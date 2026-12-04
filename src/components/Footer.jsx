@@ -45,24 +45,15 @@ export default function Footer() {
               Weekly Listings, Deals &amp; Drops
             </h3>
             <p className="text-background-50/70 text-sm mb-6 max-w-md">
-              New listings and offers, delivered every Sunday.
+              Contact us about updates on new listings and offers.
             </p>
-            <form className="flex flex-col sm:flex-row gap-3 max-w-md">
-              <input
-                className="flex-1 px-4 py-3 text-sm rounded-md bg-background-50/10 border border-background-50/25 text-background-50 placeholder-background-50/50 focus:outline-none focus:border-accent-400 font-label"
-                name="email"
-                placeholder="you@email.com"
-                required
-                type="email"
-              />
-              <button
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold rounded-md bg-accent-500 text-background-50 hover:bg-accent-600 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-70"
-                type="submit"
-              >
-                Subscribe
-                <i className="ri-arrow-right-line" />
-              </button>
-            </form>
+            <a
+              href="mailto:info@connect767.com?subject=Connect767%20newsletter"
+              className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-md bg-accent-600 px-4 py-2.5 text-center text-sm font-semibold text-background-50 transition-colors hover:bg-accent-700"
+            >
+              Contact us about the newsletter
+              <i className="ri-arrow-right-line shrink-0" aria-hidden="true" />
+            </a>
           </div>
 
           <div className="lg:col-span-2">
@@ -99,13 +90,13 @@ export default function Footer() {
 
           <div className="lg:col-span-3">
             <h4 className="text-sm font-semibold mb-4 text-background-50">Get in touch</h4>
-            <p className="text-sm text-background-50/75">862-253-2076</p>
-            <p className="text-sm text-background-50/75">Info@connect767.com</p>
+            <p className="text-sm text-background-50/75"><a className="inline-flex min-h-11 items-center hover:underline md:min-h-0" href="tel:+18622532076">862-253-2076</a></p>
+            <p className="text-sm text-background-50/75"><a className="inline-flex min-h-11 items-center hover:underline md:min-h-0" href="mailto:info@connect767.com">Info@connect767.com</a></p>
           </div>
         </div>
 
         <div className="mt-12 pt-6 border-t border-background-50/15 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex max-w-full flex-wrap items-center justify-center gap-3">
             {socials.map((s) => (
               <a
                 key={s.label}

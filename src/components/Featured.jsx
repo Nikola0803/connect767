@@ -7,6 +7,11 @@ import { getFeaturedListings } from "../data/repository";
 
 const tabs = ["All", "Classified", "Free"];
 
+function cardStep(track) {
+  const [first, second] = track.querySelectorAll("[data-carousel-card]");
+  return first && second ? second.offsetLeft - first.offsetLeft : first?.offsetWidth || track.clientWidth;
+}
+
 export default function Featured() {
   const { data: listings, loading, error, reload } = useAsync(() => getFeaturedListings(), []);
   const trackRef = useRef(null);
@@ -27,16 +32,13 @@ export default function Featured() {
   const scrollByCard = (direction) => {
     const track = trackRef.current;
     if (!track) return;
-    const card = track.querySelector("[data-carousel-card]");
-    const amount = card ? card.offsetWidth + 20 : track.clientWidth * 0.8;
-    track.scrollBy({ left: direction * amount, behavior: "smooth" });
+    track.scrollBy({ left: direction * cardStep(track), behavior: "smooth" });
   };
 
   const scrollToIndex = (index) => {
     const track = trackRef.current;
-    const card = track?.querySelector("[data-carousel-card]");
-    if (!track || !card) return;
-    track.scrollTo({ left: index * (card.offsetWidth + 20), behavior: "smooth" });
+    if (!track) return;
+    track.scrollTo({ left: index * cardStep(track), behavior: "smooth" });
   };
 
   useEffect(() => {
@@ -44,10 +46,8 @@ export default function Featured() {
     if (!track) return;
 
     const handleScroll = () => {
-      const card = track.querySelector("[data-carousel-card]");
-      if (!card) return;
-      const cardWidth = card.offsetWidth + 20;
-      setActiveIndex(Math.round(track.scrollLeft / cardWidth));
+      const step = cardStep(track);
+      if (step > 0) setActiveIndex(Math.round(track.scrollLeft / step));
     };
     track.addEventListener("scroll", handleScroll, { passive: true });
     return () => track.removeEventListener("scroll", handleScroll);
@@ -156,17 +156,21 @@ export default function Featured() {
             </div>
 
             {visibleListings.length > 1 && (
-              <div className="flex items-center justify-center gap-1.5 mt-6">
+              <div className="mt-2 flex flex-wrap items-center justify-center">
                 {visibleListings.map((item, i) => (
                   <button
                     key={item.slug}
                     type="button"
                     aria-label={`Go to slide ${i + 1}`}
+                    aria-current={i === activeIndex ? "true" : undefined}
                     onClick={() => scrollToIndex(i)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      i === activeIndex ? "w-6 bg-primary-500" : "w-1.5 bg-background-300"
-                    }`}
-                  />
+                    className="grid size-11 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary-600 md:size-7"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 rounded-full transition-all ${i === activeIndex ? "w-6 bg-primary-500" : "w-1.5 bg-background-300"}`}
+                    />
+                  </button>
                 ))}
               </div>
             )}
@@ -175,7 +179,7 @@ export default function Featured() {
 
         <div className="mt-8 flex justify-center">
           <Link
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-md border border-background-300 bg-background-50 text-sm font-semibold text-foreground-950 hover:bg-background-200/60 cursor-pointer whitespace-nowrap"
+            className="inline-flex max-w-full items-center justify-center gap-2 rounded-md border border-background-300 bg-background-50 px-6 py-3 text-center text-sm font-semibold text-foreground-950 hover:bg-background-200/60"
             to="/listings"
           >
             View all listings

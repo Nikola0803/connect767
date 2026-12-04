@@ -462,16 +462,16 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         <FormField label="Account name" htmlFor="accountName" required error={nameIsMissing ? "Enter an account name." : ""}>
-          <Input id="accountName" placeholder="Personal or business name" value={account.name} onChange={onChange("name")} error={nameIsMissing} aria-invalid={nameIsMissing || undefined} required />
+          <Input id="accountName" name="accountName" autoComplete="section-account name" placeholder="Personal or business name" value={account.name} onChange={onChange("name")} error={nameIsMissing} aria-invalid={nameIsMissing || undefined} required />
         </FormField>
         <FormField label="Account email" htmlFor="accountEmail" required error={emailIsInvalid ? "Enter a valid email address." : ""}>
-          <Input id="accountEmail" type="email" placeholder="owner@email.com" value={account.email} onChange={onChange("email")} error={emailIsInvalid} aria-invalid={emailIsInvalid || undefined} required />
+          <Input id="accountEmail" name="accountEmail" type="email" autoComplete="section-account email" placeholder="owner@email.com" value={account.email} onChange={onChange("email")} error={emailIsInvalid} aria-invalid={emailIsInvalid || undefined} required />
         </FormField>
         <FormField label="Password" htmlFor="accountPassword" hint="At least 8 characters" required error={passwordIsInvalid ? "Use at least 8 characters." : ""}>
-          <Input id="accountPassword" type="password" placeholder="••••••••" minLength={8} value={account.password} onChange={onChange("password")} error={passwordIsInvalid} aria-invalid={passwordIsInvalid || undefined} required />
+          <Input id="accountPassword" name="accountPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} value={account.password} onChange={onChange("password")} error={passwordIsInvalid} aria-invalid={passwordIsInvalid || undefined} required />
         </FormField>
         <FormField label="Confirm password" htmlFor="accountConfirmPassword" required error={confirmationIsInvalid ? "Passwords must match." : ""}>
-          <Input id="accountConfirmPassword" type="password" placeholder="••••••••" minLength={8} value={account.confirmPassword} onChange={onChange("confirmPassword")} error={confirmationIsInvalid} aria-invalid={confirmationIsInvalid || undefined} required />
+          <Input id="accountConfirmPassword" name="accountConfirmPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} value={account.confirmPassword} onChange={onChange("confirmPassword")} error={confirmationIsInvalid} aria-invalid={confirmationIsInvalid || undefined} required />
         </FormField>
       </div>
       <label className={`mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition-all ${termsAreMissing ? "border-2 border-red-500 bg-red-50 text-red-900 ring-4 ring-red-200 shadow-[0_0_0_6px_rgba(254,202,202,0.45),0_10px_24px_rgba(220,38,38,0.12)]" : "border-transparent text-foreground-700"}`}>
@@ -1147,7 +1147,7 @@ export default function AddListingPage() {
               </p>
               <div id="listingTier" tabIndex="-1" className="flex flex-wrap items-center gap-3 scroll-mt-28">
                 <h2 className="font-heading text-xl font-light text-foreground-950 sm:text-2xl">
-                  Choose your <span className="text-accent-500 italic">listing plan</span>
+                  Choose your <span className="text-accent-600 italic">listing plan</span>
                 </h2>
                 <span className="rounded-full bg-accent-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-accent-700">
                   Required
@@ -1389,6 +1389,9 @@ export default function AddListingPage() {
                   <FormField label="Phone" htmlFor="phone">
                     <Input
                       id="phone"
+                      name="contactPhone"
+                      type="tel"
+                      autoComplete="section-listing tel"
                       placeholder="+1 (767) 555-0100"
                       value={form.phone}
                       onChange={update("phone")}
@@ -1397,8 +1400,10 @@ export default function AddListingPage() {
                   <FormField label="Email" htmlFor="contactEmail" required error={contactEmailIsInvalid ? "Enter a valid contact email address." : ""}>
                     <Input
                       id="contactEmail"
+                      name="contactEmail"
                       placeholder="hello@yourbusiness.com"
                       type="email"
+                      autoComplete="section-listing email"
                       value={form.email}
                       onChange={update("email")}
                       error={contactEmailIsInvalid}
@@ -1410,6 +1415,9 @@ export default function AddListingPage() {
                 <FormField label="Website" htmlFor="website">
                   <Input
                     id="website"
+                    name="website"
+                    inputMode="url"
+                    autoComplete="section-listing url"
                     placeholder="yourbusiness.com"
                     value={form.website}
                     onChange={update("website")}
@@ -1458,6 +1466,7 @@ export default function AddListingPage() {
                 >
                   <Input
                     id="whatsapp"
+                    type="tel"
                     placeholder="+1 (767) 555-0100"
                     value={form.whatsapp}
                     onChange={update("whatsapp")}

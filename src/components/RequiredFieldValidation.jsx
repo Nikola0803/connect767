@@ -55,7 +55,8 @@ export default function RequiredFieldValidation() {
         setNotice(message);
         if (focusFirst) {
           first.focus({ preventScroll: true });
-          first.scrollIntoView?.({ behavior: "smooth", block: "center" });
+          const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+          first.scrollIntoView?.({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
         }
       });
     };

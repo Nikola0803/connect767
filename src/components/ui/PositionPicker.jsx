@@ -101,11 +101,13 @@ export default function PositionPicker({
     window.addEventListener("touchmove", onMove, { passive: false });
     window.addEventListener("mouseup", end);
     window.addEventListener("touchend", end);
+    window.addEventListener("touchcancel", end);
     return () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("touchmove", onMove);
       window.removeEventListener("mouseup", end);
       window.removeEventListener("touchend", end);
+      window.removeEventListener("touchcancel", end);
     };
   }, [dragging, onMove]);
 
@@ -114,6 +116,17 @@ export default function PositionPicker({
   const effectiveFit = resolveSmartImageFit(fit, naturalRatio);
   const isContained = canChooseFit && effectiveFit === "contain";
   const isSmart = canChooseFit && fit === "smart";
+  const canReposition = Boolean(src && !isContained);
+
+  const moveWithKeys = (event) => {
+    if (event.target !== event.currentTarget) return;
+    const offsets = { ArrowLeft: [5, 0], ArrowRight: [-5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] };
+    const offset = offsets[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    if (z <= ZOOM_MIN) onZoomChange(1.1);
+    onPositionChange(formatPosition(pct.x + offset[0], pct.y + offset[1]));
+  };
 
   const chooseSmart = () => {
     onFitChange("smart");
@@ -164,7 +177,7 @@ export default function PositionPicker({
         onMouseDown={beginRepositionFromHandle}
         onTouchStart={beginRepositionFromHandle}
         onClick={chooseReposition}
-        className={`flex h-9 w-9 cursor-move items-center justify-center rounded-lg transition-colors ${
+        className={`flex size-11 touch-none cursor-move items-center justify-center rounded-lg transition-colors sm:size-9 ${
           isLogo || fit === "cover"
             ? "bg-primary-600 text-background-50"
             : "text-foreground-600 hover:bg-primary-50 hover:text-primary-800"
@@ -178,7 +191,7 @@ export default function PositionPicker({
         title="Zoom out"
         disabled={zoomDisabled || z <= ZOOM_MIN}
         onClick={() => changeZoom(-0.1)}
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35"
+        className="flex size-11 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35 sm:size-9"
       >
         <i className="ri-subtract-line text-base" aria-hidden="true" />
       </button>
@@ -188,7 +201,7 @@ export default function PositionPicker({
         title="Zoom in"
         disabled={zoomDisabled || z >= ZOOM_MAX}
         onClick={() => changeZoom(0.1)}
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35"
+        className="flex size-11 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35 sm:size-9"
       >
         <i className="ri-add-line text-base" aria-hidden="true" />
       </button>
@@ -214,11 +227,15 @@ export default function PositionPicker({
       <div className={`flex ${isLogo ? "justify-center" : "w-full"}`}>
         <div
           ref={frameRef}
-          onMouseDown={isContained ? undefined : beginDrag}
-          onTouchStart={isContained ? undefined : beginDrag}
-          className={`relative overflow-hidden bg-background-100 border-2 flex-shrink-0 select-none shadow-sm ${
+          role={canReposition ? "group" : undefined}
+          aria-label={canReposition ? "Photo position. Use arrow keys to reposition." : undefined}
+          tabIndex={canReposition ? 0 : undefined}
+          onKeyDown={canReposition ? moveWithKeys : undefined}
+          onMouseDown={canReposition ? beginDrag : undefined}
+          onTouchStart={canReposition ? beginDrag : undefined}
+          className={`relative overflow-hidden bg-background-100 border-2 flex-shrink-0 select-none shadow-sm focus-visible:outline-2 focus-visible:outline-primary-600 ${
             frameSize
-          } ${
+          } ${canReposition ? "touch-none" : "touch-auto"} ${
             src && !isContained
               ? dragging
                 ? "border-primary-500 cursor-grabbing"
@@ -227,7 +244,6 @@ export default function PositionPicker({
               ? "border-background-300"
               : "border-dashed border-background-300"
           }`}
-          style={{ touchAction: "none" }}
         >
           {src ? (
             <>

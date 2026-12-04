@@ -20,31 +20,33 @@ const DEBOUNCE_MS = 220;
  */
 export default function DesignCapture({ layers, placements, onTextureUpdate }) {
   const stageRefs = useRef({});
-  const timerRef = useRef(null);
-
-  const viewsWithLayers = placements.filter((p) => layers.some((l) => l.view === p.key));
 
   useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      viewsWithLayers.forEach(async (p) => {
-        const node = stageRefs.current[p.key];
-        if (!node) return;
+    if (!layers.length) return;
+    let active = true;
+    const viewsWithLayers = placements.filter((p) => layers.some((l) => l.view === p.key));
+    const timer = setTimeout(async () => {
+      try {
         const { toCanvas } = await import("html-to-image");
-        toCanvas(node, { pixelRatio: 1, skipFonts: true, width: CAPTURE_W, height: CAPTURE_H })
-          .then((canvas) => onTextureUpdate(p.key, canvas))
-          .catch(() => {
-            /* best-effort — 3D preview just keeps the last good texture for this zone */
-          });
-      });
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+        for (const p of viewsWithLayers) {
+          if (!active) return;
+          const node = stageRefs.current[p.key];
+          if (!node) continue;
+          const canvas = await toCanvas(node, { pixelRatio: 1, skipFonts: true, width: CAPTURE_W, height: CAPTURE_H }).catch(() => null);
+          if (active && canvas) onTextureUpdate(p.key, canvas);
+        }
+      } catch {
+        // An unavailable capture library does not interrupt the 3D preview.
+      }
     }, DEBOUNCE_MS);
-    return () => clearTimeout(timerRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(layers), placements.map((p) => p.key).join(",")]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [layers, placements, onTextureUpdate]);
 
   return (
-    <div aria-hidden style={{ position: "fixed", top: 0, left: 0, width: 0, height: 0, overflow: "hidden" }}>
+    <div aria-hidden inert style={{ position: "fixed", top: 0, left: 0, width: 0, height: 0, overflow: "hidden" }}>
       {placements.map((p) => (
         <div
           key={p.key}
@@ -58,7 +60,7 @@ export default function DesignCapture({ layers, placements, onTextureUpdate }) {
             .map((layer) => (
               <ProductDraggableLayer
                 key={layer.id}
-                layer={layer}
+                layer={{ ...layer, autoEdit: false }}
                 stageRef={{ current: stageRefs.current[p.key] }}
                 selected={false}
                 onSelect={() => {}}

@@ -194,6 +194,20 @@ describe("DraggableLayer", () => {
     });
   });
 
+  it("ends a cancelled touch drag before the next gesture starts", () => {
+    const onChange = vi.fn();
+    const stage = document.createElement("div");
+    stage.getBoundingClientRect = () => ({ width: 200, height: 200 });
+    render(<DraggableLayer layer={layer} stageRef={{ current: stage }} selected onSelect={vi.fn()} onChange={onChange} />);
+
+    fireEvent.touchStart(screen.getByRole("group"), { touches: [{ clientX: 50, clientY: 50 }] });
+    fireEvent.touchMove(window, { touches: [{ clientX: 60, clientY: 50 }] });
+    expect(onChange).toHaveBeenCalledOnce();
+    fireEvent.touchCancel(window);
+    fireEvent.touchMove(window, { touches: [{ clientX: 70, clientY: 50 }] });
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
   it("rotates artwork without restoring stale position or size values", () => {
     const onChange = vi.fn();
     const stage = document.createElement("div");

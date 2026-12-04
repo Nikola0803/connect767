@@ -91,13 +91,15 @@ export default function ProductDraggableLayer({ layer, stageRef, selected, onSel
             editing ? (
               <input
                 autoFocus
+                aria-label="Design text"
                 value={layer.text}
                 maxLength={20}
                 onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
                 onChange={(e) => onChange(layer.id, { text: e.target.value.toUpperCase() })}
                 onBlur={() => setEditing(false)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") setEditing(false);
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) setEditing(false);
                 }}
                 style={textStyle}
                 className="font-bold uppercase tracking-wide bg-background-50/90 rounded px-1 outline-none border border-primary-400"
@@ -118,6 +120,7 @@ export default function ProductDraggableLayer({ layer, stageRef, selected, onSel
                     aria-label="Edit text"
                     title="Edit text"
                     onMouseDown={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       setEditing(true);

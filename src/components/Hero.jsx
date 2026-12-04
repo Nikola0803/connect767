@@ -114,7 +114,7 @@ export default function Hero() {
       </div>
       <div className="relative z-10 w-full translate-y-16 px-4 pb-16 pt-20 sm:translate-y-14 md:translate-y-28 md:px-8 md:pb-12 md:pt-20 lg:px-12">
         <div className="w-full max-w-7xl mx-auto text-center">
-          <h1 className="whitespace-nowrap font-heading text-background-50 text-[clamp(1.2rem,6.2vw,2.05rem)] sm:text-[clamp(2.05rem,4.15vw,4.05rem)] font-semibold leading-[0.98] tracking-[-0.045em] sm:tracking-[-0.035em]">
+          <h1 className="text-balance font-heading text-background-50 text-[clamp(1.2rem,6.2vw,2.05rem)] sm:text-[clamp(2.05rem,4.15vw,4.05rem)] font-semibold leading-[0.98] tracking-[-0.045em] sm:tracking-[-0.035em]">
             Dominica’s <span className="italic text-accent-400">Online Directory</span>
           </h1>
           <p className="mx-auto mt-1.5 max-w-fit font-heading text-background-50 text-[clamp(0.78rem,1.1vw,1rem)] font-semibold leading-[0.98] tracking-[-0.035em]">
@@ -122,7 +122,7 @@ export default function Hero() {
           </p>
           <form onSubmit={handleSubmit} className="mx-auto mt-5 max-w-5xl">
             <div className="flex flex-col rounded-[1.35rem] bg-background-50 p-1.5 shadow-[0_14px_45px_rgba(0,0,0,0.25)] transition-shadow focus-within:shadow-[0_18px_55px_rgba(0,0,0,0.34)] lg:flex-row lg:items-center lg:rounded-full">
-              <div className="flex items-center gap-1 rounded-full bg-background-100 p-1 lg:mr-1 flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-1 rounded-full bg-background-100 p-1 lg:mr-1 lg:flex-nowrap flex-shrink-0">
                 {[
                   { value: "directory", label: "Directory", icon: "ri-map-pin-2-line" },
                   { value: "shop", label: "Shop", icon: "ri-shopping-bag-3-line" },
@@ -132,7 +132,7 @@ export default function Hero() {
                     type="button"
                     aria-pressed={searchScope === scope.value}
                     onClick={() => setSearchScope(scope.value)}
-                    className={`flex-1 lg:flex-none inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-all cursor-pointer ${
+                    className={`flex-1 lg:flex-none inline-flex min-h-11 lg:min-h-10 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-all cursor-pointer ${
                       searchScope === scope.value
                         ? "bg-background-50 text-primary-800 shadow-sm"
                         : "text-foreground-500 hover:text-foreground-800"
@@ -149,7 +149,8 @@ export default function Hero() {
                   aria-label={`Search the ${searchScope}`}
                   className="w-full h-12 sm:h-14 pl-12 sm:pl-14 pr-4 bg-transparent text-foreground-950 placeholder-foreground-500 focus:outline-none font-label text-sm"
                   placeholder={placeholder}
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
                   value={query}
                   role="combobox"
                   aria-autocomplete="list"
@@ -192,8 +193,7 @@ export default function Hero() {
               <div className="flex items-center justify-end gap-2 border-t border-background-200 pt-2 lg:border-t-0 lg:pl-2 lg:pt-0">
                 <Link
                   to="/match"
-                  aria-label="Open AI Matching"
-                  className="inline-flex h-11 w-full min-w-28 items-center justify-center gap-2 rounded-full bg-primary-600 px-5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 focus-visible:ring-offset-2 sm:h-12 lg:w-auto"
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary-600 px-5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 focus-visible:ring-offset-2 sm:min-h-12 lg:w-auto lg:min-w-28"
                 >
                   <i className="ri-sparkling-2-fill" aria-hidden="true" />
                   AI Match

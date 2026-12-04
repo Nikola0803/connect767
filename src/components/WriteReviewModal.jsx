@@ -1,20 +1,25 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { submitReview } from "../data/repository";
 
 function StarPicker({ value, onChange }) {
   const [hover, setHover] = useState(0);
   return (
-    <div className="flex items-center gap-1">
+    <div role="group" aria-label="Your rating" className="grid grid-cols-5 gap-1">
       {[1, 2, 3, 4, 5].map((star) => (
         <button
           key={star}
           type="button"
+          aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
+          aria-pressed={value === star}
           onClick={() => onChange(star)}
-          onMouseEnter={() => setHover(star)}
-          onMouseLeave={() => setHover(0)}
-          className="text-2xl cursor-pointer transition-colors"
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") setHover(star);
+          }}
+          onPointerLeave={() => setHover(0)}
+          className="min-h-11 rounded-lg text-2xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-primary-600"
         >
           <i
+            aria-hidden="true"
             className={`${
               star <= (hover || value) ? "ri-star-fill text-accent-500" : "ri-star-line text-background-400"
             }`}
@@ -27,12 +32,15 @@ function StarPicker({ value, onChange }) {
 
 export function WriteReviewButton({ listingSlug, listingTitle }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
   return (
     <>
       <button
+        ref={trigger}
         type="button"
+        aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-accent-300 text-accent-700 hover:bg-accent-50 transition-colors cursor-pointer whitespace-nowrap"
+        className="inline-flex min-h-11 items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border border-accent-300 text-accent-700 hover:bg-accent-50 transition-colors cursor-pointer"
       >
         <i className="ri-edit-line" />
         Write a Review
@@ -41,7 +49,10 @@ export function WriteReviewButton({ listingSlug, listingTitle }) {
         <WriteReviewModal
           listingSlug={listingSlug}
           listingTitle={listingTitle}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            trigger.current?.focus({ preventScroll: true });
+          }}
         />
       )}
     </>
@@ -49,12 +60,45 @@ export function WriteReviewButton({ listingSlug, listingTitle }) {
 }
 
 export default function WriteReviewModal({ listingSlug, listingTitle, onClose }) {
+  const titleId = useId();
+  const closeButton = useRef(null);
   const [rating, setRating] = useState(0);
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (done) closeButton.current?.focus({ preventScroll: true });
+  }, [done]);
+
+  const handleDialogKeys = (event) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+    }
+    if (event.key !== "Tab") return;
+    const controls = event.currentTarget.querySelectorAll("button:not([disabled]), input, textarea");
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -75,25 +119,33 @@ export default function WriteReviewModal({ listingSlug, listingTitle, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-foreground-950/50 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-foreground-950/50 backdrop-blur-sm"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-background-50 rounded-2xl shadow-xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={handleDialogKeys}
+        className="bg-background-50 rounded-2xl shadow-xl w-full max-w-md max-h-[calc(100vh-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-1rem-max(1rem,env(safe-area-inset-bottom)))] overflow-y-auto overscroll-contain p-4 sm:p-6"
+      >
         <div className="flex items-center justify-between mb-5">
-          <h2 className="font-heading text-xl font-medium text-foreground-950">
+          <h2 id={titleId} className="font-heading text-xl font-medium text-foreground-950 [overflow-wrap:anywhere]">
             Review <span className="text-primary-700">{listingTitle}</span>
           </h2>
           <button
+            ref={closeButton}
             type="button"
+            aria-label="Close review"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-foreground-500 hover:bg-background-100 cursor-pointer"
+            className="size-11 shrink-0 flex items-center justify-center rounded-lg text-foreground-500 hover:bg-background-100 cursor-pointer"
           >
             <i className="ri-close-line text-lg" />
           </button>
         </div>
 
         {done ? (
-          <div className="text-center py-8">
+          <div className="text-center py-8" role="status">
             <div className="w-14 h-14 mx-auto flex items-center justify-center rounded-full bg-primary-100 text-primary-600 mb-4">
               <i className="ri-check-line text-2xl" />
             </div>
@@ -112,9 +164,9 @@ export default function WriteReviewModal({ listingSlug, listingTitle, onClose })
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-semibold text-foreground-800 mb-2">
+              <p className="block text-sm font-semibold text-foreground-800 mb-2">
                 Your rating <span className="text-accent-500">*</span>
-              </label>
+              </p>
               <StarPicker value={rating} onChange={setRating} />
             </div>
             <div>
@@ -123,6 +175,8 @@ export default function WriteReviewModal({ listingSlug, listingTitle, onClose })
               </label>
               <input
                 id="review-name"
+                name="name"
+                autoComplete="name"
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -144,20 +198,20 @@ export default function WriteReviewModal({ listingSlug, listingTitle, onClose })
               />
             </div>
             {error && (
-              <p className="text-xs text-accent-700 font-label">{error}</p>
+              <p role="alert" className="text-xs text-accent-700 font-label">{error}</p>
             )}
-            <div className="flex gap-3 pt-1">
+            <div className="flex flex-wrap gap-3 pt-1">
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 px-4 py-2.5 rounded-lg border border-background-300 text-sm font-semibold text-foreground-700 hover:bg-background-100 cursor-pointer transition-colors"
+                className="min-h-11 flex-1 px-4 py-2.5 rounded-lg border border-background-300 text-sm font-semibold text-foreground-700 hover:bg-background-100 cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex-1 px-4 py-2.5 rounded-lg bg-primary-500 text-background-50 text-sm font-semibold hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                className="min-h-11 flex-1 px-4 py-2.5 rounded-lg bg-primary-500 text-background-50 text-sm font-semibold hover:bg-primary-600 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 {submitting ? "Submitting…" : "Submit Review"}
               </button>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { productTypes as fallbackProductTypes, garmentColorPalette as fallbackColorPalette, fontOptions } from "../data/customizer";
 import { getProductTypes, submitProductCustomOrder } from "../data/repository";
@@ -12,6 +12,33 @@ import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 
 const Product3DStage = lazy(() => import("../components/product-customizer/garment3d/Product3DStage"));
 const DesignCapture = lazy(() => import("../components/product-customizer/garment3d/DesignCapture"));
+
+function supportsWebGL2() {
+  try {
+    const context = document.createElement("canvas").getContext("webgl2");
+    if (!context) return false;
+    context.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+class ProductPreviewBoundary extends Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onUnavailable();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /**
  * Rebuilt as a plain 3-step flow — pick a product, design it (color, text,
@@ -74,7 +101,31 @@ export default function ProductCustomizerPage() {
   // ---------- 3D preview ----------
   const [stageMode, setStageMode] = useState("edit");
   const [textures, setTextures] = useState({});
-  const handleTextureUpdate = (key, canvas) => setTextures((t) => ({ ...t, [key]: canvas }));
+  const [lowPowerPreview, setLowPowerPreview] = useState(false);
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
+  const handleTextureUpdate = useCallback((key, canvas) => setTextures((t) => ({ ...t, [key]: canvas })), []);
+  const showFlatEditor = () => {
+    setTextures({});
+    setStageMode("edit");
+  };
+  const handlePreviewUnavailable = useCallback(() => {
+    setTextures({});
+    setStageMode("edit");
+    setPreviewUnavailable(true);
+  }, []);
+  const togglePreview = () => {
+    if (stageMode === "3d") {
+      showFlatEditor();
+      return;
+    }
+    if (!supportsWebGL2()) {
+      handlePreviewUnavailable();
+      return;
+    }
+    setLowPowerPreview(Boolean(window.matchMedia?.("(pointer: coarse), (prefers-reduced-motion: reduce)").matches));
+    setPreviewUnavailable(false);
+    setStageMode("3d");
+  };
 
   const [quantity, setQuantity] = useState(12);
   const [sizes, setSizes] = useState("");
@@ -102,6 +153,8 @@ export default function ProductCustomizerPage() {
     setColor((next.colorPalette || fallbackColorPalette)[0] || "#ffffff");
     setLayers([]);
     setSelectedLayerId(null);
+    showFlatEditor();
+    setPreviewUnavailable(false);
     setStep("design");
   };
 
@@ -109,6 +162,8 @@ export default function ProductCustomizerPage() {
     setProductType(null);
     setLayers([]);
     setSelectedLayerId(null);
+    showFlatEditor();
+    setPreviewUnavailable(false);
     setStep("design");
   };
 
@@ -272,9 +327,9 @@ export default function ProductCustomizerPage() {
         </div>
 
         {/* Main content area */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden overscroll-contain">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden overscroll-contain">
           {/* Left: Color & text/logo options */}
-          <div className="order-2 md:order-1 w-full md:w-64 flex-shrink-0 bg-background-900 border-t md:border-t-0 md:border-r border-background-800 overflow-visible md:overflow-y-auto p-4 md:p-6">
+          <div className="order-2 lg:order-1 w-full lg:w-64 flex-shrink-0 bg-background-900 border-t lg:border-t-0 lg:border-r border-background-800 overflow-visible lg:overflow-y-auto p-4 lg:p-6">
             <SimpleDesignPanel
               colorPalette={colorPalette}
               color={color}
@@ -290,15 +345,16 @@ export default function ProductCustomizerPage() {
           </div>
 
           {/* Center: Canvas */}
-          <div className="order-1 min-h-[55dvh] w-full flex flex-col items-center justify-center gap-3 p-3 sm:min-h-[500px] sm:gap-4 sm:p-5 md:order-2 md:min-h-0 md:flex-1 md:p-6">
+          <div className="order-1 min-h-[55dvh] w-full shrink-0 flex flex-col items-center justify-center gap-3 p-3 sm:min-h-[500px] sm:gap-4 sm:p-5 lg:order-2 lg:min-h-0 lg:flex-1 lg:shrink lg:p-6">
             {product.placements.length > 1 && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label="Garment views">
                 {product.placements.map((p) => (
                   <button
                     key={p.key}
                     type="button"
+                    aria-pressed={view === p.key}
                     onClick={() => setView(p.key)}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                    className={`min-h-11 lg:min-h-8 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
                       view === p.key
                         ? "bg-primary-500 text-background-50"
                         : "bg-background-800 text-background-300 hover:bg-background-700"
@@ -325,23 +381,27 @@ export default function ProductCustomizerPage() {
                 onUploadDrop={handleNewUpload}
               />
             ) : (
-              <Suspense fallback={<div className="grid h-full place-items-center text-sm text-foreground-500">Loading 3D preview…</div>}>
-                <Product3DStage productType={product} color={color} textures={textures} fullscreen={true} />
-              </Suspense>
+              <ProductPreviewBoundary onUnavailable={handlePreviewUnavailable}>
+                <Suspense fallback={<div role="status" className="grid min-h-40 place-items-center text-sm text-background-400">Loading 3D preview…</div>}>
+                  <Product3DStage productType={product} color={color} textures={textures} fullscreen lowPower={lowPowerPreview} onUnavailable={handlePreviewUnavailable} />
+                  <DesignCapture layers={layers} placements={product.placements} onTextureUpdate={handleTextureUpdate} />
+                </Suspense>
+              </ProductPreviewBoundary>
             )}
 
+            {previewUnavailable && <p role="status" className="max-w-xs text-center text-sm text-background-300">3D preview is unavailable. You can continue in the 2D editor with your design.</p>}
             <button
               type="button"
-              onClick={() => setStageMode((m) => (m === "edit" ? "3d" : "edit"))}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-primary-600 text-background-50 hover:bg-primary-700 transition-colors"
+              onClick={togglePreview}
+              className="inline-flex min-h-11 items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-primary-600 text-background-50 hover:bg-primary-700 transition-colors"
             >
-              <i className={stageMode === "edit" ? "ri-3d-cube-sphere-line" : "ri-edit-2-line"} />
+              <i className={stageMode === "edit" ? "ri-3d-cube-sphere-line" : "ri-edit-2-line"} aria-hidden="true" />
               {stageMode === "edit" ? "3D View" : "Edit"}
             </button>
           </div>
 
           {/* Right: Layer controls & order button */}
-          <div className="order-3 w-full md:w-64 flex-shrink-0 bg-background-900 border-t md:border-t-0 md:border-l border-background-800 overflow-visible md:overflow-y-auto p-4 md:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col">
+          <div className="order-3 w-full lg:w-64 flex-shrink-0 bg-background-900 border-t lg:border-t-0 lg:border-l border-background-800 overflow-visible lg:overflow-y-auto p-4 lg:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col">
             <div className="flex-1">
               {selectedLayer && stageMode === "edit" ? (
                 <div className="space-y-4">
@@ -381,9 +441,6 @@ export default function ProductCustomizerPage() {
           </div>
         </div>
 
-        <Suspense fallback={null}>
-          <DesignCapture layers={layers} placements={product.placements} onTextureUpdate={handleTextureUpdate} />
-        </Suspense>
       </div>
     );
   }
@@ -457,6 +514,7 @@ export default function ProductCustomizerPage() {
             <Input
               id="quote-email"
               type="email"
+              autoComplete="email"
               placeholder="you@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

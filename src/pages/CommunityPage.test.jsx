@@ -115,12 +115,12 @@ describe("CommunityPage composer menus", () => {
     });
     render(<MemoryRouter><CommunityPage /></MemoryRouter>);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Show Holiday services in the community feed" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Holiday services/ }));
     expect(screen.getByRole("button", { name: "Feed view: Trending" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Post type: Offers" })).toBeInTheDocument();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show #ShopLocal767 in the community feed" }));
+    fireEvent.click(screen.getByRole("button", { name: /^#ShopLocal767/ }));
     expect(screen.getByRole("button", { name: "Post type: Latest" })).toBeInTheDocument();
   });
 
@@ -141,7 +141,7 @@ describe("CommunityPage composer menus", () => {
 
   it("brands every shared post header with the official community favicon link", async () => {
     render(<MemoryRouter><CommunityPage /></MemoryRouter>);
-    const brandLink = await screen.findByRole("link", { name: "Connect767 Community Feed" });
+    const brandLink = await screen.findByRole("link", { name: "Connect767.com Community Feed" });
     expect(brandLink).toHaveAttribute("href", "/community");
     expect(brandLink).toHaveClass("focus-visible:ring-2");
     expect(brandLink).toHaveTextContent(".com");

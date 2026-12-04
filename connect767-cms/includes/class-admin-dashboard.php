@@ -100,9 +100,10 @@ class C767_Admin_Dashboard
         ]);
         ?>
         <div class="wrap">
-            <h1>Booking Payouts</h1>
+            <h1 id="c767-booking-payouts-title">Booking Payouts</h1>
             <p class="description">Connect767 retains the recorded 10% service fee. Process only the owner's 90% balance using the verified private destination below.</p>
-            <table class="widefat striped" style="margin-top:18px">
+            <div role="region" aria-labelledby="c767-booking-payouts-title" tabindex="0" style="max-width:100%;overflow-x:auto;margin-top:18px">
+            <table class="widefat striped" style="min-width:680px;overflow-wrap:anywhere">
                 <thead><tr><th>Booking</th><th>Listing owner</th><th>Accounting</th><th>Private payout destination</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                 <?php if (empty($booking_ids)) : ?>
@@ -137,7 +138,7 @@ class C767_Admin_Dashboard
                                 <?php wp_nonce_field('c767_update_booking_payout'); ?>
                                 <input type="hidden" name="c767_payout_action" value="1">
                                 <input type="hidden" name="booking_id" value="<?php echo esc_attr($booking_id); ?>">
-                                <select name="payout_status"><option value="processing">Mark processing</option><option value="paid">Mark paid</option></select>
+                                <select name="payout_status" aria-label="<?php echo esc_attr(sprintf('Payout status for booking %d', $booking_id)); ?>"><option value="processing">Mark processing</option><option value="paid">Mark paid</option></select>
                                 <button type="submit" class="button button-primary">Update</button>
                             </form>
                         </td>
@@ -145,6 +146,7 @@ class C767_Admin_Dashboard
                 <?php endforeach; endif; ?>
                 </tbody>
             </table>
+            </div>
         </div>
         <?php
     }
@@ -191,7 +193,7 @@ class C767_Admin_Dashboard
         ]);
         ?>
         <div class="wrap">
-            <h1>Storefront Payouts</h1>
+            <h1 id="c767-storefront-payouts-title">Storefront Payouts</h1>
             <p class="description">Connect767 retains 10% of each product price. Shipping is passed through in full. Process only the recorded owner payout.</p>
             <div class="card" style="max-width:760px;margin-top:18px;padding:18px 22px">
                 <h2 style="margin-top:0">Automated Stripe Connect payouts</h2>
@@ -203,7 +205,8 @@ class C767_Admin_Dashboard
                     <p><button type="submit" class="button button-primary">Save payout setting</button></p>
                 </form>
             </div>
-            <table class="widefat striped" style="margin-top:18px">
+            <div role="region" aria-labelledby="c767-storefront-payouts-title" tabindex="0" style="max-width:100%;overflow-x:auto;margin-top:18px">
+            <table class="widefat striped" style="min-width:680px;overflow-wrap:anywhere">
                 <thead><tr><th>Order</th><th>Listing owner</th><th>Accounting</th><th>Private payout destination</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                 <?php if (empty($order_ids)) : ?>
@@ -242,7 +245,7 @@ class C767_Admin_Dashboard
                                 <?php wp_nonce_field('c767_update_storefront_payout'); ?>
                                 <input type="hidden" name="c767_storefront_payout_action" value="1">
                                 <input type="hidden" name="order_id" value="<?php echo esc_attr($order_id); ?>">
-                                <select name="payout_status"><option value="processing">Mark processing</option><option value="paid">Mark paid</option></select>
+                                <select name="payout_status" aria-label="<?php echo esc_attr(sprintf('Payout status for order %d', $order_id)); ?>"><option value="processing">Mark processing</option><option value="paid">Mark paid</option></select>
                                 <button type="submit" class="button button-primary">Update</button>
                             </form>
                         </td>
@@ -250,6 +253,7 @@ class C767_Admin_Dashboard
                 <?php endforeach; endif; ?>
                 </tbody>
             </table>
+            </div>
         </div>
         <?php
     }

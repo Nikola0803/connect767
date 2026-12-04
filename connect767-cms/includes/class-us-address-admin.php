@@ -580,7 +580,9 @@ class C767_US_Address_Admin
         $reviews = new WP_Query([
             'post_type' => self::REVIEW_TYPE, 'post_status' => 'private', 'posts_per_page' => 20, 'paged' => $page,
         ]);
-        echo '<h2>Customer review requests</h2><table class="widefat striped"><thead><tr><th>Request</th><th>Customer address</th><th>Decision</th></tr></thead><tbody>';
+        echo '<h2 id="c767-address-review-title">Customer review requests</h2>';
+        echo '<div role="region" aria-labelledby="c767-address-review-title" tabindex="0" style="max-width:100%;overflow-x:auto">';
+        echo '<table class="widefat striped" style="min-width:560px;overflow-wrap:anywhere"><thead><tr><th>Request</th><th>Customer address</th><th>Decision</th></tr></thead><tbody>';
         if (!$reviews->posts) {
             echo '<tr><td colspan="3">There are no address review requests.</td></tr>';
         }
@@ -598,7 +600,7 @@ class C767_US_Address_Admin
             }
             echo '</td></tr>';
         }
-        echo '</tbody></table>';
+        echo '</tbody></table></div>';
         if ($page > 1) {
             echo '<p><a href="' . esc_url(add_query_arg('review_page', $page - 1)) . '">Previous reviews</a></p>';
         }

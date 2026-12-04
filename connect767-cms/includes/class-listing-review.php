@@ -240,7 +240,7 @@ class C767_Listing_Review
         ]);
         ?>
         <div class="wrap">
-            <h1>Review Listings</h1>
+            <h1 id="c767-review-listings-title">Review Listings</h1>
             <p class="description">Businesses submitted through the Add Listing wizard land here
                 before they appear in the public directory.</p>
 
@@ -251,7 +251,8 @@ class C767_Listing_Review
             <?php if (empty($pending)) : ?>
                 <div class="notice notice-info"><p>Nothing waiting for review right now.</p></div>
             <?php else : ?>
-                <table class="widefat striped">
+                <div role="region" aria-labelledby="c767-review-listings-title" tabindex="0" style="max-width:100%;overflow-x:auto">
+                <table class="widefat striped" style="min-width:760px;overflow-wrap:anywhere">
                     <thead>
                         <tr>
                             <th>Business</th>
@@ -332,6 +333,7 @@ class C767_Listing_Review
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             <?php endif; ?>
         </div>
 

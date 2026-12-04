@@ -326,14 +326,14 @@ export default function BookingForm({
         <form onSubmit={handleSubmit}>
           <div className="space-y-3">
             <FormField label="Your name" htmlFor="booking-name" required>
-              <Input id="booking-name" value={form.name} onChange={update("name")} placeholder="Full name" required />
+              <Input id="booking-name" name="name" autoComplete="name" value={form.name} onChange={update("name")} placeholder="Full name" required />
             </FormField>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField label="Email" htmlFor="booking-email" required>
-                <Input id="booking-email" type="email" value={form.email} onChange={update("email")} placeholder="you@email.com" required />
+                <Input id="booking-email" name="email" type="email" autoComplete="email" value={form.email} onChange={update("email")} placeholder="you@email.com" required />
               </FormField>
               <FormField label="Phone" htmlFor="booking-phone" required>
-                <Input id="booking-phone" type="tel" value={form.phone} onChange={update("phone")} placeholder="+1 (767) 555-0100" required />
+                <Input id="booking-phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update("phone")} placeholder="+1 (767) 555-0100" required />
               </FormField>
             </div>
             <BookingPriceCalendar
@@ -452,7 +452,7 @@ export default function BookingForm({
                   >
                     Paid Booking Terms
                   </a>
-                  <span className="text-accent-600" aria-label="required"> *</span>
+                  <span className="text-accent-600" aria-hidden="true"> *</span>
                   {!termsAccepted && <span className="mt-1 block text-[11px] font-semibold text-accent-700">Required before continuing to payment.</span>}
                 </span>
               </label>

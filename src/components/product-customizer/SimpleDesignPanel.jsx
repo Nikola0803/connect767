@@ -36,20 +36,20 @@ export default function SimpleDesignPanel({
             onClick={onAddText}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 border-primary-500 bg-primary-500/20 text-sm font-semibold text-primary-300 hover:bg-primary-500/30 transition-colors cursor-pointer"
           >
-            <i className="ri-add-line" />
+            <i className="ri-add-line" aria-hidden="true" />
             Add text
           </button>
-          <p className="text-xs text-background-400 font-label mt-2">Double-click to edit text</p>
+          <p className="text-xs text-background-400 font-label mt-2">Select text and use the pencil button to edit.</p>
         </div>
       )}
 
       {/* Upload logo */}
       {allowLogo && (
         <div>
-          <label className="flex flex-col items-center justify-center gap-2 w-full py-4 rounded-lg border-2 border-dashed border-background-600 hover:border-primary-500 hover:bg-primary-500/10 cursor-pointer transition-colors text-center mb-3">
+          <label className="flex flex-col items-center justify-center gap-2 w-full py-4 rounded-lg border-2 border-dashed border-background-600 hover:border-primary-500 hover:bg-primary-500/10 focus-within:ring-2 focus-within:ring-primary-400 cursor-pointer transition-colors text-center mb-3">
             <i className="ri-upload-cloud-2-line text-xl text-background-400" />
             <span className="text-xs text-background-300 font-label">Upload logo (PNG/SVG)</span>
-            <input type="file" accept="image/*" className="hidden" onChange={onUploadNew} />
+            <input type="file" accept="image/*" className="sr-only" onChange={onUploadNew} />
           </label>
 
           {/* Recent uploads */}

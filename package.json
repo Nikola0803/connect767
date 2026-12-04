@@ -14,6 +14,8 @@
     "preview": "vite preview",
     "pretest": "node scripts/build-icon-font.mjs",
     "test": "vitest run",
+    "pretest:mobile": "node scripts/build-icon-font.mjs",
+    "test:mobile": "playwright test",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -31,6 +33,8 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
     "@types/react": "^19.2.17",

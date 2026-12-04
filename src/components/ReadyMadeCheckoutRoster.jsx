@@ -306,8 +306,8 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
         <div className="mt-4 space-y-2">
           {roster.map((row) => (
             <div key={row.id} className="flex items-center gap-3 rounded-xl border border-background-200 bg-background-100/40 px-3 py-2 text-xs">
-              <div className="min-w-0 flex-1"><strong className="text-foreground-900">{row.name}</strong>{row.number && ` #${row.number}`}<span className="block text-foreground-500">{row.shirtSize} top · {row.bottomSize} bottom · {row.sleeve} sleeve · Qty {row.quantity}</span></div>
-              <button type="button" aria-label={`Remove ${row.name}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-accent-600 hover:bg-accent-50" onClick={() => setRoster((current) => current.filter((item) => item.id !== row.id))}><i className="ri-delete-bin-line" /></button>
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><strong className="text-foreground-900">{row.name}</strong>{row.number && ` #${row.number}`}<span className="block text-foreground-500">{row.shirtSize} top · {row.bottomSize} bottom · {row.sleeve} sleeve · Qty {row.quantity}</span></div>
+              <button type="button" aria-label={`Remove ${row.name}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-accent-600 hover:bg-accent-50 sm:h-9 sm:w-9" onClick={() => setRoster((current) => current.filter((item) => item.id !== row.id))}><i className="ri-delete-bin-line" /></button>
             </div>
           ))}
         </div>
@@ -321,13 +321,20 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
         {extras.supporterEnabled && (
           <div className="mt-4 space-y-2 border-t border-background-200 pt-4">
             {(extras.supporterJerseys || []).map((row, index) => (
-              <div key={`${index}-${row.size}`} className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.5rem] gap-2">
-                <div className="grid min-w-0 grid-cols-2 gap-2">
+              <div key={index} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem_2.5rem]">
+                <label className="min-w-0 text-xs font-semibold text-foreground-700">
+                  <span className="mb-1 block sm:sr-only">Size</span>
                   <Select aria-label={`Supporter jersey size ${index + 1}`} value={sizes.includes(row.size) ? row.size : "M"} onChange={(event) => updateSupporterRow(index, "size", event.target.value)}>{sizes.map((size) => <option key={size} disabled={(extras.supporterJerseys || []).some((other, rowIndex) => rowIndex !== index && other.size === size)}>{size}</option>)}</Select>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-foreground-700">
+                  <span className="mb-1 block sm:sr-only">Sleeve</span>
                   <Select aria-label={`Supporter jersey sleeve ${index + 1}`} value={row.sleeve === "Long" ? "Long" : "Short"} onChange={(event) => updateSupporterRow(index, "sleeve", event.target.value)}><option>Short</option><option>Long</option></Select>
-                </div>
-                <Input aria-label={`Supporter jersey quantity ${index + 1}`} type="number" min="1" max="99" value={row.quantity} onChange={(event) => updateSupporterRow(index, "quantity", event.target.value)} />
-                <button type="button" aria-label={`Remove supporter jersey size ${row.size}`} className="rounded-lg text-accent-600 hover:bg-accent-50" onClick={() => setExtras((current) => { const supporterJerseys = (current.supporterJerseys || []).filter((_, rowIndex) => rowIndex !== index); return { ...current, supporterEnabled: supporterJerseys.length > 0, supporterJerseys }; })}><i className="ri-delete-bin-line" /></button>
+                </label>
+                <label className="min-w-0 text-xs font-semibold text-foreground-700">
+                  <span className="mb-1 block sm:sr-only">Quantity</span>
+                  <Input aria-label={`Supporter jersey quantity ${index + 1}`} type="number" inputMode="numeric" min="1" max="99" value={row.quantity} onChange={(event) => updateSupporterRow(index, "quantity", event.target.value)} />
+                </label>
+                <button type="button" aria-label={`Remove supporter jersey size ${row.size}`} className="h-11 w-11 justify-self-end rounded-lg text-accent-600 hover:bg-accent-50 sm:w-full" onClick={() => setExtras((current) => { const supporterJerseys = (current.supporterJerseys || []).filter((_, rowIndex) => rowIndex !== index); return { ...current, supporterEnabled: supporterJerseys.length > 0, supporterJerseys }; })}><i className="ri-delete-bin-line" /></button>
               </div>
             ))}
             {(extras.supporterJerseys || []).length < sizes.length && <button type="button" className="text-xs font-bold text-primary-700" onClick={() => setExtras((current) => { const nextSize = sizes.find((size) => !(current.supporterJerseys || []).some((row) => row.size === size)); return { ...current, supporterJerseys: [...(current.supporterJerseys || []), { size: nextSize || "M", sleeve: "Short", quantity: 1 }] }; })}>+ Add Another Size</button>}
@@ -339,9 +346,9 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
 
       {extrasStatus.requiredSocks > 0 && (
         <div className={`mt-4 rounded-2xl border p-4 ${attempted && !extrasStatus.socksValid ? "border-accent-400 bg-accent-50" : "border-background-200 bg-white"}`}>
-          <div className="flex items-center justify-between gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_6rem]">
             <span><strong className="block text-sm text-foreground-900">Socks</strong><span className="text-xs text-foreground-500">{extrasStatus.requiredSocks} included with the full-uniform order. Additional pairs are ${EXTRA_SOCK_PRICE.toFixed(2)} each.</span></span>
-            <label className="w-24 text-xs font-semibold text-foreground-700">Quantity<Input className="mt-1" aria-label="Sock quantity" data-roster-control="socks" error={attempted && !extrasStatus.socksValid} aria-describedby={attempted && !extrasStatus.socksValid ? `${hintId}-socks` : undefined} type="number" min={extrasStatus.requiredSocks} max="999" value={extrasStatus.socksQuantity} onChange={(event) => setExtras((current) => ({ ...current, socksQuantity: event.target.value }))} /></label>
+            <label className="text-xs font-semibold text-foreground-700">Quantity<Input className="mt-1" aria-label="Sock quantity" data-roster-control="socks" error={attempted && !extrasStatus.socksValid} aria-describedby={attempted && !extrasStatus.socksValid ? `${hintId}-socks` : undefined} type="number" inputMode="numeric" min={extrasStatus.requiredSocks} max="999" value={extrasStatus.socksQuantity} onChange={(event) => setExtras((current) => ({ ...current, socksQuantity: event.target.value }))} /></label>
           </div>
           {extrasStatus.extraSocks > 0 && <div className="mt-3 flex justify-between border-t border-background-200 pt-3 text-sm font-semibold"><span>{extrasStatus.extraSocks} Extra Pair{extrasStatus.extraSocks === 1 ? "" : "s"} × ${EXTRA_SOCK_PRICE.toFixed(2)}</span><span>${extrasStatus.extraSocksTotal.toFixed(2)}</span></div>}
           {attempted && !extrasStatus.socksValid && <p id={`${hintId}-socks`} role="alert" className="mt-2 text-xs font-semibold text-accent-800">Sock quantity must be at least {extrasStatus.requiredSocks}.</p>}

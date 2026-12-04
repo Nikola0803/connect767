@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import ProductCard from "../components/ProductCard";
 import Studio from "../components/Studio";
@@ -33,6 +33,7 @@ export default function ShopPage() {
   const [activeCategory, setActiveCategory] = useState(urlCategory);
   const [readyMadeCategory, setReadyMadeCategory] = useState("all");
   const [sort, setSort] = useState("featured");
+  const searchInput = useRef(null);
   const { addItem } = useCart();
 
   const { data: products, loading, error, reload } = useAsync(() => getProducts(), []);
@@ -157,8 +158,9 @@ export default function ShopPage() {
             <div className="relative flex-1 min-w-0">
               <i className="ri-search-line absolute left-4 top-1/2 -translate-y-1/2 text-primary-700 text-lg pointer-events-none" />
               <input
+                ref={searchInput}
                 aria-label="Search shop products"
-                className="w-full h-12 pl-12 pr-11 rounded-xl border border-background-300/80 bg-white text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 focus:ring-4 focus:ring-primary-100/70 font-label text-sm transition-all"
+                className="w-full h-12 pl-12 pr-12 rounded-xl border border-background-300/80 bg-white text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 focus:ring-4 focus:ring-primary-100/70 font-label text-sm transition-all [&::-webkit-search-cancel-button]:hidden"
                 placeholder="What are you looking for?"
                 type="search"
                 value={search}
@@ -168,8 +170,8 @@ export default function ShopPage() {
                 <button
                   type="button"
                   aria-label="Clear product search"
-                  onClick={() => setSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-foreground-400 hover:text-foreground-800 hover:bg-background-100 cursor-pointer transition-colors"
+                  onClick={() => { setSearch(""); searchInput.current?.focus(); }}
+                  className="absolute right-0.5 top-1/2 h-11 w-11 -translate-y-1/2 cursor-pointer rounded-full text-foreground-400 transition-colors hover:bg-background-100 hover:text-foreground-800 sm:right-3 sm:h-7 sm:w-7"
                 >
                   <i className="ri-close-line" />
                 </button>
@@ -190,7 +192,7 @@ export default function ShopPage() {
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => isReadyMadePage ? setReadyMadeCategory(cat.slug) : setActiveCategory(cat.slug)}
-                  className={`inline-flex h-9 items-center gap-2 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
+                  className={`inline-flex h-11 shrink-0 items-center gap-2 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-all sm:h-9 ${
                     isActive
                       ? "bg-primary-600 text-background-50 shadow-sm"
                       : "bg-background-100 text-foreground-700 hover:bg-primary-50 hover:text-primary-800"
@@ -205,7 +207,7 @@ export default function ShopPage() {
               <button
                 type="button"
                 onClick={clearFilters}
-                className="inline-flex h-9 items-center gap-1.5 px-3 text-xs font-semibold text-accent-700 hover:bg-accent-50 rounded-full cursor-pointer whitespace-nowrap transition-colors"
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 px-3 text-xs font-semibold text-accent-700 hover:bg-accent-50 rounded-full cursor-pointer whitespace-nowrap transition-colors sm:h-9"
               >
                 <i className="ri-close-circle-line" />
                 Clear
@@ -244,7 +246,7 @@ export default function ShopPage() {
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
-                className="appearance-none h-10 min-w-44 pl-3.5 pr-9 rounded-full border border-background-300 bg-background-50 text-xs font-semibold text-foreground-700 focus:outline-none focus:border-primary-400 cursor-pointer"
+                className="h-11 w-full min-w-0 appearance-none rounded-full border border-background-300 bg-background-50 pl-3.5 pr-9 text-xs font-semibold text-foreground-700 focus:border-primary-400 focus:outline-none sm:h-10 sm:w-auto sm:min-w-44 cursor-pointer"
               >
                 {sortOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>

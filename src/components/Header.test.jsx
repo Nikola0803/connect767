@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { CartProvider } from "../hooks/useCart";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Header, { AccountAvatar } from "./Header";
 
 it("keeps five mobile destinations outside the blurred header and retains Saved in the menu", () => {
@@ -27,6 +27,23 @@ it("does not mark Shop active while the Ready-Made storefront is selected", () =
   expect(within(quickNavigation).getByRole("link", { name: "Shop" })).not.toHaveAttribute("aria-current");
 });
 
+it("unlocks page scrolling when the open navigation crosses into the desktop layout", () => {
+  const desktop = new EventTarget();
+  vi.stubGlobal("matchMedia", () => desktop);
+  document.body.style.overflow = "auto";
+  try {
+    render(<MemoryRouter><CartProvider><Header /></CartProvider></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(document.body.style.overflow).toBe("hidden");
+    act(() => desktop.dispatchEvent(Object.assign(new Event("change"), { matches: true })));
+    expect(screen.queryByRole("navigation", { name: "Mobile menu" })).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("auto");
+  } finally {
+    document.body.style.overflow = "";
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps Saved and Messages only in the signed-in profile menu on desktop", async () => {
   localStorage.setItem("c767_auth_token", "test-token");
   localStorage.setItem("c767_auth_user", JSON.stringify({
@@ -36,11 +53,20 @@ it("keeps Saved and Messages only in the signed-in profile menu on desktop", asy
 
   render(<MemoryRouter><CartProvider><Header /></CartProvider></MemoryRouter>);
 
+  const account = screen.getByRole("button", { name: "Account menu" });
+  expect(account).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(account);
   await waitFor(() => {
     expect(screen.getAllByRole("link", { name: "Saved", exact: true })).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "Messages", exact: true })).toHaveLength(1);
   });
   expect(screen.queryByRole("link", { name: "Saved listings" })).not.toBeInTheDocument();
+  expect(account).toHaveAttribute("aria-expanded", "true");
+  const saved = screen.getByRole("link", { name: "Saved", exact: true });
+  saved.focus();
+  fireEvent.keyDown(saved, { key: "Escape" });
+  expect(account).toHaveFocus();
+  expect(account).toHaveAttribute("aria-expanded", "false");
 
   localStorage.clear();
 });

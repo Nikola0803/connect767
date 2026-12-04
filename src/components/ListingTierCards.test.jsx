@@ -59,8 +59,8 @@ describe("ListingTierCards", () => {
       </MemoryRouter>,
     );
 
-    const freeDetails = screen.getByRole("button", { name: "View Free Listing plan details" });
-    const classifiedDetails = screen.getByRole("button", { name: "View Classified plan details" });
+    const freeDetails = screen.getByRole("button", { name: "View plan details for Free Listing" });
+    const classifiedDetails = screen.getByRole("button", { name: "View plan details for Classified" });
 
     fireEvent.click(freeDetails);
     expect(freeDetails).toHaveAttribute("aria-expanded", "true");
@@ -83,7 +83,7 @@ describe("ListingTierCards", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select Classified" }));
     expect(onSelect).toHaveBeenCalledWith("classified");
 
-    fireEvent.click(screen.getByRole("button", { name: "View Free Listing plan details" }));
+    fireEvent.click(screen.getByRole("button", { name: "View plan details for Free Listing" }));
     expect(onSelect).toHaveBeenCalledWith("free");
   });
 });

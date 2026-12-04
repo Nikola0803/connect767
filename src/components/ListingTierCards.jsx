@@ -47,7 +47,7 @@ const listingTierPlans = {
 function PlanAction({ planKey, plan, selected, onSelect }) {
   const className = `mt-auto inline-flex w-full items-center justify-center gap-3 rounded-lg px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
     planKey === "classified"
-      ? "bg-accent-500 hover:bg-accent-600 focus-visible:ring-accent-400"
+      ? "bg-accent-600 hover:bg-accent-700 focus-visible:ring-accent-500"
       : "bg-primary-950 hover:bg-primary-900 focus-visible:ring-primary-600"
   }`;
 
@@ -102,7 +102,7 @@ function FullTierCard({ planKey, selected, onSelect }) {
       } ${onSelect ? "cursor-pointer" : ""} ${selected ? "ring-2 ring-primary-500 ring-offset-2" : "hover:-translate-y-1 hover:shadow-[0_20px_48px_rgba(49,77,62,0.12)]"}`}
     >
       {isClassified && (
-        <span className="absolute right-5 top-5 inline-flex items-center rounded-full bg-accent-500 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm">
+        <span className="absolute right-5 top-5 inline-flex items-center rounded-full bg-accent-600 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm">
           Most Popular
         </span>
       )}
@@ -206,10 +206,9 @@ function CompactTierCard({ planKey, selected, onSelect }) {
           }}
           aria-expanded={detailsOpen}
           aria-controls={detailsId}
-          aria-label={`View ${plan.title} plan details`}
-          className="pointer-events-auto flex w-full cursor-pointer items-center justify-between text-xs font-semibold text-primary-800"
+          className="pointer-events-auto flex min-h-11 w-full cursor-pointer items-center justify-between text-xs font-semibold text-primary-800 sm:min-h-0"
         >
-          View plan details
+          <span>View plan details<span className="sr-only"> for {plan.title}</span></span>
           <i className={`ri-arrow-down-s-line text-base transition-transform ${detailsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>
         {detailsOpen && (

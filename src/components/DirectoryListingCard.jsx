@@ -81,8 +81,8 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false }) {
 
   return (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-[min(100%,5.75rem)] flex-1">
           <div className="flex items-center gap-2">
             <span className="h-1.5 w-1.5 rounded-full bg-accent-500" aria-hidden="true" />
             <p
@@ -124,15 +124,15 @@ function ListingHighlights({ listing }) {
     ? String(listing.yearsExperience)
     : "Not provided";
   return (
-    <div data-testid="listing-highlights" className="mt-2 grid min-h-[3.45rem] grid-cols-[0.7fr_1.3fr] items-stretch gap-1.5">
-      <div className="flex min-w-0 flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
+    <div data-testid="listing-highlights" className="mt-2 flex min-h-[3.45rem] flex-wrap items-stretch gap-1.5">
+      <div className="flex min-w-[min(100%,4.75rem)] flex-[0.7] flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
         <span className="block text-[8px] font-semibold uppercase tracking-[0.08em] text-foreground-500">Experience</span>
         <span className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold leading-tight text-foreground-800" title={experience}>
           <i className="ri-briefcase-line text-primary-700 flex-shrink-0" />
           {experience}
         </span>
       </div>
-      <div className="flex min-w-0 flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
+      <div className="flex min-w-[min(100%,6rem)] flex-[1.3] flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
         <span className="block text-[8px] font-semibold uppercase tracking-[0.1em] text-foreground-500">Industry</span>
         <span className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold leading-tight text-foreground-800" title={industryLabel(listing)}>
           <i className="ri-building-line text-primary-700 flex-shrink-0" />
@@ -238,8 +238,8 @@ export default function DirectoryListingCard({
             <ListingHighlights listing={listing} />
             <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-background-200/70 pt-4">
               <div className="flex flex-wrap items-center gap-3"><RatingSignal listing={listing} /><BookingSignal listing={listing} /></div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3.5 py-2 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800 whitespace-nowrap">
-                View profile <i className="ri-arrow-right-line" />
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-700 px-3.5 py-2 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800">
+                <span>View profile</span> <i className="ri-arrow-right-line shrink-0" />
               </span>
             </div>
           </div>
@@ -264,10 +264,10 @@ export default function DirectoryListingCard({
           <div data-testid="listing-booking-row" className="mt-2 flex min-h-7 items-start">
             {listing.bookingEnabled && <BookingSignal listing={listing} />}
           </div>
-          <div className="mt-2 flex items-center justify-between gap-3 border-t border-background-200/70 pt-3">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-background-200/70 pt-3">
             <RatingSignal listing={listing} />
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800 whitespace-nowrap">
-              View profile <i className="ri-arrow-right-line" />
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800">
+              <span>View profile</span> <i className="ri-arrow-right-line shrink-0" />
             </span>
           </div>
         </div>

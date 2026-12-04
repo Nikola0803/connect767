@@ -80,7 +80,7 @@ const ProductStage = forwardRef(function ProductStage(
           <label
             className={`absolute inset-[22%] rounded-sm flex items-center justify-center text-center transition-colors ${
               isEmpty
-                ? "border-2 border-dashed border-primary-300/70 bg-primary-50/20 hover:bg-primary-50/40 cursor-pointer"
+                ? "border-2 border-dashed border-primary-300/70 bg-primary-50/20 hover:bg-primary-50/40 focus-within:ring-2 focus-within:ring-primary-500 cursor-pointer"
                 : "border border-dashed border-primary-300/40 pointer-events-none"
             }`}
           >
@@ -98,7 +98,7 @@ const ProductStage = forwardRef(function ProductStage(
               <input
                 type="file"
                 accept="image/*"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => handleFiles(e.target.files)}
               />
             )}

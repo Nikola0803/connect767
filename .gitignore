@@ -9,3 +9,5 @@ dist
 .chrome-meeting-preview*/
 preview-images/
 src/generated/
+test-results/
+playwright-report/

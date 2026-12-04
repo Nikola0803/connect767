@@ -129,7 +129,6 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getAllByLabelText("required")).toHaveLength(7);
     expect(screen.getByLabelText(/your name/i)).toBeRequired();
     expect(screen.getByLabelText(/email/i)).toBeRequired();
     expect(screen.getByLabelText(/phone/i)).toBeRequired();

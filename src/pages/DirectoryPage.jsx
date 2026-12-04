@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import DirectoryListingCard from "../components/DirectoryListingCard";
 import { CardSkeleton, EmptyState, ErrorState } from "../components/ui/States";
@@ -34,6 +34,15 @@ export default function DirectoryPage() {
   const [view, setView] = useState("grid");
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterTrigger = useRef(null);
+  const filterDialog = useRef(null);
+  const closeFilterButton = useRef(null);
+  const desktopCategoryFilter = useRef(null);
+
+  const closeFilters = () => {
+    setFiltersOpen(false);
+    filterTrigger.current?.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     const requestedCategory = searchParams.get("category");
@@ -48,13 +57,37 @@ export default function DirectoryPage() {
   useEffect(() => {
     if (!filtersOpen) return undefined;
     const previousOverflow = document.body.style.overflow;
+    const desktop = window.matchMedia?.("(min-width: 48rem)");
+    const closeOnDesktop = (event) => {
+      if (!event.matches) return;
+      setFiltersOpen(false);
+      desktopCategoryFilter.current?.focus({ preventScroll: true });
+    };
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") setFiltersOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeFilters();
+      }
+      if (event.key !== "Tab") return;
+      const controls = filterDialog.current?.querySelectorAll("button:not([disabled]), select:not([disabled])");
+      if (!controls?.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.body.style.overflow = "hidden";
+    closeFilterButton.current?.focus({ preventScroll: true });
+    desktop?.addEventListener("change", closeOnDesktop);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
+      desktop?.removeEventListener("change", closeOnDesktop);
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [filtersOpen]);
@@ -215,9 +248,10 @@ export default function DirectoryPage() {
             <i className="ri-search-line absolute left-4 top-1/2 -translate-y-1/2 text-primary-700 text-lg pointer-events-none" />
             <input
               aria-label="Search directory listings"
-              className="w-full h-14 pl-12 pr-11 rounded-xl border border-background-300/80 bg-white text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 focus:ring-4 focus:ring-primary-100/70 font-label text-sm md:text-base transition-all"
+              className="w-full h-14 appearance-none pl-12 pr-14 rounded-xl border border-background-300/80 bg-white text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 focus:ring-4 focus:ring-primary-100/70 font-label text-sm md:text-base transition-all [&::-webkit-search-cancel-button]:hidden"
               placeholder="Search businesses, services, skills or locations"
               type="search"
+              enterKeyHint="search"
               value={search}
               onChange={(e) => updateFilter(setSearch)(e.target.value)}
             />
@@ -226,7 +260,7 @@ export default function DirectoryPage() {
                 type="button"
                 aria-label="Clear search"
                 onClick={() => updateFilter(setSearch)("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full text-foreground-400 hover:text-foreground-800 hover:bg-background-100 cursor-pointer transition-colors"
+                className="absolute right-1 top-1/2 -translate-y-1/2 size-11 rounded-full text-foreground-400 hover:text-foreground-800 hover:bg-background-100 cursor-pointer transition-colors"
               >
                 <i className="ri-close-line" />
               </button>
@@ -235,11 +269,15 @@ export default function DirectoryPage() {
 
           <div className="mt-3 pt-3 border-t border-background-200/70 flex items-center gap-2 md:hidden">
             <button
+              ref={filterTrigger}
               type="button"
               onClick={() => setFiltersOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersOpen ? "directory-filter-dialog" : undefined}
               className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary-700 px-4 text-sm font-bold text-background-50 cursor-pointer"
             >
-              <i className="ri-equalizer-2-line" />
+              <i className="ri-equalizer-2-line" aria-hidden="true" />
               Filters
               {activeFilterCount > 0 && (
                 <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-background-50 px-1 text-[10px] text-primary-800">{activeFilterCount}</span>
@@ -264,6 +302,7 @@ export default function DirectoryPage() {
               <label className="relative flex-shrink-0">
                 <span className="sr-only">All Categories</span>
                 <select
+                  ref={desktopCategoryFilter}
                   value={category}
                   onChange={(e) => {
                     updateFilter(setCategory)(e.target.value);
@@ -361,16 +400,23 @@ export default function DirectoryPage() {
       </section>
 
       {filtersOpen && (
-        <div className="fixed inset-0 z-[80] md:hidden" role="dialog" aria-modal="true" aria-label="Directory filters">
-          <button type="button" aria-label="Close filters" onClick={() => setFiltersOpen(false)} className="absolute inset-0 bg-foreground-950/50 backdrop-blur-sm cursor-default" />
-          <div className="absolute inset-x-0 bottom-0 max-h-[86vh] overflow-y-auto rounded-t-[2rem] bg-background-50 px-5 pb-6 pt-4 shadow-2xl">
+        <div className="fixed inset-0 z-[80] md:hidden">
+          <div aria-hidden="true" onClick={closeFilters} className="absolute inset-0 bg-foreground-950/50 backdrop-blur-sm" />
+          <div
+            ref={filterDialog}
+            id="directory-filter-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Directory filters"
+            className="absolute inset-x-0 bottom-0 max-h-[86vh] supports-[height:100dvh]:max-h-[calc(100dvh-0.75rem)] overflow-y-auto overscroll-contain rounded-t-[2rem] bg-background-50 px-5 pt-4 shadow-2xl"
+          >
             <div className="mx-auto mb-4 h-1 w-12 rounded-full bg-background-300" />
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary-700">Refine results</p>
                 <h2 className="mt-1 font-heading text-2xl text-foreground-950">Find the right provider</h2>
               </div>
-              <button type="button" aria-label="Close filters" onClick={() => setFiltersOpen(false)} className="h-10 w-10 rounded-full bg-background-100 text-foreground-700 cursor-pointer"><i className="ri-close-line text-lg" /></button>
+              <button ref={closeFilterButton} type="button" aria-label="Close filters" onClick={closeFilters} className="size-11 shrink-0 rounded-full bg-background-100 text-foreground-700 cursor-pointer"><i className="ri-close-line text-lg" /></button>
             </div>
 
             <div className="mt-6 grid grid-cols-1 gap-4">
@@ -385,7 +431,7 @@ export default function DirectoryPage() {
                   {industryOptions.map((item) => <option key={item.slug} value={item.slug}>{item.label}</option>)}
                 </select>
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
                 <label className="text-xs font-bold text-foreground-700">Experience
                   <select value={experienceRange} onChange={(e) => updateFilter(setExperienceRange)(e.target.value)} className="mt-2 h-12 w-full rounded-xl border border-background-300 bg-white px-3 text-sm font-semibold text-foreground-800">
                     {experienceRangeOptions.map((option) => <option key={option.value} value={option.value}>{option.value === "all" ? "Any" : option.label}</option>)}
@@ -418,9 +464,9 @@ export default function DirectoryPage() {
               </label>
             </div>
 
-            <div className="sticky bottom-0 mt-6 flex gap-3 bg-background-50 pt-3">
+            <div className="sticky bottom-0 mt-6 flex gap-3 bg-background-50 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
               <button type="button" onClick={clearAll} className="h-12 flex-1 rounded-full border border-background-300 text-sm font-bold text-foreground-700 cursor-pointer">Clear</button>
-              <button type="button" onClick={() => setFiltersOpen(false)} className="h-12 flex-[1.5] rounded-full bg-primary-700 text-sm font-bold text-background-50 cursor-pointer">Show {filtered.length} results</button>
+              <button type="button" onClick={closeFilters} className="h-12 flex-[1.5] rounded-full bg-primary-700 text-sm font-bold text-background-50 cursor-pointer">Show {filtered.length} results</button>
             </div>
           </div>
         </div>

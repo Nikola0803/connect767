@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.7 =
+* Improves mobile access to listing review, shipping address review, and payout tables with labelled, keyboard-scrollable regions.
+
 = 2.13.6 =
 * Shows the requester’s name in the host confirmation banner and removes the small label above it.
 

@@ -71,13 +71,12 @@ export default function ShopTeaser() {
         <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
           <Link
             to="/uniforms"
-            aria-label="Open the Connect767 3D Uniform Studio"
             className="group flex cursor-pointer flex-col rounded-[1.5rem] border border-background-200 bg-background-50 p-6 text-inherit no-underline shadow-[0_8px_24px_rgba(44,37,25,0.08)] outline-none transition-all duration-300 hover:-translate-y-1 hover:border-primary-300 hover:shadow-[0_20px_46px_rgba(31,112,78,0.12)] focus-visible:border-primary-500 focus-visible:ring-4 focus-visible:ring-primary-100 md:p-8 lg:col-span-6"
           >
             <div className="mb-7 lg:min-h-[17rem]">
               <div className="mb-7 flex items-center gap-4">
                 <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-background-50 shadow-sm transition-transform duration-300 group-hover:scale-105">
-                  <i className="ri-store-3-line text-2xl" />
+                  <i className="ri-store-3-line text-2xl" aria-hidden="true" />
                 </span>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary-700">
                   One destination. Two ways to create.
@@ -105,9 +104,9 @@ export default function ShopTeaser() {
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <span
-                className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-primary-200 bg-background-50 px-6 py-3 text-sm font-semibold text-primary-800 transition-all hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-50 hover:shadow-sm"
+                className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-primary-200 bg-background-50 px-6 py-3 text-sm font-semibold text-primary-800 transition-all hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-50 hover:shadow-sm"
               >
-                <i className="ri-t-shirt-air-line" />
+                <i className="ri-t-shirt-air-line shrink-0" aria-hidden="true" />
                 Open 3D Uniform Studio
               </span>
             </div>
@@ -118,7 +117,7 @@ export default function ShopTeaser() {
                   key={sport}
                   className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border border-background-200 bg-background-50 px-3 py-1.5 text-xs font-medium text-foreground-700 transition-all hover:-translate-y-0.5 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800"
                 >
-                  <i className="ri-t-shirt-air-line" />
+                  <i className="ri-t-shirt-air-line" aria-hidden="true" />
                   {sport}
                 </span>
               ))}
@@ -127,13 +126,12 @@ export default function ShopTeaser() {
 
           <Link
             to="/shop"
-            aria-label="Explore the Connect767 Shop"
             className="group flex h-full cursor-pointer flex-col rounded-[1.5rem] border border-background-200 bg-background-50 p-6 text-inherit no-underline shadow-[0_8px_24px_rgba(44,37,25,0.08)] outline-none transition-all duration-300 hover:-translate-y-1 hover:border-primary-300 hover:shadow-[0_20px_46px_rgba(31,112,78,0.12)] focus-visible:border-primary-500 focus-visible:ring-4 focus-visible:ring-primary-100 md:p-8 lg:col-span-6"
           >
             <div className="mb-7 lg:min-h-[17rem]">
               <div className="mb-7 flex items-center gap-4">
                 <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-background-50 shadow-sm transition-transform duration-300 group-hover:scale-105">
-                  <i className="ri-shopping-bag-3-line text-2xl" />
+                  <i className="ri-shopping-bag-3-line text-2xl" aria-hidden="true" />
                 </span>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary-700">
                   New in the marketplace
@@ -164,7 +162,7 @@ export default function ShopTeaser() {
 
             <span className="mt-4 inline-flex cursor-pointer items-center gap-2 self-start rounded-lg bg-primary-600 px-6 py-3 text-sm font-semibold text-background-50 shadow-sm transition-all group-hover:-translate-y-0.5 group-hover:bg-primary-700 group-hover:shadow-md">
               Shop
-              <i className="ri-arrow-right-line" />
+              <i className="ri-arrow-right-line" aria-hidden="true" />
             </span>
 
             {featuredCategories.length > 0 && (
@@ -174,12 +172,12 @@ export default function ShopTeaser() {
                     key={cat.slug}
                     className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-background-200 bg-background-50 px-3 py-1.5 text-xs font-medium text-foreground-700 transition-all group-hover:border-primary-200 group-hover:bg-primary-50"
                   >
-                    <i className={cat.icon} />
+                    <i className={cat.icon} aria-hidden="true" />
                     {cat.label}
                   </span>
                 ))}
                 <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-background-200 bg-background-50 px-3 py-1.5 text-xs font-medium text-foreground-700 transition-all group-hover:border-primary-200 group-hover:bg-primary-50">
-                  <i className="ri-price-tag-3-line" />
+                  <i className="ri-price-tag-3-line" aria-hidden="true" />
                   Shoes
                 </span>
               </div>

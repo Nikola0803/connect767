@@ -198,7 +198,7 @@ export function UsShippingStreet({ verification, onChange, onFocus, onBlur, onKe
         onKeyDown={navigate}
       />
       {open && (
-        <ul id={id} role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-background-300 bg-white py-1 shadow-lg">
+        <ul id={id} role="listbox" className="z-30 mt-1 max-h-64 w-full overflow-y-auto overscroll-contain rounded-xl border border-background-300 bg-white py-1 shadow-lg sm:absolute">
           {suggestions.map((item, index) => (
             <li
               key={`${item.address1}-${item.address2}-${item.postcode}-${index}`}
@@ -207,7 +207,7 @@ export function UsShippingStreet({ verification, onChange, onFocus, onBlur, onKe
               aria-selected={active === index}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => choose(item)}
-              className={`cursor-pointer px-3 py-2.5 text-sm hover:bg-primary-50 ${active === index ? "bg-primary-50" : ""}`}
+              className={`min-h-11 cursor-pointer px-3 py-2.5 text-sm hover:bg-primary-50 ${active === index ? "bg-primary-50" : ""}`}
             >
               <span className="block font-semibold">{[item.address1, item.address2].filter(Boolean).join(", ")}</span>
               <span className="block text-xs text-foreground-600">{item.city}, {item.state} {item.postcode}{item.selection && item.entries > 1 ? ` · ${item.entries} units` : ""}</span>

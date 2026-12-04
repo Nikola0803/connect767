@@ -209,7 +209,7 @@ export default function AIUniformComposer({
   };
 
   const handleKeyDown = (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit("preview");
     }
@@ -341,7 +341,7 @@ export default function AIUniformComposer({
         </aside>
       )}
 
-      <div ref={conversationRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4" aria-live="polite">
+      <div ref={conversationRef} className="ai-uniform-conversation min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4" aria-live="polite">
         {!hasConversation ? <EmptyConversation dark={dark} mode={mode} /> : (
           <div className="mx-auto max-w-xl space-y-4">
             {[...promptHistory].reverse().map((entry) => (
@@ -423,7 +423,7 @@ export default function AIUniformComposer({
           onDragOver={(event) => event.preventDefault()}
           onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
           onDrop={acceptDroppedFile}
-          className={`relative mx-auto w-full min-w-0 max-w-xl rounded-2xl border bg-white shadow-[0_4px_18px_rgba(31,43,35,.06)] transition ${dragging ? "border-primary-500 ring-4 ring-primary-100" : "border-background-300 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100"}`}
+          className={`ai-prompt-card relative mx-auto w-full min-w-0 max-w-xl rounded-2xl border bg-white shadow-[0_4px_18px_rgba(31,43,35,.06)] transition ${dragging ? "border-primary-500 ring-4 ring-primary-100" : "border-background-300 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100"}`}
         >
           {(!accountRequired || securityLoading || securityError) && <div role="status" className="border-b border-background-200 px-3 py-1.5 text-[10px] font-semibold text-foreground-500">
             <div className="flex flex-wrap items-center justify-between gap-1">
@@ -449,7 +449,7 @@ export default function AIUniformComposer({
             className="block min-h-[42px] w-full min-w-0 resize-none overflow-y-auto rounded-t-2xl bg-transparent px-4 pb-1 pt-3 text-xs leading-relaxed text-foreground-950 outline-none placeholder:text-foreground-400"
             aria-label="Message Connect767 AI"
           />
-          <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 px-2 pb-1.5">
+          <div className="ai-prompt-actions flex min-w-0 flex-wrap items-center justify-start gap-2 px-2 pb-1.5">
             <div className="flex min-w-0 items-center gap-1.5">
               <button type="button" onClick={() => { setToolsOpen((value) => !value); setHistoryOpen(false); setSettingsOpen(false); }} className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-background-200 bg-background-50 text-sm text-foreground-700 transition hover:bg-background-100" aria-label="Add attachment or AI tool" aria-expanded={toolsOpen} data-ai-popover-trigger><i className={toolsOpen ? "ri-close-line" : "ri-add-line"} /></button>
             </div>

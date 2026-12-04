@@ -20,7 +20,7 @@ export default function Categories() {
             </h2>
           </div>
           <Link
-            className="inline-flex items-center gap-2 text-sm font-semibold text-primary-700 hover:text-primary-800 cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-700 hover:text-primary-800 cursor-pointer md:min-h-0"
             to="/listings"
           >
             See all 7 categories

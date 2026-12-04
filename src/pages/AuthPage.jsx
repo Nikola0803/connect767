@@ -124,7 +124,7 @@ function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
-        <div className="px-4 py-3 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700 flex items-start gap-2">
+        <div role="alert" className="px-4 py-3 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700 flex items-start gap-2">
           <i className="ri-error-warning-line mt-0.5" />
           {error}
         </div>
@@ -133,13 +133,16 @@ function LoginForm() {
       <FormField label="Email" htmlFor="email">
         <Input
           id="email"
+          name="username"
           type="email"
           icon="ri-mail-line"
           placeholder="you@email.com"
           value={form.email}
           onChange={update("email")}
           required
-          autoComplete="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          enterKeyHint="next"
           className="h-12 rounded-xl bg-white focus:ring-2 focus:ring-primary-100"
         />
       </FormField>
@@ -147,6 +150,7 @@ function LoginForm() {
       <FormField label="Password" htmlFor="password">
         <Input
           id="password"
+          name="password"
           type="password"
           icon="ri-lock-line"
           placeholder="••••••••"
@@ -154,6 +158,7 @@ function LoginForm() {
           onChange={update("password")}
           required
           autoComplete="current-password"
+          enterKeyHint="go"
           className="h-12 rounded-xl bg-white focus:ring-2 focus:ring-primary-100"
         />
       </FormField>

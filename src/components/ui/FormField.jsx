@@ -1,4 +1,4 @@
-import { isValidElement, useId, useState } from "react";
+import { cloneElement, isValidElement, useId, useState } from "react";
 
 const baseFieldClass =
   "min-w-0 w-full px-3.5 py-2.5 text-sm rounded-lg border border-background-300 bg-background-50 text-foreground-950 placeholder-foreground-400 focus:outline-none focus:border-primary-400 font-label transition-colors disabled:opacity-60 disabled:cursor-not-allowed sm:px-4";
@@ -15,17 +15,23 @@ export function FormField({ label, htmlFor, hint, error, required, children }) {
   const generatedErrorId = useId();
   const childRequired = isValidElement(children) && Boolean(children.props.required);
   const isRequired = required ?? childRequired;
+  const control = error && isValidElement(children)
+    ? cloneElement(children, {
+        "aria-invalid": true,
+        "aria-describedby": [children.props["aria-describedby"], generatedErrorId].filter(Boolean).join(" "),
+      })
+    : children;
   return (
     <div data-form-field>
       {label && (
         <label htmlFor={htmlFor} className="block text-sm font-semibold text-foreground-800 mb-1.5">
           {label}
           {isRequired && (
-            <span className="c767-required-marker text-red-600 ml-0.5" aria-label="required" />
+            <span className="c767-required-marker text-red-600 ml-0.5" aria-hidden="true" />
           )}
         </label>
       )}
-      {children}
+      {control}
       {hint && !error && <p className="mt-1.5 hidden text-xs text-foreground-500 font-label sm:block">{hint}</p>}
       {error && <p id={generatedErrorId} role="alert" className="mt-1.5 text-xs font-semibold text-red-700 font-label">{error}</p>}
     </div>

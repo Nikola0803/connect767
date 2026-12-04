@@ -84,6 +84,12 @@ describe("AIUniformComposer", () => {
     expect(props.onSend).toHaveBeenCalledWith("preview", "uniform", props.prompt);
   });
 
+  it("keeps Enter available to finish composing text with an input method", () => {
+    const props = renderComposer();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message Connect767 AI" }), { key: "Enter", isComposing: true });
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it("does not show fabricated zero credits when a usage check fails", () => {
     const props = renderComposer({ canSend: false, securityError: "Usage is offline", onRetrySetup: vi.fn() });
     expect(screen.getByText("AI allowance unavailable")).toBeVisible();

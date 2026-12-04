@@ -22,6 +22,18 @@ describe("PositionPicker cover controls", () => {
     expect(screen.getByText(/entire photo is visible/i)).toBeInTheDocument();
     expect(screen.getByRole("slider")).toBeDisabled();
     expect(screen.queryByText("Drag to reposition")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Position preview").parentElement).toHaveClass("touch-auto");
+  });
+
+  it("lets keyboard users reposition a draggable photo and preserves the stored percentage format", () => {
+    const onPositionChange = vi.fn();
+    const onZoomChange = vi.fn();
+    render(<PositionPicker src="/cover.jpg" position="center" zoom={1} onPositionChange={onPositionChange} onZoomChange={onZoomChange} />);
+    const frame = screen.getByRole("group", { name: /photo position/i });
+    expect(frame).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(frame, { key: "ArrowRight" });
+    expect(onZoomChange).toHaveBeenCalledWith(1.1);
+    expect(onPositionChange).toHaveBeenCalledWith("45% 50%");
   });
 
   it("switches to reposition mode when requested", () => {

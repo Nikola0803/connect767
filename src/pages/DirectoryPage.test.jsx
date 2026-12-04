@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import DirectoryPage from "./DirectoryPage";
@@ -50,5 +50,33 @@ describe("DirectoryPage sorting", () => {
     fireEvent.change(sort, { target: { value: "price-high" } });
     expect(sort).toHaveValue("price-high");
     expect(cardTitles()).toEqual(["Older Premium Listing", "Newest Budget Listing"]);
+  });
+
+  it("keeps focus inside the mobile sheet and releases scrolling on close or resize", async () => {
+    const desktop = new EventTarget();
+    vi.stubGlobal("matchMedia", () => desktop);
+    try {
+      render(<MemoryRouter initialEntries={["/listings"]}><DirectoryPage /></MemoryRouter>);
+      const filters = screen.getByRole("button", { name: "Filters" });
+      fireEvent.click(filters);
+      const sheet = screen.getByRole("dialog", { name: "Directory filters" });
+      const close = within(sheet).getByRole("button", { name: "Close filters" });
+      const apply = within(sheet).getByRole("button", { name: /^Show .* results$/ });
+      expect(close).toHaveFocus();
+      expect(document.body.style.overflow).toBe("hidden");
+      fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+      expect(apply).toHaveFocus();
+      fireEvent.keyDown(apply, { key: "Escape" });
+      expect(filters).toHaveFocus();
+      expect(document.body.style.overflow).toBe("");
+      fireEvent.click(filters);
+      act(() => desktop.dispatchEvent(Object.assign(new Event("change"), { matches: true })));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "All Categories" })).toHaveFocus();
+      expect(document.body.style.overflow).toBe("");
+      expect(await screen.findAllByTestId("directory-card")).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

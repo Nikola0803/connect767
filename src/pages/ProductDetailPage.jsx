@@ -288,15 +288,15 @@ export default function ProductDetailPage() {
             {hasVariations && (
               <div className="mb-6 space-y-4">
                 {product.attributes.map((attr) => (
-                  <div key={attr.name}>
-                    <label className="block text-xs font-semibold text-foreground-800 mb-2">
+                  <fieldset key={attr.name} className="min-w-0">
+                    <legend className="mb-2 block text-xs font-semibold text-foreground-800">
                       {attr.name}
                       {selections[attr.name] && (
                         <span className="text-foreground-500 font-normal">
                           {" "}&mdash; {formatVariationOption(attr.name, selections[attr.name])}
                         </span>
                       )}
-                    </label>
+                    </legend>
                     <div className="flex flex-wrap gap-2">
                       {attr.options.map((option) => {
                         const optionAvailable = isVariationOptionAvailable(
@@ -311,10 +311,11 @@ export default function ProductDetailPage() {
                             key={option}
                             type="button"
                             disabled={!optionAvailable}
+                            aria-pressed={selections[attr.name] === option}
                             onClick={() =>
                               setSelections((s) => ({ ...s, [attr.name]: option }))
                             }
-                            className={`px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors ${
+                            className={`min-h-11 max-w-full rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors [overflow-wrap:anywhere] sm:min-h-0 ${
                               selections[attr.name] === option
                                 ? "bg-primary-500 text-background-50 border-primary-500 cursor-pointer"
                                 : optionAvailable
@@ -327,7 +328,7 @@ export default function ProductDetailPage() {
                         );
                       })}
                     </div>
-                  </div>
+                  </fieldset>
                 ))}
               </div>
             )}

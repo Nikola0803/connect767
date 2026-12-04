@@ -28,10 +28,17 @@ import { studioBackgroundGradient } from "../../uniform-studio/studioBackgrounds
  * the drawing buffer is cleared after compositing and toDataURL() returns a
  * blank frame.
  */
-function CaptureBridge({ onReady }) {
+function CaptureBridge({ onReady, onUnavailable }) {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
+
+  useEffect(() => {
+    if (!onUnavailable) return;
+    const canvas = gl.domElement;
+    canvas.addEventListener("webglcontextlost", onUnavailable);
+    return () => canvas.removeEventListener("webglcontextlost", onUnavailable);
+  }, [gl, onUnavailable]);
 
   useEffect(() => {
     if (!onReady) return;
@@ -84,6 +91,8 @@ export default function Product3DStage({
   // a PNG data URL of the current 3D view.
   onCaptureReady,
   studioBackground,
+  lowPower = false,
+  onUnavailable,
 }) {
   const controlsRef = useRef(null);
 
@@ -91,7 +100,7 @@ export default function Product3DStage({
   const interactive = Array.isArray(layers);
   // Auto-rotation fights direct manipulation — you can't drag a badge onto a
   // moving target.
-  const autoRotate = spinning && !interactive;
+  const autoRotate = spinning && !interactive && !lowPower;
   const isUniformKit = Boolean(productType?.uniformKit);
   const modelOffsetY = isUniformKit ? 0 : -0.95;
 
@@ -104,9 +113,10 @@ export default function Product3DStage({
     >
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={lowPower ? [1, 1.25] : [1, 2]}
+        frameloop={lowPower && !interactive ? "demand" : "always"}
         camera={{ position: isUniformKit ? [0, -0.45, 10.5] : [0, 0.95, 4.5], fov: isUniformKit ? 30 : 36 }}
-        gl={{ preserveDrawingBuffer: true, antialias: true, alpha: true, powerPreference: "high-performance" }}
+        gl={{ preserveDrawingBuffer: Boolean(onCaptureReady), antialias: !lowPower, alpha: true, powerPreference: lowPower ? "low-power" : "high-performance" }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
           gl.toneMappingExposure = 1.08;
@@ -114,19 +124,19 @@ export default function Product3DStage({
           gl.shadowMap.type = THREE.PCFSoftShadowMap;
         }}
       >
-        <CaptureBridge onReady={onCaptureReady} />
+        <CaptureBridge onReady={onCaptureReady} onUnavailable={onUnavailable} />
         <Suspense fallback={<Html center className="text-xs text-foreground-500 font-label">Loading 3D preview…</Html>}>
           <ambientLight intensity={isUniformKit ? 0.9 : 0.65} />
           <directionalLight
             position={[3.5, 5, 5]}
             intensity={isUniformKit ? 2.15 : 1.1}
             castShadow
-            shadow-mapSize-width={2048}
-            shadow-mapSize-height={2048}
+            shadow-mapSize-width={lowPower ? 1024 : 2048}
+            shadow-mapSize-height={lowPower ? 1024 : 2048}
           />
           <directionalLight position={[-4, 2.5, 3]} intensity={isUniformKit ? 1.05 : 0.35} />
           <directionalLight position={[1.5, 3, -4]} intensity={isUniformKit ? 1.35 : 0.25} />
-          <Environment preset={isUniformKit ? "studio" : "city"} environmentIntensity={isUniformKit ? 0.62 : 0.35} />
+          {!lowPower && <Environment preset={isUniformKit ? "studio" : "city"} environmentIntensity={isUniformKit ? 0.62 : 0.35} />}
 
           {interactive ? (
             /* Deliberately NOT wrapped in the offset group. DecalGeometry
@@ -208,7 +218,7 @@ export default function Product3DStage({
           garment moves a decal. */}
       {!interactive && (
         <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[10px] font-label text-foreground-500 bg-background-50/85 px-2.5 py-1 rounded-full border border-background-200/70 shadow-sm">
-          Drag to rotate · scroll to zoom
+          Drag to rotate · pinch or scroll to zoom
         </div>
       )}
     </div>

@@ -100,6 +100,18 @@ describe("ready-made roster field guidance", () => {
     fireEvent.click(next);
     expect(onContinue).toHaveBeenCalledOnce();
   });
+
+  it("keeps focus on the supporter size field after a size change", () => {
+    renderRoster({
+      savedExtras: { fitType: "Men", supporterEnabled: true, supporterJerseys: [{ size: "M", sleeve: "Short", quantity: 2 }] },
+    });
+    const size = screen.getByRole("combobox", { name: "Supporter jersey size 1" });
+    size.focus();
+    fireEvent.change(size, { target: { value: "L" } });
+    expect(size).toHaveFocus();
+    expect(size).toHaveValue("L");
+    expect(screen.getByRole("combobox", { name: "Supporter jersey sleeve 1" })).toHaveValue("Short");
+  });
 });
 
 describe("ready-made checkout roster", () => {

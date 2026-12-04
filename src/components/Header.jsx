@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useCart } from "../hooks/useCart";
@@ -77,6 +77,12 @@ export default function Header({ showQuickNavigation = true }) {
   } = useAuth();
   const { count: cartCount, setIsOpen: setCartOpen } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountHovered, setAccountHovered] = useState(false);
+  const mobileToggle = useRef(null);
+  const accountMenu = useRef(null);
+  const accountToggle = useRef(null);
+  const accountExpanded = accountOpen || accountHovered;
   const [unreadMessages, setUnreadMessages] = useState(0);
   // Fully transparent only at the very top of the homepage (over the hero
   // image) — it used to be transparent on "/" no matter how far you'd
@@ -102,6 +108,8 @@ export default function Header({ showQuickNavigation = true }) {
   // Close the mobile menu whenever the route changes.
   useEffect(() => {
     setMobileOpen(false);
+    setAccountOpen(false);
+    setAccountHovered(false);
   }, [pathname, locationSearch]);
 
   useEffect(() => {
@@ -133,11 +141,37 @@ export default function Header({ showQuickNavigation = true }) {
 
   // Lock background scroll while the mobile menu is open.
   useEffect(() => {
-    document.body.style.overflow = mobileOpen ? "hidden" : "";
+    if (!mobileOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    const desktop = window.matchMedia?.("(min-width: 80rem)");
+    const closeOnDesktop = (event) => {
+      if (event.matches) setMobileOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      setMobileOpen(false);
+      mobileToggle.current?.focus();
+    };
+    document.body.style.overflow = "hidden";
+    desktop?.addEventListener("change", closeOnDesktop);
+    window.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
+      desktop?.removeEventListener("change", closeOnDesktop);
+      window.removeEventListener("keydown", closeOnEscape);
     };
   }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!accountExpanded) return;
+    const closeAccount = (event) => {
+      if (accountMenu.current?.contains(event.target)) return;
+      setAccountOpen(false);
+      setAccountHovered(false);
+    };
+    document.addEventListener("pointerdown", closeAccount);
+    return () => document.removeEventListener("pointerdown", closeAccount);
+  }, [accountExpanded]);
 
   // Once scrolled past the hero on the homepage, use a light greenish
   // tint (the brand's primary color at low opacity) rather than the
@@ -229,7 +263,7 @@ export default function Header({ showQuickNavigation = true }) {
             type="button"
             aria-label="Open cart"
             onClick={() => setCartOpen(true)}
-            className="relative w-10 h-10 flex items-center justify-center rounded-lg hover:bg-background-100 cursor-pointer"
+            className="relative size-11 md:size-10 flex shrink-0 items-center justify-center rounded-lg hover:bg-background-100 cursor-pointer"
           >
             <i className={`ri-shopping-cart-2-line text-lg ${iconBtnText}`} />
             {cartCount > 0 && (
@@ -250,9 +284,36 @@ export default function Header({ showQuickNavigation = true }) {
           )}
 
           {isAuthenticated ? (
-            <div className="relative hidden md:block group">
+            <div
+              ref={accountMenu}
+              className="relative hidden md:block"
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setAccountHovered(true);
+              }}
+              onPointerLeave={() => setAccountHovered(false)}
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget)) return;
+                setAccountOpen(false);
+                setAccountHovered(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !accountExpanded) return;
+                event.stopPropagation();
+                setAccountOpen(false);
+                setAccountHovered(false);
+                accountToggle.current?.focus();
+              }}
+            >
               <button
+                ref={accountToggle}
                 type="button"
+                aria-label="Account menu"
+                aria-expanded={accountExpanded}
+                aria-controls="header-account-menu"
+                onClick={() => {
+                  setAccountOpen(!accountOpen);
+                  if (accountOpen) setAccountHovered(false);
+                }}
                 className={`flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md cursor-pointer whitespace-nowrap ${signInClass}`}
               >
                 <AccountAvatar
@@ -264,10 +325,10 @@ export default function Header({ showQuickNavigation = true }) {
                   fallbackPosition={profilePhotoFallbackPosition}
                   fallbackZoom={profilePhotoFallbackZoom}
                 />
-                <span className="hidden xl:inline">{email}</span>
+                <span className="hidden max-w-32 truncate xl:block">{email}</span>
                 <i className="ri-arrow-down-s-line" />
               </button>
-              <div className="absolute right-0 top-full pt-2 hidden group-hover:block">
+              <div id="header-account-menu" hidden={!accountExpanded} className="absolute right-0 top-full pt-2">
                 <div className="w-48 rounded-lg border border-background-200/70 bg-background-50 shadow-lg py-1.5">
                   <Link
                     to="/dashboard"
@@ -334,11 +395,13 @@ export default function Header({ showQuickNavigation = true }) {
           )}
 
           <button
+            ref={mobileToggle}
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
             aria-expanded={mobileOpen}
+            aria-controls={mobileOpen ? "header-mobile-menu" : undefined}
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className={`xl:hidden w-10 h-10 flex items-center justify-center rounded-md cursor-pointer ${iconBtnText} hover:bg-background-50/10`}
+            className={`xl:hidden size-11 flex shrink-0 items-center justify-center rounded-md cursor-pointer ${iconBtnText} hover:bg-background-50/10`}
           >
             <i className={`text-xl ${mobileOpen ? "ri-close-line" : "ri-menu-line"}`} />
           </button>
@@ -347,7 +410,7 @@ export default function Header({ showQuickNavigation = true }) {
 
       {/* Mobile menu panel */}
       {mobileOpen && (
-        <div className="xl:hidden border-t border-background-200/70 bg-background-50 max-h-[calc(100dvh-4rem)] md:max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain">
+        <div id="header-mobile-menu" className="xl:hidden border-t border-background-200/70 bg-background-50 max-h-[calc(100vh-4rem)] supports-[height:100dvh]:max-h-[calc(100dvh-4rem)] md:max-h-[calc(100vh-5rem)] md:supports-[height:100dvh]:max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain">
           <nav aria-label="Mobile menu" className="flex flex-col p-4 pb-[max(1rem,env(safe-area-inset-bottom))] gap-1">
             {navItems.map((item) => (
               <NavLink

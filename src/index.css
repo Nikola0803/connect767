@@ -25,7 +25,7 @@
   --color-primary-200: oklch(.87 .08 165);
   --color-primary-300: oklch(.78 .11 163);
   --color-primary-400: oklch(.66 .13 162);
-  --color-primary-500: oklch(.54 .14 160);
+  --color-primary-500: oklch(.53 .14 160);
   --color-primary-600: oklch(.45 .13 158);
   --color-primary-700: oklch(.37 .11 156);
   --color-primary-800: oklch(.3 .09 154);
@@ -115,7 +115,7 @@ main > *, section > *, article > *, aside > *, nav > *, form > * {
   min-width: 0;
 }
 
-p, li, dd, blockquote, figcaption {
+:is(h1, h2, h3, h4, h5, h6, p, li, dd, blockquote, figcaption) {
   overflow-wrap: anywhere;
 }
 
@@ -281,6 +281,17 @@ h1, h2, h3, h4, h5, h6 {
 .content-auto-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 32rem;
+}
+
+/* Paint containment clips fixed option sheets and dialogs inside a post. */
+.content-auto-card[id^="community-post-"] {
+  content-visibility: visible;
+}
+
+@supports selector(:has(*)) {
+  .content-auto-card[id^="community-post-"]:not(:has([role="menu"], [role="dialog"])) {
+    content-visibility: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

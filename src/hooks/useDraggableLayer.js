@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const SNAP_THRESHOLD = 2; // percentage points
 
@@ -25,14 +25,26 @@ export function useDraggableLayer({
   maxSize = 120,
 }) {
   const dragState = useRef(null);
+  const stopTracking = useRef(null);
+  useEffect(() => () => stopTracking.current?.(), []);
 
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
   const startTracking = () => {
+    stopTracking.current?.();
     window.addEventListener("mousemove", handleMove);
     window.addEventListener("mouseup", handleEnd);
     window.addEventListener("touchmove", handleMove, { passive: false });
     window.addEventListener("touchend", handleEnd);
+    window.addEventListener("touchcancel", handleEnd);
+    stopTracking.current = () => {
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", handleEnd);
+      window.removeEventListener("touchmove", handleMove);
+      window.removeEventListener("touchend", handleEnd);
+      window.removeEventListener("touchcancel", handleEnd);
+      stopTracking.current = null;
+    };
   };
 
   const handleMoveStart = useCallback(
@@ -85,6 +97,10 @@ export function useDraggableLayer({
 
   function handleMove(e) {
     if (!dragState.current || !stageRef.current) return;
+    if ("touches" in e && e.touches.length !== 1) {
+      handleEnd();
+      return;
+    }
     if (e.cancelable) e.preventDefault();
     const point = "touches" in e ? e.touches[0] : e;
     const rect = stageRef.current.getBoundingClientRect();
@@ -129,10 +145,7 @@ export function useDraggableLayer({
   function handleEnd() {
     dragState.current = null;
     onSnap?.(null);
-    window.removeEventListener("mousemove", handleMove);
-    window.removeEventListener("mouseup", handleEnd);
-    window.removeEventListener("touchmove", handleMove);
-    window.removeEventListener("touchend", handleEnd);
+    stopTracking.current?.();
   }
 
   return { handleMoveStart, handleResizeStart, handleRotateStart };

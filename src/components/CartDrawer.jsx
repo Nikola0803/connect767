@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "../hooks/useCart";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
@@ -38,6 +39,10 @@ export default function CartDrawer() {
     readyMadeExtras,
   } = useCart();
   const navigate = useNavigate();
+  const drawerRef = useRef(null);
+  const closeRef = useRef(null);
+  const supportsDialog = typeof HTMLDialogElement !== "undefined" && typeof HTMLDialogElement.prototype.showModal === "function";
+  const Drawer = supportsDialog ? "dialog" : "div";
   const uniformExtraLines = readyMadeCartExtraLines(items, readyMadeExtras, readyMadeRoster);
   const total = items.reduce((sum, item) => sum + item.price * item.qty, 0)
     + uniformExtraLines.reduce((sum, line) => sum + line.total, 0);
@@ -45,34 +50,73 @@ export default function CartDrawer() {
 
   const close = () => setIsOpen(false);
 
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const drawer = drawerRef.current;
+    const previouslyFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    if (supportsDialog) drawer.showModal();
+    closeRef.current?.focus();
+
+    return () => {
+      if (supportsDialog && drawer.open) drawer.close();
+      document.body.style.overflow = previousOverflow;
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
+    };
+  }, [isOpen, supportsDialog]);
+
+  const handleDrawerKey = (event) => {
+    if (event.key === "Escape" && !supportsDialog) {
+      event.preventDefault();
+      close();
+    }
+    if (event.key !== "Tab") return;
+    const controls = event.currentTarget.querySelectorAll("button:not(:disabled), select:not(:disabled)");
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
+
   const goToCheckout = () => {
     if (minimumIssues.length) return;
     close();
     navigate("/checkout");
   };
 
+  if (!isOpen) return null;
+
   return (
     <>
-      {isOpen && (
+      {!supportsDialog && (
         <div
           className="fixed inset-0 z-40 bg-foreground-950/30"
           onClick={close}
           aria-hidden="true"
         />
       )}
-      <div
-        className={`fixed top-0 right-0 h-[100dvh] w-full sm:w-[420px] z-50 bg-background-50 shadow-lg transform transition-transform duration-300 ${
-          isOpen ? "translate-x-0" : "translate-x-full"
-        }`}
+      <Drawer
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cart-drawer-title"
+        onCancel={(event) => { event.preventDefault(); close(); }}
+        onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+        onKeyDown={handleDrawerKey}
+        className="fixed inset-y-0 right-0 left-auto z-50 m-0 h-screen max-h-none w-full max-w-none overflow-hidden bg-background-50 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground-950 shadow-lg backdrop:bg-foreground-950/30 supports-[height:100dvh]:h-dvh sm:w-[420px]"
       >
-        <div className="flex flex-col h-full">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-background-200/70">
-            <h2 className="font-heading text-lg font-semibold text-foreground-950">Cart</h2>
+        <div className="flex h-full flex-col overflow-y-auto overscroll-contain">
+          <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-background-200/70 bg-background-50 px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))]">
+            <h2 id="cart-drawer-title" className="font-heading text-lg font-semibold text-foreground-950">Cart</h2>
             <button
+              ref={closeRef}
               aria-label="Close cart"
               type="button"
               onClick={close}
-              className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-background-100 cursor-pointer"
+              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg hover:bg-background-100 sm:h-9 sm:w-9"
             >
               <i className="ri-close-line text-lg" />
             </button>
@@ -81,7 +125,7 @@ export default function CartDrawer() {
           {stockNotice && (
             <div
               role="alert"
-              className="mx-5 mt-4 flex gap-3 rounded-xl border border-accent-200 bg-accent-50 p-4 text-accent-950"
+              className="mx-5 mt-4 flex shrink-0 gap-3 rounded-xl border border-accent-200 bg-accent-50 p-4 text-accent-950"
             >
               <i className="ri-information-line mt-0.5 text-lg text-accent-600" />
               <div className="min-w-0 flex-1">
@@ -113,13 +157,13 @@ export default function CartDrawer() {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="shrink-0 space-y-4 px-5 py-4">
                 {items.map((item) => (
                   <div
                     key={item.key}
                     className="flex gap-3 rounded-xl border border-background-200/70 bg-white p-3"
                   >
-                    <div className="w-20 h-24 rounded-lg overflow-hidden flex-shrink-0 bg-background-100">
+                    <div className="h-20 w-16 shrink-0 overflow-hidden rounded-lg bg-background-100 sm:h-24 sm:w-20">
                       <img
                         src={item.image}
                         alt={item.title}
@@ -160,9 +204,9 @@ export default function CartDrawer() {
                           {item.uniformCategory || "Uniform"} minimum: {item.minimumOrderQuantity} units
                         </p>
                       )}
-                      <div className="mt-2 flex items-center justify-between gap-2">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                         <div
-                          className="inline-flex h-9 items-center rounded-lg border border-background-300 bg-background-50"
+                          className="inline-flex h-[46px] items-center rounded-lg border border-background-300 bg-background-50 sm:h-9"
                           aria-label={`Quantity for ${item.title}`}
                         >
                           <button
@@ -170,7 +214,7 @@ export default function CartDrawer() {
                             aria-label={`Decrease ${item.title} quantity`}
                             disabled={item.qty <= 1}
                             onClick={() => updateQuantity(item.key, item.qty - 1)}
-                            className="h-full w-8 rounded-l-lg text-foreground-700 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+                            className="h-full w-11 rounded-l-lg text-foreground-700 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer sm:w-8"
                           >
                             <i className="ri-subtract-line" />
                           </button>
@@ -181,7 +225,7 @@ export default function CartDrawer() {
                             type="button"
                             aria-label={`Increase ${item.title} quantity`}
                             onClick={() => updateQuantity(item.key, item.qty + 1)}
-                            className="h-full w-8 rounded-r-lg text-foreground-700 hover:bg-background-100 cursor-pointer"
+                            className="h-full w-11 rounded-r-lg text-foreground-700 hover:bg-background-100 cursor-pointer sm:w-8"
                           >
                             <i className="ri-add-line" />
                           </button>
@@ -190,7 +234,7 @@ export default function CartDrawer() {
                           type="button"
                           aria-label={`Remove ${item.title}`}
                           onClick={() => removeItem(item.key)}
-                          className="h-9 w-9 rounded-lg text-sm text-foreground-400 hover:bg-accent-50 hover:text-accent-500 cursor-pointer"
+                          className="h-11 w-11 rounded-lg text-sm text-foreground-400 hover:bg-accent-50 hover:text-accent-500 cursor-pointer sm:h-9 sm:w-9"
                         >
                           <i className="ri-delete-bin-line" />
                         </button>
@@ -212,16 +256,16 @@ export default function CartDrawer() {
                     <span className="shrink-0 text-sm font-semibold text-foreground-950">{formatUsd(line.total)}</span>
                   </div>
                 ))}
-              </div>
-              <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-background-200/70">
                 {minimumIssues.length > 0 && (
-                  <div role="alert" className="mb-4 rounded-xl border border-accent-200 bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">
+                  <div role="alert" className="rounded-xl border border-accent-200 bg-accent-50 p-3 text-xs leading-relaxed text-accent-900">
                     <p className="font-bold">Complete the ready-made order minimum</p>
                     <ul className="mt-1 list-disc space-y-1 pl-4">
                       {minimumIssues.map((issue) => <li key={`${issue.category}-${issue.message}`}>{issue.message}</li>)}
                     </ul>
                   </div>
                 )}
+              </div>
+              <div className="mt-auto shrink-0 border-t border-background-200/70 bg-background-50 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] [@media(min-height:32rem)]:sticky [@media(min-height:32rem)]:bottom-0">
                 <div className="flex items-center justify-between mb-4 text-sm">
                   <span className="text-foreground-600 font-label">Subtotal</span>
                   <span className="font-semibold text-foreground-950">{formatUsd(total)}</span>
@@ -234,13 +278,13 @@ export default function CartDrawer() {
                   className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-primary-500 text-background-50 text-sm font-semibold hover:bg-primary-600 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Checkout
-                  <i className="ri-arrow-right-line" />
+                  <i className="ri-arrow-right-line" aria-hidden="true" />
                 </button>
               </div>
             </>
           )}
         </div>
-      </div>
+      </Drawer>
     </>
   );
 }

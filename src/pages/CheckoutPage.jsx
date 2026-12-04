@@ -434,7 +434,7 @@ export default function CheckoutPage() {
           <div role="alert" className="mb-6 rounded-xl border border-accent-300 bg-accent-50 p-4 text-sm text-accent-950">
             <p className="font-bold">Account required</p>
             <p className="mt-1 text-xs leading-relaxed">Sign in to protect your order, payment record and ready-made design purchase.</p>
-            <Button to={signInHref} variant="primary" className="mt-4">Sign In &amp; Return to Checkout</Button>
+            <Button to={signInHref} variant="primary" className="mt-4 max-w-full whitespace-normal! text-center">Sign In &amp; Return to Checkout</Button>
           </div>
         )}
 
@@ -444,7 +444,7 @@ export default function CheckoutPage() {
             <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed">
               {minimumIssues.map((issue) => <li key={`${issue.category}-${issue.message}`}>{issue.message}</li>)}
             </ul>
-            <Button to="/shop?category=ready-made-designs" variant="secondary" className="mt-4">Return to Pre-Design Uniforms</Button>
+            <Button to="/shop?category=ready-made-designs" variant="secondary" className="mt-4 max-w-full whitespace-normal! text-center">Return to Pre-Design Uniforms</Button>
           </div>
         )}
 
@@ -462,7 +462,7 @@ export default function CheckoutPage() {
         {(!hasReadyMadeDesigns || checkoutStep === "review") && <div className="rounded-xl border border-background-200/70 bg-background-50 p-5 mb-6">
           {items.map((item) => (
             <div key={item.key} className="flex items-start justify-between gap-4 py-1.5 text-sm">
-              <span className="min-w-0 text-foreground-700">
+              <span className="min-w-0 text-foreground-700 [overflow-wrap:anywhere]">
                 <span className="block">{item.title} {item.variationLabel && `(${item.variationLabel})`} × {item.qty}</span>
                 <span className="block text-[11px] text-foreground-500">{formatUsd(item.price)} per unit</span>
               </span>
@@ -541,7 +541,7 @@ export default function CheckoutPage() {
         />
 
         {error && (
-          <div className="mb-4 px-3.5 py-2.5 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700">
+          <div role="alert" className="mb-4 px-3.5 py-2.5 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700">
             {error}
           </div>
         )}
@@ -564,7 +564,7 @@ export default function CheckoutPage() {
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <i className={`${needsShipping ? "ri-truck-line" : "ri-user-line"} shrink-0 text-primary-700`} aria-hidden="true" />
-                  <span>
+                  <span className="min-w-0">
                     <span className="block font-heading text-xl font-medium text-foreground-950">{needsShipping ? "Shipping Address" : "Contact Information"}</span>
                     {!shippingAddressOpen && needsShipping && shipping.address1 && <span className="mt-0.5 block truncate text-xs font-normal text-foreground-500">{[shipping.firstName, shipping.lastName, shipping.address1, shipping.city].filter(Boolean).join(" · ")}</span>}
                   </span>
@@ -575,43 +575,43 @@ export default function CheckoutPage() {
               {shippingAddressOpen && <div id="checkout-shipping-address" className="border-t border-background-200/70 px-5 pb-5 pt-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="First name" htmlFor="shipping-first-name" required error={shippingValidationAttempted ? shippingFieldErrors.firstName : ""}>
-                  <Input id="shipping-first-name" autoComplete="given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
+                  <Input id="shipping-first-name" name="shipping-first-name" autoComplete="shipping given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
                 </FormField>
                 <FormField label="Last name" htmlFor="shipping-last-name" required error={shippingValidationAttempted ? shippingFieldErrors.lastName : ""}>
-                  <Input id="shipping-last-name" autoComplete="family-name" value={shipping.lastName} onChange={updateShipping("lastName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.lastName)} />
+                  <Input id="shipping-last-name" name="shipping-last-name" autoComplete="shipping family-name" value={shipping.lastName} onChange={updateShipping("lastName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.lastName)} />
                 </FormField>
                 <div className="sm:col-span-2">
                   <FormField label="Company" htmlFor="shipping-company" hint="Optional">
-                    <Input id="shipping-company" autoComplete="organization" value={shipping.company} onChange={updateShipping("company")} />
+                    <Input id="shipping-company" name="shipping-company" autoComplete="shipping organization" value={shipping.company} onChange={updateShipping("company")} />
                   </FormField>
                 </div>
                 {needsShipping && <>
                   <div className="sm:col-span-2">
                     <FormField label="Street address" htmlFor="shipping-address-1" required error={shippingValidationAttempted ? shippingFieldErrors.address1 : ""}>
-                      <UsShippingStreet verification={addressVerification} id="shipping-address-1" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.address1)} />
+                      <UsShippingStreet verification={addressVerification} id="shipping-address-1" name="shipping-address-1" autoComplete="shipping address-line1" value={shipping.address1} onChange={updateShipping("address1")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.address1)} />
                     </FormField>
                   </div>
                   <div className="sm:col-span-2">
                     <FormField label="Apartment, suite or unit" htmlFor="shipping-address-2" hint="Optional">
-                      <Input id="shipping-address-2" autoComplete="address-line2" value={shipping.address2} onChange={updateShipping("address2")} />
+                      <Input id="shipping-address-2" name="shipping-address-2" autoComplete="shipping address-line2" value={shipping.address2} onChange={updateShipping("address2")} />
                     </FormField>
                   </div>
                   <FormField label="City" htmlFor="shipping-city" required error={shippingValidationAttempted ? shippingFieldErrors.city : ""}>
-                    <Input id="shipping-city" autoComplete="address-level2" value={shipping.city} onChange={updateShipping("city")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.city)} />
+                    <Input id="shipping-city" name="shipping-city" autoComplete="shipping address-level2" value={shipping.city} onChange={updateShipping("city")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.city)} />
                   </FormField>
                   <FormField label={shipping.country === "CA" ? "Province / territory" : addressRegions.length ? "State" : "Region / parish"} htmlFor="shipping-state" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.state : ""}>
-                    {addressRegions.length ? <Select id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.state)}><option value="">Choose a region</option>{addressRegions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select> : <Input id="shipping-state" autoComplete="address-level1" value={shipping.state} onChange={updateShipping("state")} />}
+                    {addressRegions.length ? <Select id="shipping-state" name="shipping-state" autoComplete="shipping address-level1" value={shipping.state} onChange={updateShipping("state")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.state)}><option value="">Choose a region</option>{addressRegions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select> : <Input id="shipping-state" name="shipping-state" autoComplete="shipping address-level1" value={shipping.state} onChange={updateShipping("state")} />}
                   </FormField>
                   <FormField label={shipping.country === "US" ? "ZIP code" : "Postal code"} htmlFor="shipping-postcode" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.postcode : ""}>
-                    <Input id="shipping-postcode" autoComplete="postal-code" value={shipping.postcode} onChange={updateShipping("postcode")} required={addressRegions.length > 0} error={shippingValidationAttempted && Boolean(shippingFieldErrors.postcode)} />
+                    <Input id="shipping-postcode" name="shipping-postcode" autoComplete="shipping postal-code" value={shipping.postcode} onChange={updateShipping("postcode")} required={addressRegions.length > 0} error={shippingValidationAttempted && Boolean(shippingFieldErrors.postcode)} />
                   </FormField>
                 </>}
                 <FormField label="Phone" htmlFor="shipping-phone" hint="Optional">
-                  <Input id="shipping-phone" type="tel" autoComplete="tel" value={shipping.phone} onChange={updateShipping("phone")} />
+                  <Input id="shipping-phone" name="shipping-phone" type="tel" autoComplete="shipping tel" value={shipping.phone} onChange={updateShipping("phone")} />
                 </FormField>
                 <div className="sm:col-span-2">
                   <FormField label={needsShipping ? "Country" : "Billing country"} htmlFor="shipping-country" required>
-                    <Select id="shipping-country" autoComplete="country" value={shipping.country} onChange={updateShipping("country")} required>
+                    <Select id="shipping-country" name="shipping-country" autoComplete="shipping country" value={shipping.country} onChange={updateShipping("country")} required>
                       {hasReadyMadeDesigns ? UNIFORM_SHIPPING_COUNTRIES.map((zone) => <optgroup key={zone.label} label={zone.label}>{zone.countries.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</optgroup>) : <><option value="US">United States</option><option value="DM">Dominica</option></>}
                     </Select>
                   </FormField>
@@ -620,6 +620,7 @@ export default function CheckoutPage() {
                   <FormField label="Email" htmlFor="checkout-email" required error={shippingValidationAttempted ? shippingFieldErrors.email : ""}>
                     <Input
                       id="checkout-email"
+                      name="checkout-email"
                       type="email"
                       autoComplete="email"
                       placeholder="you@email.com"
@@ -641,10 +642,10 @@ export default function CheckoutPage() {
                   <h3 className="text-sm font-semibold text-foreground-900">Order Contact <span className="text-accent-700">Required</span></h3>
                   <p className="mb-3 mt-1 text-xs text-foreground-500">We send the receipt, production proof and order updates here.</p>
                   <div className="space-y-3">
-                    <Input aria-label="Order contact name" placeholder="Contact Name *" value={orderContact.name} onChange={(event) => setOrderContact((current) => ({ ...current, name: event.target.value }))} required error={shippingValidationAttempted && orderContact.name.trim().length < 2} />
-                    <Input type="email" aria-label="Order contact email address" placeholder="Email Address *" value={orderContact.email} onChange={(event) => setOrderContact((current) => ({ ...current, email: event.target.value }))} required error={shippingValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(orderContact.email.trim())} />
+                    <Input name="order-contact-name" autoComplete="section-order-contact name" aria-label="Order contact name" placeholder="Contact Name *" value={orderContact.name} onChange={(event) => setOrderContact((current) => ({ ...current, name: event.target.value }))} required error={shippingValidationAttempted && orderContact.name.trim().length < 2} />
+                    <Input name="order-contact-email" type="email" autoComplete="section-order-contact email" aria-label="Order contact email address" placeholder="Email Address *" value={orderContact.email} onChange={(event) => setOrderContact((current) => ({ ...current, email: event.target.value }))} required error={shippingValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(orderContact.email.trim())} />
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <Input aria-label="Order contact phone number" placeholder="Phone" value={orderContact.phone} onChange={(event) => setOrderContact((current) => ({ ...current, phone: event.target.value }))} />
+                      <Input name="order-contact-phone" type="tel" autoComplete="section-order-contact tel" aria-label="Order contact phone number" placeholder="Phone" value={orderContact.phone} onChange={(event) => setOrderContact((current) => ({ ...current, phone: event.target.value }))} />
                       <Input aria-label="Club or team name" placeholder="Club / Team" value={orderContact.club} onChange={(event) => setOrderContact((current) => ({ ...current, club: event.target.value }))} />
                     </div>
                     <Textarea rows={2} aria-label="Additional order notes" placeholder="Deadline, delivery destination or production notes…" value={orderContact.notes} onChange={(event) => setOrderContact((current) => ({ ...current, notes: event.target.value }))} />
@@ -694,9 +695,9 @@ export default function CheckoutPage() {
             {shipping.country === "DM" && (
               <div className="mt-4">
                 <div className="relative mb-3 overflow-hidden rounded-xl border border-[#159447] bg-gradient-to-r from-[#effcf4] via-white to-[#f4fff7] p-4 shadow-[0_8px_22px_rgba(0,92,48,0.08)]">
-                  <span className="absolute inset-y-0 right-0 w-24 bg-[linear-gradient(135deg,transparent_18%,#0a6136_18%,#0a6136_40%,#f4cf18_40%,#f4cf18_50%,#111_50%,#111_60%,#fff_60%,#fff_70%,#0a6136_70%)] opacity-90" />
-                  <div className="relative flex items-center gap-3 pr-20">
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#08743f] text-xl text-white shadow-sm">
+                  <span aria-hidden="true" className="absolute inset-y-0 right-0 w-6 bg-[linear-gradient(135deg,transparent_18%,#0a6136_18%,#0a6136_40%,#f4cf18_40%,#f4cf18_50%,#111_50%,#111_60%,#fff_60%,#fff_70%,#0a6136_70%)] opacity-90 sm:w-24" />
+                  <div className="relative flex items-center gap-3 pr-3 sm:pr-20">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#08743f] text-xl text-white shadow-sm sm:h-12 sm:w-12">
                       <i className="ri-shake-hands-line" />
                     </span>
                     <span>
@@ -709,7 +710,7 @@ export default function CheckoutPage() {
                   type="button"
                   variant="secondary"
                   size="lg"
-                  className="w-full border-primary-500 bg-primary-50 text-primary-800 hover:bg-primary-100"
+                  className="w-full whitespace-normal! border-primary-500 bg-primary-50 text-center text-primary-800 hover:bg-primary-100"
                   onClick={placeLocalDominicaOrder}
                   disabled={!isLiveApi || placingLocalOrder}
                 >

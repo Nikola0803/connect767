@@ -8,6 +8,7 @@ const dist = path.join(root, "dist");
 const limits = {
   javascriptGzip: 350 * 1024,
   javascriptAdvisoryGzip: 200 * 1024,
+  initialJavaScriptGzip: 160 * 1024,
   totalJavascriptGzip: 700 * 1024,
   cssGzip: 60 * 1024,
   totalCssGzip: 80 * 1024,
@@ -27,10 +28,17 @@ async function walk(directory) {
 }
 
 const files = await walk(dist);
+const homepage = await fs.readFile(path.join(dist, "index.html"), "utf8");
+const initialJs = new Set(
+  Array.from(homepage.matchAll(/<(?:script\b|link\b(?=[^>]*\brel="modulepreload"))[^>]*>/gi), ([tag]) =>
+    tag.match(/\b(?:src|href)="\/?(assets\/[^"]+\.js)"/i)?.[1],
+  ).filter(Boolean),
+);
 const errors = [];
 const advisories = [];
 let totalBytes = 0;
 let totalJavascriptGzip = 0;
+let initialJavaScriptGzip = 0;
 let totalCssGzip = 0;
 for (const file of files) {
   const extension = path.extname(file).toLowerCase();
@@ -40,6 +48,7 @@ for (const file of files) {
   if (extension === ".js") {
     const gzipBytes = gzipSync(contents).length;
     totalJavascriptGzip += gzipBytes;
+    if (initialJs.has(relative)) initialJavaScriptGzip += gzipBytes;
     if (gzipBytes > limits.javascriptGzip) {
       errors.push(`${relative}: JavaScript exceeds 350 KB gzip`);
     } else if (gzipBytes > limits.javascriptAdvisoryGzip) {
@@ -56,6 +65,11 @@ for (const file of files) {
   }
 }
 
+if (!initialJs.size || !initialJavaScriptGzip) {
+  errors.push("homepage: initial JavaScript assets could not be measured");
+} else if (initialJavaScriptGzip > limits.initialJavaScriptGzip) {
+  errors.push(`homepage: ${Math.round(initialJavaScriptGzip / 1024)} KB initial JavaScript gzip exceeds 160 KB`);
+}
 if (totalJavascriptGzip > limits.totalJavascriptGzip) {
   errors.push(`all JavaScript: ${Math.round(totalJavascriptGzip / 1024)} KB gzip exceeds 700 KB`);
 }
@@ -68,6 +82,7 @@ if (totalBytes > limits.totalBuild) {
 
 console.log(
   `Performance budget totals: ${Math.round(totalJavascriptGzip / 1024)} KB JS gzip, ` +
+  `${Math.round(initialJavaScriptGzip / 1024)} KB initial JS gzip, ` +
   `${Math.round(totalCssGzip / 1024)} KB CSS gzip, ${(totalBytes / 1024 / 1024).toFixed(1)} MB build.`
 );
 if (advisories.length) console.warn("\nPerformance budget advisories:\n- " + advisories.join("\n- "));
