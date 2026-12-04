@@ -247,7 +247,7 @@ export function UsShippingStatus({ verification }) {
       <div role="status" aria-live="polite">
         <p className={`font-bold ${isVerified ? "text-primary-800" : ""}`}>{busy ? "Checking address…" : labels[current?.status] || "Address verification required"}</p>
         {current?.message && <p className="mt-1">{current.message}</p>}
-        {!current && <p className="mt-1">Confirm your street, city, state, and ZIP code with Smarty before checking out.</p>}
+        {!current && <p className="mt-1">Confirm your street, city, state, and ZIP code with Lob before checking out.</p>}
         {current?.reference && <p className="mt-1 font-semibold">{current.reference}</p>}
       </div>
       {recommended && (

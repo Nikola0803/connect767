@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.24 =
+* Uses Lob for US shipping address suggestions and postal delivery-point verification.
+* Limits each WordPress site to 300 live Lob verification requests per UTC calendar month and offers manual review when verification is unavailable.
+* Enables Lob verification with `C767_US_ADDRESS_VERIFICATION` and a live secret stored in `C767_LOB_API_KEY`.
+
 = 2.12.23 =
 * Adds configurable US shipping address autocomplete and postal delivery-point verification.
 * Adds private manual review, WooCommerce verification records, and provider usage limits.

@@ -1,6 +1,6 @@
 <?php
 /**
- * Checkout-facing postal address contract and Smarty provider.
+ * Checkout-facing postal address contract and Lob provider.
  */
 
 if (!defined('ABSPATH')) {
@@ -9,8 +9,9 @@ if (!defined('ABSPATH')) {
 
 class C767_US_Shipping_Address
 {
-    private const AUTOCOMPLETE = 'https://us-autocomplete.api.smarty.com/v2/lookup';
-    private const STREET = 'https://us-street.api.smarty.com/street-address';
+    private const AUTOCOMPLETE = 'https://api.lob.com/v1/us_autocompletions';
+    private const VERIFY = 'https://api.lob.com/v1/us_verifications';
+    private const EVIDENCE_PREFIX = 'c767_us_lob_verified_';
     private const STATES = [
         'AK', 'AL', 'AR', 'AZ', 'CA', 'CO', 'CT', 'DC', 'DE', 'FL', 'GA', 'HI', 'IA', 'ID', 'IL', 'IN', 'KS',
         'KY', 'LA', 'MA', 'MD', 'ME', 'MI', 'MN', 'MO', 'MS', 'MT', 'NC', 'ND', 'NE', 'NH', 'NJ', 'NM', 'NV',
@@ -38,23 +39,15 @@ class C767_US_Shipping_Address
         }
     }
 
-    private static function credentials()
+    private static function api_key()
     {
-        return [
-            defined('C767_SMARTY_AUTH_ID') ? trim((string) C767_SMARTY_AUTH_ID) : '',
-            defined('C767_SMARTY_AUTH_TOKEN') ? trim((string) C767_SMARTY_AUTH_TOKEN) : '',
-        ];
+        $key = defined('C767_LOB_API_KEY') && is_string(C767_LOB_API_KEY) ? trim(C767_LOB_API_KEY) : '';
+        return preg_match('/^live_(?!pub_)[a-zA-Z0-9_-]+$/D', $key) ? $key : '';
     }
 
     private static function enabled()
     {
-        return defined('C767_US_ADDRESS_VERIFICATION') && C767_US_ADDRESS_VERIFICATION === true;
-    }
-
-    private static function available()
-    {
-        [$id, $token] = self::credentials();
-        return $id !== '' && $token !== '';
+        return defined('C767_US_ADDRESS_VERIFICATION') && C767_US_ADDRESS_VERIFICATION === true && self::api_key() !== '';
     }
 
     private static function regions()
@@ -84,7 +77,7 @@ class C767_US_Shipping_Address
             'required' => self::enabled(),
             'countries' => ['US'],
             'regions' => self::regions(),
-            'autocomplete' => self::enabled() && self::available(),
+            'autocomplete' => self::enabled(),
             'reviewAvailable' => self::enabled(),
         ];
     }
@@ -149,62 +142,53 @@ class C767_US_Shipping_Address
         return filter_var($value, FILTER_VALIDATE_IP) ? $value : '';
     }
 
-    private static function reserve_lookup()
-    {
-        global $wpdb;
-        $default = defined('C767_US_ADDRESS_DAILY_LOOKUP_LIMIT') ? (int) C767_US_ADDRESS_DAILY_LOOKUP_LIMIT : 1000;
-        $limit = max(0, (int) apply_filters('c767_us_address_daily_lookup_limit', $default));
-        if (!$limit) {
-            return false;
-        }
-        $key = 'c767_us_addr_budget_' . gmdate('Ymd');
-        $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '0', 'no')",
-            $key
-        ));
-        return 1 === $wpdb->query($wpdb->prepare(
-            "UPDATE {$wpdb->options} SET option_value = CAST(option_value AS UNSIGNED) + 1
-             WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d",
-            $key, $limit
-        ));
-    }
-
     private static function lookup($operation, array $params)
     {
-        if (!self::available()) {
-            do_action('c767_us_address_lookup', $operation, 'unconfigured');
-            return null;
+        $body = wp_json_encode($params);
+        if ($body === false) {
+            return self::lookup_error($operation, 'invalid_request');
         }
-        if (!self::reserve_lookup()) {
-            do_action('c767_us_address_lookup', $operation, 'budget_exhausted');
-            return null;
+        $reservation = C767_US_Address_Admin::claim_lookup($operation);
+        if ($reservation !== 'ok') {
+            return self::lookup_error($operation, $reservation);
         }
-        [$id, $token] = self::credentials();
-        $url = ($operation === 'suggest' ? self::AUTOCOMPLETE : self::STREET) . '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
-        $headers = [
-            'Accept' => 'application/json',
-            'Content-Type' => 'application/json',
-            'Authorization' => 'Basic ' . base64_encode($id . ':' . $token),
-        ];
-        if ($operation === 'suggest' && self::client_ip() !== '') {
-            $headers['X-Forwarded-For'] = self::client_ip();
-        }
-        $response = wp_safe_remote_get($url, [
-            'timeout' => 4, 'redirection' => 0, 'headers' => $headers, 'limit_response_size' => 100000,
+        $url = $operation === 'suggest' ? self::AUTOCOMPLETE : self::VERIFY;
+        $response = wp_safe_remote_post($url, [
+            'timeout' => 4,
+            'redirection' => 0,
+            'headers' => [
+                'Accept' => 'application/json',
+                'Content-Type' => 'application/json',
+                'Authorization' => 'Basic ' . base64_encode(self::api_key() . ':'),
+            ],
+            'body' => $body,
+            'limit_response_size' => 100000,
         ]);
         if (is_wp_error($response)) {
-            do_action('c767_us_address_lookup', $operation, 'timeout');
-            return null;
+            return self::lookup_error($operation, 'timeout');
         }
         $code = (int) wp_remote_retrieve_response_code($response);
         if ($code !== 200) {
-            do_action('c767_us_address_lookup', $operation, 'http_' . $code);
-            return null;
+            return self::lookup_error($operation, 'http_' . $code);
         }
         $result = json_decode(wp_remote_retrieve_body($response), true);
-        $valid = is_array($result) && ($operation === 'verify' ? array_values($result) === $result : isset($result['suggestions']) && is_array($result['suggestions']));
-        do_action('c767_us_address_lookup', $operation, $valid ? 'ok' : 'invalid_response');
-        return $valid ? $result : null;
+        $valid = is_array($result) && ($operation === 'suggest'
+            ? is_array($result['suggestions'] ?? null)
+            : ($result['object'] ?? '') === 'us_verification' && is_array($result['components'] ?? null)
+                && is_array($result['deliverability_analysis'] ?? null)
+                && is_string($result['deliverability_analysis']['dpv_confirmation'] ?? null)
+                && is_string($result['deliverability'] ?? null));
+        if (!$valid) {
+            return self::lookup_error($operation, 'invalid_response');
+        }
+        do_action('c767_us_address_lookup', $operation, 'ok');
+        return $result;
+    }
+
+    private static function lookup_error($operation, $status)
+    {
+        do_action('c767_us_address_lookup', $operation, $status);
+        return new WP_Error($status);
     }
 
     public static function suggest(WP_REST_Request $request)
@@ -213,39 +197,44 @@ class C767_US_Shipping_Address
             return self::response(['suggestions' => []]);
         }
         $search = self::field($request->get_param('search'), 32);
-        $selection = self::field($request->get_param('selected'), 180);
-        if ((!$selection && strlen($search) < 4) || !self::regions()) {
+        $regions = self::regions();
+        if (strlen($search) < 4 || !$regions) {
             return self::response(['suggestions' => []]);
         }
         $limited = C767_Stripe_Checkout::check_public_rate_limit('us-address-suggest', 70, MINUTE_IN_SECONDS);
         if (is_wp_error($limited)) {
             return $limited;
         }
-        $params = [
-            'max_results' => 8, 'source' => 'postal', 'prefer_geolocation' => 'none',
-            'include_only_states' => implode(';', self::regions()),
-        ];
-        if ($search !== '') {
-            $params['search'] = $search;
-        }
-        if ($selection !== '') {
-            $params['selected'] = $selection;
+        $params = ['address_prefix' => $search];
+        if (count($regions) === 1) {
+            $params['state'] = $regions[0];
         }
         $result = self::lookup('suggest', $params);
-        if ($result === null) {
+        if (is_wp_error($result)) {
             return new WP_Error('c767_address_suggestions_unavailable', 'Address suggestions are temporarily unavailable. Enter the address manually.', ['status' => 503]);
         }
         $suggestions = [];
         foreach ($result['suggestions'] as $item) {
-            if (!is_array($item) || !self::allowed_region($item['state'] ?? '') || empty($item['street_line'])) {
+            if (!is_array($item)) {
                 continue;
             }
-            $suggestions[] = [
-                'address1' => self::field($item['street_line'], 120), 'address2' => self::field($item['secondary'] ?? '', 120),
-                'city' => self::field($item['city'] ?? '', 120), 'state' => self::field($item['state'], 2),
-                'postcode' => self::field($item['zipcode'] ?? '', 10), 'entries' => absint($item['entries'] ?? 0),
-                'selection' => self::field($item['entry_id'] ?? '', 180),
+            $suggestion = [
+                'address1' => self::field($item['primary_line'] ?? '', 120),
+                'address2' => self::field($item['secondary_line'] ?? '', 120),
+                'city' => self::field($item['city'] ?? '', 120),
+                'state' => strtoupper(self::field($item['state'] ?? '', 2)),
+                'postcode' => self::field($item['zip_code'] ?? '', 10),
+                'entries' => 0,
+                'selection' => '',
             ];
+            if ($suggestion['address1'] === '' || $suggestion['city'] === '' || !in_array($suggestion['state'], $regions, true)
+                || !preg_match('/^\d{5}(?:-\d{4})?$/D', $suggestion['postcode'])) {
+                continue;
+            }
+            $suggestions[] = $suggestion;
+            if (count($suggestions) === 8) {
+                break;
+            }
         }
         return self::response(['suggestions' => $suggestions]);
     }
@@ -255,7 +244,7 @@ class C767_US_Shipping_Address
         if (!self::requires_verification($address) || !self::allowed_region($address['state'] ?? '')) {
             return null;
         }
-        $cached = get_transient('c767_us_verified_' . self::address_key($address));
+        $cached = get_transient(self::EVIDENCE_PREFIX . self::address_key($address));
         if (is_array($cached)) {
             return $cached;
         }
@@ -311,92 +300,129 @@ class C767_US_Shipping_Address
         if (is_wp_error($limited)) {
             return $limited;
         }
-        $matches = self::lookup('verify', [
-            'street' => $address['address_1'], 'secondary' => $address['address_2'],
-            'city' => $address['city'], 'state' => $address['state'], 'zipcode' => $address['postcode'],
-            'candidates' => 2, 'match' => 'invalid',
+        $key = self::address_key($address);
+        // The verification request for the exact standardized address confirms the proposed correction.
+        $proposal = get_transient(self::proposal_key($key));
+        if (is_array($proposal) && ($proposal['provider'] ?? '') === 'Lob' && ($proposal['dpv'] ?? '') === 'Y'
+            && ($proposal['vacant'] ?? '') === 'N' && ($proposal['no_stat'] ?? '') === 'N'
+            && is_array($proposal['address'] ?? null) && hash_equals($key, self::address_key($proposal['address']))) {
+            return self::store_verified($key, $proposal);
+        }
+
+        $candidate = self::lookup('verify', [
+            'primary_line' => $address['address_1'], 'secondary_line' => $address['address_2'],
+            'city' => $address['city'], 'state' => $address['state'], 'zip_code' => $address['postcode'],
         ]);
-        if ($matches === null) {
+        if (is_wp_error($candidate)) {
+            if ($candidate->get_error_code() === 'monthly_limit') {
+                return self::result('manual_review', 'Automatic address verification has reached its monthly limit. Request manual review to continue.');
+            }
             return self::result('unavailable', 'Address verification is temporarily unavailable. Retry or request manual review.');
         }
-        if (count($matches) !== 1 || !is_array($matches[0])) {
-            return self::result('unverified', 'We could not confirm a unique delivery address. Review the address or request manual review.');
+        return self::verify_candidate($address, $candidate);
+    }
+
+    private static function proposal_key($key)
+    {
+        return 'c767_us_lob_proposed_' . hash_hmac('sha256', self::client_ip() . '|' . $key, wp_salt('nonce'));
+    }
+
+    private static function store_verified($key, array $evidence)
+    {
+        if (!set_transient(self::EVIDENCE_PREFIX . $key, $evidence, HOUR_IN_SECONDS)
+            && !is_array(get_transient(self::EVIDENCE_PREFIX . $key))) {
+            return self::result('unavailable', 'We could not save the address verification. Retry or request manual review.');
         }
-        return self::verify_candidate($address, $matches[0]);
+        delete_transient(self::proposal_key($key));
+        return self::result('verified', 'Your shipping address is verified.', $evidence['address']);
     }
 
     private static function verify_candidate(array $address, array $candidate)
     {
-        $analysis = (array) ($candidate['analysis'] ?? []);
-        $components = (array) ($candidate['components'] ?? []);
-        $dpv = $analysis['dpv_match_code'] ?? '';
-        if ($dpv === 'D') {
+        $analysis = $candidate['deliverability_analysis'];
+        $components = $candidate['components'];
+        $dpv = $analysis['dpv_confirmation'];
+        $deliverability = $candidate['deliverability'];
+        if ($dpv === 'D' || $deliverability === 'deliverable_missing_unit') {
             return self::result('secondary_required', 'We found the building. Enter the apartment, suite, or unit number.');
         }
-        if ($dpv === 'S') {
+        if ($dpv === 'S' || in_array($deliverability, ['deliverable_incorrect_unit', 'deliverable_unnecessary_unit'], true)) {
             return self::result('secondary_invalid', 'The apartment, suite, or unit could not be confirmed. Correct it or request manual review.');
         }
-        if ($dpv !== 'Y') {
+        if ($dpv !== 'Y' || $deliverability !== 'deliverable') {
             return self::result('unverified', 'The postal service did not confirm this delivery point. Review the address or request manual review.');
         }
+        $footnotes = $analysis['dpv_footnotes'] ?? null;
         if (
-            ($analysis['dpv_vacant'] ?? '') !== 'N' || ($analysis['dpv_no_stat'] ?? '') !== 'N'
-            || strpos((string) ($analysis['dpv_footnotes'] ?? ''), 'R7') !== false
-            || !empty($components['pmb_number'])
+            ($analysis['dpv_vacant'] ?? '') !== 'N' || ($analysis['dpv_active'] ?? '') !== 'Y'
+            || !is_array($footnotes) || in_array('R7', $footnotes, true) || ($components['carrier_route'] ?? '') === 'R777'
+            || ($analysis['dpv_cmra'] ?? '') === 'Y' || in_array('R1', $footnotes, true) || in_array('RR', $footnotes, true)
+            || !empty($components['pmb_number']) || !empty($components['pmb_designator'])
         ) {
             return self::result('manual_review', 'Postal data indicates this address needs a manual delivery review.');
         }
-        $secondary = trim(implode(' ', array_filter([
-            $components['extra_secondary_designator'] ?? '', $components['extra_secondary_number'] ?? '',
-            $components['secondary_designator'] ?? '', $components['secondary_number'] ?? '',
-        ])));
-        $street = self::field($candidate['delivery_line_1'] ?? '', 120);
-        if ($secondary !== '' && preg_match('/\s+' . preg_quote($secondary, '/') . '$/iD', $street)) {
-            $street = substr($street, 0, -strlen($secondary) - 1);
-        } elseif ($secondary !== '') {
+
+        $unit_number = self::field($components['secondary_number'] ?? '', 120);
+        $unit = trim(self::field($components['secondary_designator'] ?? '', 120) . ' ' . $unit_number);
+        $extra_unit = trim(self::field($components['extra_secondary_designator'] ?? '', 120) . ' ' . self::field($components['extra_secondary_number'] ?? '', 120));
+        if (in_array('N1', $footnotes, true) || (($components['default_building_address'] ?? false) === true && $unit_number === '')) {
+            return self::result('secondary_required', 'We found the building. Enter the apartment, suite, or unit number.');
+        }
+        if (in_array('C1', $footnotes, true) || in_array('CC', $footnotes, true)) {
+            return self::result('secondary_invalid', 'The apartment, suite, or unit could not be confirmed. Correct it or request manual review.');
+        }
+        $street = self::field($candidate['primary_line'] ?? '', 200);
+        $line2 = self::field($candidate['secondary_line'] ?? '', 200);
+        $secondary = trim($extra_unit . ' ' . $unit);
+        if ($secondary !== '' && preg_match('/\s+' . preg_quote($secondary, '/') . '$/iD', $street, $matched, PREG_OFFSET_CAPTURE)) {
+            $street = substr($street, 0, $matched[0][1]);
+        } elseif ($secondary !== '' && strcasecmp($line2, $secondary) !== 0) {
             return self::result('manual_review', 'We could not confirm how to format the unit number. Request manual review.');
+        }
+        if ($line2 !== '' && strcasecmp($line2, $secondary) !== 0) {
+            return self::result('manual_review', 'We could not confirm how to format the second address line. Request manual review.');
         }
         if ($address['address_2'] !== '' && $secondary === '') {
             return self::result('secondary_invalid', 'The apartment, suite, or unit could not be confirmed. Check the unit or request manual review.');
         }
-        $zip = (string) ($components['zipcode'] ?? '');
-        $plus4 = (string) ($components['plus4_code'] ?? '');
+        $zip = $components['zip_code'] ?? '';
+        $plus4 = $components['zip_code_plus_4'] ?? '';
+        $city = self::field($components['city'] ?? '', 200);
+        $state = self::field($components['state'] ?? '', 50);
+        if ($street === '' || $city === '' || $state === '' || !is_string($zip) || !preg_match('/^\d{5}$/D', $zip)
+            || !is_string($plus4) || ($plus4 !== '' && !preg_match('/^\d{4}$/D', $plus4))
+            || $street !== self::field($street, 120) || $secondary !== self::field($secondary, 120) || $city !== self::field($city, 120)) {
+            return self::result('unavailable', 'The verification result was incomplete. Retry or request manual review.');
+        }
         $normalized = self::postal_address([
-            'address1' => $street, 'address2' => $secondary, 'city' => $components['city_name'] ?? '',
-            'state' => $components['state_abbreviation'] ?? '',
-            'postcode' => $zip . (preg_match('/^\d{4}$/D', $plus4) ? '-' . $plus4 : ''),
+            'address1' => $street, 'address2' => $secondary, 'city' => $city,
+            'state' => $state, 'postcode' => $zip . ($plus4 !== '' ? '-' . $plus4 : ''),
             'country' => 'US',
         ]);
         if (!self::allowed_region($normalized['state'])) {
             return self::result('carrier_unavailable', 'Shipping service is unavailable for the standardized destination.');
         }
-        if ($normalized['address_1'] === '' || $normalized['city'] === '' || !preg_match('/^\d{5}$/D', $zip)) {
-            return self::result('unavailable', 'The verification result was incomplete. Retry or request manual review.');
-        }
 
-        $original_key = self::address_key($address);
+        $record = self::field($components['record_type'] ?? '', 24);
+        $postal_types = [$record, $components['zip_code_type'] ?? '', $components['carrier_route_type'] ?? ''];
+        $po_box = in_array('po_box', $postal_types, true) || ($components['po_box_only_flag'] ?? '') === 'Y'
+            || in_array('PB', $footnotes, true) || (bool) preg_match('/\bPO BOX\b/i', $street);
+        $military = in_array($normalized['state'], self::MILITARY, true) || in_array('military', $postal_types, true) || in_array('F1', $footnotes, true);
+        $general = in_array('general_delivery', $postal_types, true) || in_array('G1', $footnotes, true) || stripos($street, 'GENERAL DELIVERY') !== false;
+        $postal_only = $po_box || $military || $general || ($analysis['dpv_throwback'] ?? '') === 'Y';
+        $evidence = [
+            'provider' => 'Lob', 'verified_at' => gmdate('c'), 'dpv' => 'Y',
+            'vacant' => 'N', 'no_stat' => 'N', 'record_type' => $record,
+            'classification' => self::field($components['address_type'] ?? '', 24),
+            'po_box' => $po_box, 'military' => $military, 'general_delivery' => $general,
+            'carrier_status' => $postal_only ? 'postal_only' : 'eligible_for_rate_check',
+            'original' => $address, 'address' => $normalized,
+        ];
         $final_key = self::address_key($normalized);
-        $proposal_key = 'c767_us_proposed_' . hash_hmac('sha256', self::client_ip() . '|' . $final_key, wp_salt('nonce'));
-        if (!hash_equals($original_key, $final_key)) {
-            set_transient($proposal_key, $address, 15 * MINUTE_IN_SECONDS);
+        if (!hash_equals(self::address_key($address), $final_key)) {
+            set_transient(self::proposal_key($final_key), $evidence, 15 * MINUTE_IN_SECONDS);
             return self::result('correction', 'Review and confirm the recommended address before continuing.', $normalized);
         }
-        $original = get_transient($proposal_key);
-        $metadata = (array) ($candidate['metadata'] ?? []);
-        $record = self::field($metadata['record_type'] ?? '', 8);
-        $footnotes = str_split((string) ($analysis['dpv_footnotes'] ?? ''), 2);
-        $po_box = $record === 'P' || in_array('PB', $footnotes, true) || (bool) preg_match('/\bPO BOX\b/i', $normalized['address_1']);
-        $military = in_array($normalized['state'], self::MILITARY, true);
-        $general = $record === 'G' || stripos($normalized['address_1'], 'GENERAL DELIVERY') !== false;
-        set_transient('c767_us_verified_' . $final_key, [
-            'provider' => 'Smarty', 'verified_at' => gmdate('c'), 'dpv' => 'Y',
-            'vacant' => 'N', 'no_stat' => 'N', 'record_type' => $record,
-            'classification' => self::field($metadata['rdi'] ?? '', 24),
-            'po_box' => $po_box, 'military' => $military, 'general_delivery' => $general,
-            'carrier_status' => $po_box || $military || $general ? 'postal_only' : 'eligible_for_rate_check',
-            'original' => is_array($original) ? $original : $address, 'address' => $normalized,
-        ], HOUR_IN_SECONDS);
-        delete_transient($proposal_key);
-        return self::result('verified', 'Your shipping address is verified.', $normalized);
+        return self::store_verified($final_key, $evidence);
     }
 }

@@ -18,6 +18,9 @@ class C767_US_Address_Admin
     private const SETTINGS = 'c767_us_address_settings';
     private const ORDER_QUERY = 'c767_address_holds';
     private const USAGE_PREFIX = 'c767_us_addr_usage_';
+    private const DAILY_BUDGET_PREFIX = 'c767_us_addr_budget_';
+    private const LOB_MONTHLY_PREFIX = 'c767_us_addr_lob_verify_';
+    private const LOB_MONTHLY_LIMIT = 300;
     private const PAGE = 'connect767-us-shipping-addresses';
     private const CRON = 'c767_us_address_review_cleanup';
 
@@ -240,12 +243,52 @@ class C767_US_Address_Admin
         return max(0, $limit);
     }
 
+    public static function claim_lookup($operation)
+    {
+        global $wpdb;
+        $now = time();
+        $default = defined('C767_US_ADDRESS_DAILY_LOOKUP_LIMIT') ? (int) C767_US_ADDRESS_DAILY_LOOKUP_LIMIT : 1000;
+        $daily_limit = max(0, (int) apply_filters('c767_us_address_daily_lookup_limit', $default));
+        $day = self::DAILY_BUDGET_PREFIX . gmdate('Ymd', $now);
+        if (!in_array($operation, ['suggest', 'verify'], true) || !self::reserve_lookup($day, $daily_limit)) {
+            return 'budget_exhausted';
+        }
+        if ($operation === 'suggest' || self::reserve_lookup(self::LOB_MONTHLY_PREFIX . gmdate('Ym', $now), self::LOB_MONTHLY_LIMIT)) {
+            return 'ok';
+        }
+        // A rejected monthly reservation must not consume the allowance for suggestions.
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->options} SET option_value = CAST(option_value AS UNSIGNED) - 1
+             WHERE option_name = %s AND CAST(option_value AS UNSIGNED) > 0",
+            $day
+        ));
+        return 'monthly_limit';
+    }
+
+    private static function reserve_lookup($key, $limit)
+    {
+        global $wpdb;
+        if ($limit <= 0) {
+            return false;
+        }
+        $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, '0', 'no')",
+            $key
+        ));
+        return 1 === $wpdb->query($wpdb->prepare(
+            "UPDATE {$wpdb->options} SET option_value = CAST(option_value AS UNSIGNED) + 1
+             WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d",
+            $key,
+            $limit
+        ));
+    }
+
     public static function record_lookup($operation, $outcome)
     {
         global $wpdb;
         $operation = sanitize_key($operation);
         $outcome = sanitize_key($outcome);
-        if (!in_array($operation, ['suggest', 'verify'], true) || !preg_match('/^(?:ok|timeout|invalid_response|budget_exhausted|unconfigured|http_[1-5][0-9]{2})$/D', $outcome)) {
+        if (!in_array($operation, ['suggest', 'verify'], true) || !preg_match('/^(?:ok|timeout|invalid_request|invalid_response|budget_exhausted|monthly_limit|unconfigured|http_[1-5][0-9]{2})$/D', $outcome)) {
             return;
         }
         $key = self::USAGE_PREFIX . gmdate('Ymd') . '_' . $operation . '_' . $outcome;
@@ -268,11 +311,16 @@ class C767_US_Address_Admin
         foreach ($expired as $id) {
             wp_delete_post($id, true);
         }
-        foreach ([self::USAGE_PREFIX, 'c767_us_addr_budget_'] as $prefix) {
+        $keep_since = [
+            self::USAGE_PREFIX => gmdate('Ymd', time() - 30 * DAY_IN_SECONDS),
+            self::DAILY_BUDGET_PREFIX => gmdate('Ymd', time() - 30 * DAY_IN_SECONDS),
+            self::LOB_MONTHLY_PREFIX => gmdate('Ym', time() - 30 * DAY_IN_SECONDS),
+        ];
+        foreach ($keep_since as $prefix => $date) {
             $wpdb->query($wpdb->prepare(
                 "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name < %s",
                 $wpdb->esc_like($prefix) . '%',
-                $prefix . gmdate('Ymd', time() - 30 * DAY_IN_SECONDS)
+                $prefix . $date
             ));
         }
     }
@@ -467,7 +515,7 @@ class C767_US_Address_Admin
             echo '<div class="notice notice-info"><p>' . esc_html($notice) . '</p></div>';
         }
         echo '<p>Checkout verification ' . (!empty($config['required']) ? 'enabled' : 'disabled')
-            . ' · Smarty autocomplete ' . (!empty($config['autocomplete']) ? 'configured' : 'unavailable') . '</p>';
+            . ' · Lob autocomplete ' . (!empty($config['autocomplete']) ? 'configured' : 'unavailable') . '</p>';
         $review_order = absint($_GET['review_order'] ?? 0);
         if ($review_order && function_exists('wc_get_order')) {
             $order = wc_get_order($review_order);
@@ -562,6 +610,12 @@ class C767_US_Address_Admin
     private static function render_usage(array $settings)
     {
         global $wpdb;
+        $verifications = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+            self::LOB_MONTHLY_PREFIX . gmdate('Ym')
+        ));
+        echo '<p><strong>Lob free-tier verification requests this month (UTC)</strong><br>'
+            . esc_html(sprintf('%d of %d used by this site', $verifications, self::LOB_MONTHLY_LIMIT)) . '</p>';
         $prefix = self::USAGE_PREFIX . gmdate('Ymd') . '_';
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT option_name, option_value FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_name",
@@ -575,7 +629,7 @@ class C767_US_Address_Admin
         foreach ($rows as $row) {
             [$operation, $outcome] = explode('_', substr($row->option_name, strlen($prefix)), 2);
             $count = (int) $row->option_value;
-            if (!in_array($outcome, ['unconfigured', 'budget_exhausted'], true)) {
+            if (!in_array($outcome, ['unconfigured', 'invalid_request', 'budget_exhausted', 'monthly_limit'], true)) {
                 $cents += $count * (int) ($settings[$operation . '_cost'] ?? 0) / 1000;
             }
             echo '<tr><td>' . esc_html($operation) . '</td><td>' . esc_html(str_replace('_', ' ', $outcome)) . '</td><td>' . esc_html($count) . '</td></tr>';

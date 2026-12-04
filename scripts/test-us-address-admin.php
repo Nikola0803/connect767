@@ -103,6 +103,41 @@ class TestOrder
     }
 }
 
+class TestLookupBudget
+{
+    public $options = 'wp_options';
+    public $counts = [];
+
+    public function prepare($sql, ...$args)
+    {
+        return [$sql, $args];
+    }
+
+    public function query($prepared)
+    {
+        [$sql, $args] = $prepared;
+        $key = $args[0];
+        if (strpos($sql, 'INSERT IGNORE') !== false) {
+            $this->counts[$key] = $this->counts[$key] ?? 0;
+            return 1;
+        }
+        if (strpos($sql, ') + 1') !== false && $this->counts[$key] < $args[1]) {
+            $this->counts[$key]++;
+            return 1;
+        }
+        if (strpos($sql, ') - 1') !== false && $this->counts[$key] > 0) {
+            $this->counts[$key]--;
+            return 1;
+        }
+        return 0;
+    }
+}
+
+function apply_filters($hook, $value)
+{
+    return $hook === 'c767_us_address_daily_lookup_limit' ? C767_US_Address_Admin::daily_limit($value) : $value;
+}
+
 function is_wp_error($value)
 {
     return $value instanceof WP_Error;
@@ -224,4 +259,21 @@ $GLOBALS['review_settings']['c767_us_address_settings'] = ['daily_limit' => 400,
 address_check(C767_US_Address_Admin::daily_limit(1000) === 58, 'The spending cap bounds the total using the highest unit price.');
 address_check(C767_US_Address_Admin::limit_regions(['TX', 'CA', 'DC']) === ['TX'], 'Administrator settings only narrow server-supported coverage.');
 
-echo $GLOBALS['address_checks'] . " manual review and address administration checks passed.\n";
+$wpdb = new TestLookupBudget();
+$GLOBALS['review_settings']['c767_us_address_settings'] = [];
+$day_key = 'c767_us_addr_budget_' . gmdate('Ymd');
+$month_key = 'c767_us_addr_lob_verify_' . gmdate('Ym');
+$prior_month_key = 'c767_us_addr_lob_verify_' . gmdate('Ym', strtotime('first day of last month UTC'));
+$wpdb->counts[$prior_month_key] = 300;
+address_check(C767_US_Address_Admin::claim_lookup('verify') === 'ok' && $wpdb->counts[$month_key] === 1, 'A new UTC month has its own quota.');
+$wpdb->counts[$month_key] = 299;
+address_check(C767_US_Address_Admin::claim_lookup('verify') === 'ok' && $wpdb->counts[$month_key] === 300, 'The 300th verification is allowed.');
+address_check(C767_US_Address_Admin::claim_lookup('verify') === 'monthly_limit' && $wpdb->counts[$month_key] === 300, 'The 301st verification is rejected.');
+address_check($wpdb->counts[$day_key] === 2, 'A rejected monthly reservation does not use the daily allowance.');
+address_check(C767_US_Address_Admin::claim_lookup('suggest') === 'ok' && $wpdb->counts[$day_key] === 3, 'Autocomplete remains available under the daily cap.');
+address_check($wpdb->counts[$month_key] === 300, 'Autocomplete does not consume the monthly verification quota.');
+$GLOBALS['review_settings']['c767_us_address_settings'] = ['daily_limit' => 3];
+address_check(C767_US_Address_Admin::claim_lookup('suggest') === 'budget_exhausted' && $wpdb->counts[$day_key] === 3, 'The shared daily limit still stops autocomplete.');
+address_check(C767_US_Address_Admin::claim_lookup('verify') === 'budget_exhausted', 'Verification respects the shared daily limit.');
+
+echo $GLOBALS['address_checks'] . " manual review, usage limits, and address administration checks passed.\n";
