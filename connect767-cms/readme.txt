@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.26 =
+* Applies the polished Connect767 quote layout to the live Email Official Quote action instead of the previous one-line message.
+* Adds professional quote-ready wording, a reference panel, order summary, follow-up guidance, support links, and a branded footer while preserving the attached PDF.
+
 = 2.12.25 =
 * Redesigns the Uniform Studio quote-request confirmation email with a clear request reference, compact order summary, next steps, and Connect767 footer.
 * Generates and attaches a branded quote-request summary PDF to both the customer confirmation and the monitored support email.

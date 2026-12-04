@@ -72,6 +72,16 @@ class C767_REST_Uniform_Quotes
             'club' => '',
             'studio_url' => c767_frontend_url('/uniforms'),
             'logo_url' => c767_frontend_url('/connect767-favicon.png'),
+            'heading' => 'Your quote request is in.',
+            'greeting' => null,
+            'intro' => null,
+            'attachment_note' => 'A PDF summary of your submitted request is attached for your records.',
+            'reference_label' => 'REQUEST REFERENCE',
+            'summary_heading' => 'Request summary',
+            'next_steps_heading' => 'What happens next',
+            'next_steps' => null,
+            'cta_label' => 'Return to Uniform Studio',
+            'footer_reason' => 'You received this email because you requested an official uniform quote from Connect767.',
         ]);
 
         $customer_name = trim((string) $args['customer_name']) ?: 'there';
@@ -86,6 +96,26 @@ class C767_REST_Uniform_Quotes
         $logo_url = esc_url((string) $args['logo_url']);
         $website_url = esc_url(c767_frontend_url('/'));
         $support_url = 'mailto:support@connect767.com';
+        $heading = trim((string) $args['heading']) ?: 'Connect767 uniform quote';
+        $greeting = $args['greeting'] === null
+            ? 'Hi ' . $customer_name . ','
+            : trim((string) $args['greeting']);
+        $intro = $args['intro'] === null
+            ? 'We received your uniform design request. Our team will review the details and follow up with pricing and a production proof, usually within one business day.'
+            : trim((string) $args['intro']);
+        $attachment_note = trim((string) $args['attachment_note']);
+        $reference_label = trim((string) $args['reference_label']) ?: 'QUOTE REFERENCE';
+        $summary_heading = trim((string) $args['summary_heading']) ?: 'Quote summary';
+        $next_steps_heading = trim((string) $args['next_steps_heading']);
+        $next_steps = $args['next_steps'] === null
+            ? [
+                'We review your design, roster and production selections.',
+                'A team member confirms pricing, timing and any final details.',
+                'You receive an official quote and production proof for approval.',
+            ]
+            : array_values(array_filter(array_map('strval', (array) $args['next_steps'])));
+        $cta_label = trim((string) $args['cta_label']) ?: 'Open Uniform Studio';
+        $footer_reason = trim((string) $args['footer_reason']);
 
         $summary_rows = [
             ['Designs', sprintf('%d design%s', $design_count, $design_count === 1 ? '' : 's')],
@@ -106,6 +136,12 @@ class C767_REST_Uniform_Quotes
                 . '</tr>';
         }
 
+        $next_steps_html = '';
+        foreach ($next_steps as $index => $step) {
+            $margin = $index === count($next_steps) - 1 ? '0' : '0 0 7px';
+            $next_steps_html .= '<p style="margin:' . $margin . ';font-size:14px;line-height:1.55;color:#26313a;"><strong>' . ($index + 1) . '.</strong> ' . esc_html($step) . '</p>';
+        }
+
         return '<div data-c767-email="1" style="margin:0;padding:26px 12px;background:#dfe4ea;font-family:Arial,Helvetica,sans-serif;color:#101820;">'
             . '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Your Connect767 uniform quote request has been received.</div>'
             . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;"><tr><td align="center">'
@@ -117,32 +153,30 @@ class C767_REST_Uniform_Quotes
             . '<div style="margin-top:5px;font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2px;color:#007a4d;">CUSTOM UNIFORMS</div>'
             . '</div></td></tr>'
             . '<tr><td style="padding:18px 36px 8px;">'
-            . '<h1 style="margin:0 0 12px;font-family:Georgia,Times New Roman,serif;font-size:24px;line-height:1.25;color:#101820;">Your quote request is in.</h1>'
-            . '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#26313a;">Hi ' . esc_html($customer_name) . ',</p>'
-            . '<p style="margin:0;font-size:15px;line-height:1.6;color:#26313a;">We received your uniform design request. Our team will review the details and follow up with pricing and a production proof, usually within one business day.</p>'
-            . '<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">A PDF summary of your submitted request is attached for your records.</p>'
+            . '<h1 style="margin:0 0 12px;font-family:Georgia,Times New Roman,serif;font-size:24px;line-height:1.25;color:#101820;">' . esc_html($heading) . '</h1>'
+            . ($greeting !== '' ? '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#26313a;">' . esc_html($greeting) . '</p>' : '')
+            . ($intro !== '' ? '<p style="margin:0;font-size:15px;line-height:1.6;color:#26313a;">' . esc_html($intro) . '</p>' : '')
+            . ($attachment_note !== '' ? '<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">' . esc_html($attachment_note) . '</p>' : '')
             . '</td></tr>'
             . '<tr><td style="padding:16px 10px 0;">'
             . '<div style="padding:17px;border-radius:9px;background:#e9edf1;text-align:center;">'
-            . '<div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#5c6670;">REQUEST REFERENCE</div>'
+            . '<div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#5c6670;">' . esc_html($reference_label) . '</div>'
             . '<div style="margin-top:7px;padding:12px 16px;border-radius:7px;background:#ffffff;font-family:Georgia,Times New Roman,serif;font-size:23px;font-weight:700;letter-spacing:2px;color:#006a46;">' . esc_html($reference) . '</div>'
             . '</div></td></tr>'
             . '<tr><td style="padding:18px 36px 0;">'
-            . '<h2 style="margin:0 0 10px;font-size:15px;line-height:1.4;color:#101820;">Request summary</h2>'
+            . '<h2 style="margin:0 0 10px;font-size:15px;line-height:1.4;color:#101820;">' . esc_html($summary_heading) . '</h2>'
             . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border:1px solid #d9dee3;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;background:#f9fafb;">' . $summary_html . '</table>'
             . '</td></tr>'
             . '<tr><td style="padding:20px 36px 0;">'
-            . '<h2 style="margin:0 0 8px;font-size:15px;line-height:1.4;color:#101820;">What happens next</h2>'
-            . '<p style="margin:0 0 7px;font-size:14px;line-height:1.55;color:#26313a;"><strong>1.</strong> We review your design, roster and production selections.</p>'
-            . '<p style="margin:0 0 7px;font-size:14px;line-height:1.55;color:#26313a;"><strong>2.</strong> A team member confirms pricing, timing and any final details.</p>'
-            . '<p style="margin:0;font-size:14px;line-height:1.55;color:#26313a;"><strong>3.</strong> You receive an official quote and production proof for approval.</p>'
-            . ($studio_url !== '' ? '<p style="margin:20px 0 0;"><a href="' . $studio_url . '" style="display:inline-block;padding:12px 20px;border-radius:7px;background:#006a46;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Return to Uniform Studio</a></p>' : '')
+            . ($next_steps_heading !== '' && $next_steps_html !== '' ? '<h2 style="margin:0 0 8px;font-size:15px;line-height:1.4;color:#101820;">' . esc_html($next_steps_heading) . '</h2>' : '')
+            . $next_steps_html
+            . ($studio_url !== '' ? '<p style="margin:20px 0 0;"><a href="' . $studio_url . '" style="display:inline-block;padding:12px 20px;border-radius:7px;background:#006a46;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">' . esc_html($cta_label) . '</a></p>' : '')
             . '<p style="margin:18px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">Questions? Reply to this email or contact <a href="' . esc_url($support_url) . '" style="color:#006a46;">support@connect767.com</a>.</p>'
             . '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#26313a;">Regards,<br><strong>The Connect767 Team</strong></p>'
             . '</td></tr>'
             . '<tr><td style="padding:24px 10px 10px;">'
             . '<div style="padding:18px 24px;border-radius:9px;background:#e9edf1;text-align:left;">'
-            . '<p style="margin:0 0 7px;font-size:11px;line-height:1.5;color:#5c6670;">You received this email because you requested an official uniform quote from Connect767.</p>'
+            . ($footer_reason !== '' ? '<p style="margin:0 0 7px;font-size:11px;line-height:1.5;color:#5c6670;">' . esc_html($footer_reason) . '</p>' : '')
             . '<p style="margin:0 0 12px;font-size:11px;line-height:1.5;color:#5c6670;">Need help? <a href="' . esc_url($support_url) . '" style="color:#006a46;">Email support</a> &nbsp;|&nbsp; <a href="' . $website_url . '" style="color:#006a46;">Visit Connect767</a></p>'
             . '<div style="font-family:Georgia,Times New Roman,serif;font-size:20px;font-weight:700;color:#6d7781;">Connect767</div>'
             . '<p style="margin:10px 0 0;font-size:10px;line-height:1.5;color:#6d7781;">&copy; ' . esc_html(wp_date('Y')) . ' Connect767. All rights reserved.</p>'
@@ -523,12 +557,32 @@ class C767_REST_Uniform_Quotes
             $sent = C767_Notifications::send_branded_mail(
                 $to,
                 sprintf('Connect767 — Official uniform quote — %s — %s', $reference, $customer_name),
-                'Please see the attached Connect767 uniform quote PDF for the full details.',
+                self::customer_quote_request_email_html([
+                    'customer_name' => $customer_name,
+                    'reference' => $reference,
+                    'design_count' => max(1, absint($details['orderDesignCount'] ?? 1)),
+                    'unit_count' => absint($details['unitCount'] ?? 0),
+                    'sport' => $detail_values['sportLabel'] ?: 'Custom uniform',
+                    'template' => $detail_values['templateName'] ?: 'Custom design',
+                    'club' => $contact['club'] !== '' ? $contact['club'] : $shipping['company'],
+                    'heading' => 'Official uniform quote ready.',
+                    'greeting' => '',
+                    'intro' => sprintf('The official Connect767 uniform quote for %s has been generated and is ready for review.', $customer_name),
+                    'attachment_note' => 'The attached PDF includes itemized pricing, delivery details, production selections, totals and the quote validity period.',
+                    'reference_label' => 'QUOTE REFERENCE',
+                    'summary_heading' => 'Quote summary',
+                    'next_steps_heading' => 'Recommended next steps',
+                    'next_steps' => [
+                        'Review the attached PDF for pricing and production details.',
+                        'Confirm any requested changes with the customer before approval.',
+                        'Use the quote reference in all follow-up communication.',
+                    ],
+                    'cta_label' => 'Open Uniform Studio',
+                    'footer_reason' => 'You received this email because an official Connect767 uniform quote was generated for review.',
+                ]),
                 $headers,
                 [
-                    'heading' => 'Official uniform quote - ' . $reference,
                     'preheader' => 'The official Connect767 quote PDF is attached.',
-                    'footer_mark_as_text' => true,
                     'attachments' => [$pdf['path']],
                 ]
             );
