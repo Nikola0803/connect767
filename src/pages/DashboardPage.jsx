@@ -470,6 +470,14 @@ export default function DashboardPage() {
                               <i className="ri-video-chat-line" /> Join meeting
                             </a>
                           )}
+                          {booking.status === "confirmed" && booking.meetingInstructions && (
+                            <div className="w-full rounded-lg border border-primary-100 bg-primary-50/70 px-3 py-2.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-primary-800">Meeting instructions</p>
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-foreground-700 font-label">
+                                {booking.meetingInstructions}
+                              </p>
+                            </div>
+                          )}
                           {booking.status === "confirmed" && calendarDownload && (
                             <a
                               href={calendarDownload.href}

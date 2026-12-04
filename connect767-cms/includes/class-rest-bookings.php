@@ -524,6 +524,12 @@ class C767_Rest_Bookings
         return (string) get_post_meta($listing_id, 'booking_meeting_url', true);
     }
 
+    private static function meeting_instructions($booking_id)
+    {
+        $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
+        return (string) get_post_meta($listing_id, 'booking_meeting_instructions', true);
+    }
+
     private static function mark_paid($booking_id, $processor_reference)
     {
         $already_paid = get_post_meta($booking_id, 'payment_status', true) === 'paid';
@@ -539,6 +545,7 @@ class C767_Rest_Bookings
             'bookingStatus' => 'confirmed',
             'bookingId' => $booking_id,
             'meetingUrl' => self::meeting_url($booking_id),
+            'meetingInstructions' => self::meeting_instructions($booking_id),
         ];
     }
 
@@ -730,6 +737,7 @@ class C767_Rest_Bookings
                 'ownerPayoutStatus' => (string) (get_post_meta($post->ID, 'owner_payout_status', true) ?: 'not_required'),
                 'durationMinutes' => (int) (get_post_meta($post->ID, 'duration_minutes', true) ?: 30),
                 'meetingUrl' => self::meeting_url($post->ID),
+                'meetingInstructions' => self::meeting_instructions($post->ID),
                 'submittedAt' => $post->post_date,
             ];
         }, $bookings);
@@ -846,6 +854,7 @@ class C767_Rest_Bookings
             'id' => $booking_id,
             'status' => $status,
             'meetingUrl' => $status === 'confirmed' ? self::meeting_url($booking_id) : '',
+            'meetingInstructions' => $status === 'confirmed' ? self::meeting_instructions($booking_id) : '',
         ]);
     }
 

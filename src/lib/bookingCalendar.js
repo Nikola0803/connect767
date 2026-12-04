@@ -21,7 +21,9 @@ export function bookingCalendarDownload(booking) {
     end = new Date(startMs + duration * 60000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   }
   const title = escapeCalendarText(booking.listingTitle || "Connect767 booking");
-  const description = escapeCalendarText([booking.notes, booking.meetingUrl].filter(Boolean).join("\n"));
+  const description = escapeCalendarText(
+    [booking.notes, booking.meetingInstructions, booking.meetingUrl].filter(Boolean).join("\n"),
+  );
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Connect767//Booking//EN", "BEGIN:VEVENT",
     `UID:connect767-booking-${booking.id}@connect767.com`, `DTSTAMP:${compactDate(new Date().toISOString().slice(0, 10), new Date().toTimeString().slice(0, 5))}`,

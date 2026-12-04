@@ -489,6 +489,7 @@ class C767_REST_Listings
             // Owner-authenticated endpoint only. This value is deliberately
             // absent from public listing REST metadata.
             'bookingMeetingUrl' => (string) get_post_meta($post->ID, 'booking_meeting_url', true),
+            'bookingMeetingInstructions' => (string) get_post_meta($post->ID, 'booking_meeting_instructions', true),
             'bookingPayoutMethod' => (string) get_post_meta($post->ID, '_booking_payout_method', true),
             'bookingPayoutAccountName' => (string) ($payout['accountName'] ?? ''),
             'bookingPayoutBankName' => (string) ($payout['bankName'] ?? ''),
@@ -536,6 +537,12 @@ class C767_REST_Listings
         if ($meeting_url_raw !== '' && $meeting_url === '') {
             return new WP_Error('c767_bad_meeting_url', 'Meeting link must be a valid HTTPS URL.', ['status' => 400]);
         }
+        $meeting_instructions = sanitize_textarea_field((string) $request->get_param('bookingMeetingInstructions'));
+        if (function_exists('mb_substr')) {
+            $meeting_instructions = mb_substr($meeting_instructions, 0, 4000);
+        } else {
+            $meeting_instructions = substr($meeting_instructions, 0, 4000);
+        }
         $payout = self::sanitize_payout_details($request, $enabled && $has_paid_rate);
         if (is_wp_error($payout)) {
             return $payout;
@@ -555,6 +562,7 @@ class C767_REST_Listings
         update_post_meta($post_id, 'booking_max_duration_minutes', $max_duration);
         update_post_meta($post_id, 'booking_price_unit', $price_unit);
         update_post_meta($post_id, 'booking_meeting_url', $meeting_url);
+        update_post_meta($post_id, 'booking_meeting_instructions', $meeting_instructions);
         update_post_meta($post_id, '_booking_payout_method', $payout['method']);
         update_post_meta($post_id, '_booking_payout_details', $encrypted_payout);
 
@@ -570,6 +578,7 @@ class C767_REST_Listings
             'bookingMaxDurationMinutes' => $max_duration,
             'bookingPriceUnit' => $price_unit,
             'bookingMeetingUrl' => $meeting_url,
+            'bookingMeetingInstructions' => $meeting_instructions,
             'bookingPayoutMethod' => $payout['method'],
             'bookingPayoutConfigured' => $payout['method'] !== '',
         ]);

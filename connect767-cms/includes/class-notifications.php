@@ -1082,6 +1082,7 @@ class C767_Notifications
         $units = (int) (get_post_meta($booking_id, 'units', true) ?: get_post_meta($booking_id, 'nights', true));
         $rate_unit = (string) get_post_meta($booking_id, 'rate_unit', true) ?: 'night';
         $meeting_url = get_post_meta($listing_id, 'booking_meeting_url', true);
+        $meeting_instructions = get_post_meta($listing_id, 'booking_meeting_instructions', true);
         $owner = get_userdata($listing->post_author);
 
         if ($email && is_email($email)) {
@@ -1092,9 +1093,11 @@ class C767_Notifications
                     $name ?: 'there', $listing->post_title, $check_in, $check_out, $units, $rate_unit, $units === 1 ? '' : 's', $listing_url
                 )
                 : sprintf(
-                    "Hi %s,\n\nYour booking with \"%s\" is confirmed.\n\nDate: %s\nTime: %s\nDuration: %d minutes\nMeeting link: %s\n\nView the listing:\n%s\n\nKeep this email private; the meeting link is intended for you.\n\n__C767_FAVICON__",
+                    "Hi %s,\n\nYour booking with \"%s\" is confirmed.\n\nDate: %s\nTime: %s\nDuration: %d minutes\nMeeting link: %s%s\n\nView the listing:\n%s\n\nKeep this email private; the meeting details are intended for you.\n\n__C767_FAVICON__",
                     $name ?: 'there', $listing->post_title, $date ?: 'To be arranged', $time ?: 'To be arranged', $duration,
-                    $meeting_url ?: 'The business will send this separately.', $listing_url
+                    $meeting_url ?: 'The business will send this separately.',
+                    $meeting_instructions ? "\n\nMeeting instructions:\n" . $meeting_instructions : '',
+                    $listing_url
                 );
             self::send_directory_mail($email, $subject, $body, [], [
                 'cta_url' => $listing_url,

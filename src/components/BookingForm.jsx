@@ -119,6 +119,7 @@ export default function BookingForm({
   const [paymentConfig, setPaymentConfig] = useState(null);
   const [clientSecret, setClientSecret] = useState("");
   const [meetingUrl, setMeetingUrl] = useState("");
+  const [meetingInstructions, setMeetingInstructions] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
@@ -217,6 +218,7 @@ export default function BookingForm({
 
   const finish = (result) => {
     setMeetingUrl(result.meetingUrl || "");
+    setMeetingInstructions(result.meetingInstructions || "");
     setStep("confirmed");
   };
 
@@ -249,6 +251,14 @@ export default function BookingForm({
             <i className="ri-video-chat-line" />
             Join meeting
           </a>
+        )}
+        {confirmed && !isRental && meetingInstructions && (
+          <div className="mx-auto mt-4 max-w-xl rounded-xl border border-primary-200 bg-background-50 p-4 text-left">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-primary-800">Meeting instructions</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground-700 font-label">
+              {meetingInstructions}
+            </p>
+          </div>
         )}
         {confirmed && !isRental && !meetingUrl && (
           <p className="text-xs text-foreground-500 font-label mt-3">

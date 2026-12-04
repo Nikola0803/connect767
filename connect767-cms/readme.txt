@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.1 =
+* Adds one tall meeting-details field for links, passcodes, dial-in details, and attendee instructions.
+* Keeps private instructions hidden until a booking is confirmed, then includes them in confirmations, dashboards, emails, and calendar files.
+
 = 2.13.0 =
 * Adds a compact cached shop-catalog response while retaining full image, variation, and size-guide data on product-detail requests.
 * Adds privacy-minimized, 10% sampled real-user LCP, INP, CLS, FCP, and TTFB collection to Marketing & Growth.

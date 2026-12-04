@@ -218,6 +218,8 @@ const initialForm = {
   bookingPriceUnit: "appointment",
   bookingMaxDurationMinutes: "120",
   bookingMeetingUrl: "",
+  bookingMeetingInstructions: "",
+  bookingMeetingDetails: "",
   bookingPayoutMethod: "",
   bookingPayoutAccountName: "",
   bookingPayoutBankName: "",
@@ -649,6 +651,11 @@ export default function AddListingPage() {
               bookingPriceUnit: settings.bookingPriceUnit || "appointment",
               bookingMaxDurationMinutes: String(settings.bookingMaxDurationMinutes || 120),
               bookingMeetingUrl: settings.bookingMeetingUrl || "",
+              bookingMeetingInstructions: settings.bookingMeetingInstructions || "",
+              bookingMeetingDetails: [
+                settings.bookingMeetingUrl,
+                settings.bookingMeetingInstructions,
+              ].filter(Boolean).join("\n\n"),
               bookingPayoutMethod: settings.bookingPayoutMethod || "",
               bookingPayoutAccountName: settings.bookingPayoutAccountName || "",
               bookingPayoutBankName: settings.bookingPayoutBankName || "",
@@ -796,6 +803,25 @@ export default function AddListingPage() {
   const update = (field) => (e) => {
     noteListingStarted();
     setForm((f) => ({ ...f, [field]: e.target.value }));
+  };
+
+  const updateMeetingDetails = (event) => {
+    noteListingStarted();
+    const details = event.target.value;
+    const urlMatch = details.match(/https?:\/\/[^\s]+/i);
+    const bookingMeetingUrl = urlMatch?.[0]?.replace(/[),.;]+$/, "") || "";
+    const bookingMeetingInstructions = urlMatch
+      ? `${details.slice(0, urlMatch.index)}${details.slice((urlMatch.index || 0) + urlMatch[0].length)}`
+          .replace(/^\s+|\s+$/g, "")
+          .replace(/\n{3,}/g, "\n\n")
+      : details.trim();
+
+    setForm((current) => ({
+      ...current,
+      bookingMeetingDetails: details,
+      bookingMeetingUrl,
+      bookingMeetingInstructions,
+    }));
   };
 
   const updateListingLocation = (field) => (event) => {
@@ -1644,17 +1670,18 @@ export default function AddListingPage() {
                     )}
                     {!isRentalBookingType(form.bookingType) && <div className="sm:col-span-2">
                       <FormField
-                        label="Private meeting link"
-                        htmlFor="bookingMeetingUrl"
-                        hint="Zoom, Google Meet, Microsoft Teams, or another HTTPS meeting room. Customers receive it only after payment or confirmation."
+                        label="Meeting link & attendee instructions"
+                        htmlFor="bookingMeetingDetails"
+                        hint="Paste the full invitation here. The first HTTPS link is used as the meeting button, and customers receive everything only after payment or confirmation."
                       >
-                        <Input
-                          id="bookingMeetingUrl"
-                          type="url"
-                          icon="ri-video-chat-line"
-                          value={form.bookingMeetingUrl}
-                          onChange={update("bookingMeetingUrl")}
-                          placeholder="https://meet.google.com/..."
+                        <Textarea
+                          id="bookingMeetingDetails"
+                          rows={7}
+                          maxLength={4000}
+                          value={form.bookingMeetingDetails}
+                          onChange={updateMeetingDetails}
+                          placeholder={"Paste a Zoom, Google Meet, or Teams invitation here.\n\nExample:\nhttps://meet.google.com/...\nTopic, passcode, dial-in details, and arrival instructions."}
+                          className="min-h-[180px]"
                         />
                       </FormField>
                     </div>}
