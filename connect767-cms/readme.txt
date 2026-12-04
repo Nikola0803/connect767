@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.8 =
+* Prevent a duplicate Connect767 CMS installation from crashing WordPress when activated. Update the existing plugin in place.
+
 = 2.13.7 =
 * Improves mobile access to listing review, shipping address review, and payout tables with labelled, keyboard-scrollable regions.
 
