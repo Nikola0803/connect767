@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.3 =
+* Removes the small text label above customer booking emails and explains when an appointment meeting link will arrive.
+
+= 2.13.2 =
+* Lets administrators send a sample appointment confirmation with a meeting link and attendee instructions without creating a booking.
+
 = 2.13.1 =
 * Adds one tall meeting-details field for links, passcodes, dial-in details, and attendee instructions.
 * Keeps private instructions hidden until a booking is confirmed, then includes them in confirmations, dashboards, emails, and calendar files.
@@ -94,6 +100,10 @@ regular posts.
 * Adds a compact cached shop-catalog response while retaining full image, variation, and size-guide data on product-detail requests.
 * Adds privacy-minimized, 10% sampled real-user LCP, INP, CLS, FCP, and TTFB collection to Marketing & Growth.
 * Shows 75th-percentile performance results and a threshold warning to administrators without storing IP addresses or personal data.
+
+= 2.12.27 =
+* Adds a professional personalized greeting to official uniform quote emails using the quote contact's name.
+* Refines the opening copy so the recipient is thanked before reviewing the attached official quote PDF.
 
 = 2.12.26 =
 * Applies the polished Connect767 quote layout to the live Email Official Quote action instead of the previous one-line message.

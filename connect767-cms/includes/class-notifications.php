@@ -155,6 +155,7 @@ class C767_Notifications
             'preheader' => '',
             'html' => false,
             'footer_mark_as_text' => false,
+            'show_brand_label' => true,
         ]);
         $plain_body = trim((string) $body);
         $heading = trim((string) $args['heading']);
@@ -190,7 +191,7 @@ class C767_Notifications
         return '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#ffffff;font-family:Arial,sans-serif;color:#172019;">'
             . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' . esc_html($preheader) . '</div>' : '')
             . '<div style="max-width:620px;margin:0 auto;">'
-            . '<p style="margin:0 0 6px;padding-left:24px;color:#172019;font-size:12px;font-weight:700;">Connect767</p>'
+            . ($args['show_brand_label'] ? '<p style="margin:0 0 6px;padding-left:24px;color:#172019;font-size:12px;font-weight:700;">Connect767</p>' : '')
             . '<div style="overflow:hidden;border:1px solid #ded7ca;border-radius:16px;background:#fffdf9;">'
             . '<div data-c767-email-title="1" style="padding:13px 24px;background:#007a4d;">'
             . '<h1 style="margin:0;font-family:Georgia,serif;font-size:28px;line-height:1.2;color:#ffffff;">' . esc_html($heading) . '</h1></div>'
@@ -632,6 +633,8 @@ class C767_Notifications
                 <?php submit_button('Send exact reminder test'); ?>
             </form>
             <hr style="margin:36px 0">
+            <?php self::render_booking_confirmation_test(); ?>
+            <hr style="margin:36px 0">
             <h2>Existing accounts without a listing</h2>
             <p><strong><?php echo esc_html(count($eligible_reminders)); ?></strong> existing WordPress user account(s) are currently eligible for one profile reminder. Administrators and accounts with any directory listing are excluded automatically.</p>
             <form method="post">
@@ -656,6 +659,80 @@ class C767_Notifications
                 <?php submit_button('Save both reminder templates', 'secondary'); ?>
             </form>
         </div>
+        <?php
+    }
+
+    private static function render_booking_confirmation_test()
+    {
+        $recipient = '';
+        $meeting_url = 'https://zoom.us/test';
+        $instructions = '';
+        $notice = '';
+        $sent = false;
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['c767_send_booking_confirmation_test'])) {
+            check_admin_referer('c767_send_booking_confirmation_test');
+            $recipient = isset($_POST['booking_test_recipient']) && is_string($_POST['booking_test_recipient'])
+                ? sanitize_email(wp_unslash($_POST['booking_test_recipient']))
+                : '';
+            $meeting_url = isset($_POST['booking_test_meeting_url']) && is_string($_POST['booking_test_meeting_url'])
+                ? trim(wp_unslash($_POST['booking_test_meeting_url']))
+                : '';
+            $instructions = isset($_POST['booking_test_instructions']) && is_string($_POST['booking_test_instructions'])
+                ? sanitize_textarea_field(wp_unslash($_POST['booking_test_instructions']))
+                : '';
+            $instructions = function_exists('mb_substr') ? mb_substr($instructions, 0, 4000) : substr($instructions, 0, 4000);
+            $safe_meeting_url = esc_url_raw($meeting_url, ['https']);
+
+            if (!is_email($recipient)) {
+                $notice = 'Enter a valid recipient email address.';
+            } elseif (!filter_var($meeting_url, FILTER_VALIDATE_URL) || stripos($safe_meeting_url, 'https://') !== 0) {
+                $notice = 'Enter a valid HTTPS meeting link.';
+            } else {
+                $sent = self::send_appointment_confirmation_mail(
+                    $recipient,
+                    'Connect767 sample appointment',
+                    self::frontend_url('/listings'),
+                    [
+                        'name' => 'Connect767 team',
+                        'date' => wp_date('Y-m-d', time() + DAY_IN_SECONDS),
+                        'time' => '10:00',
+                        'duration' => 30,
+                        'meeting_url' => $safe_meeting_url,
+                        'meeting_instructions' => $instructions,
+                    ],
+                    '[TEST] '
+                );
+                $notice = $sent
+                    ? 'The booking confirmation test was sent to ' . $recipient . '. Check FluentSMTP for the send result.'
+                    : 'WordPress could not send the booking confirmation test. Check FluentSMTP logs for details.';
+            }
+        }
+        ?>
+        <h2 id="c767-booking-confirmation-test">Booking Confirmation Test</h2>
+        <p>Send a sample appointment confirmation with a clickable meeting link and optional attendee instructions.</p>
+        <?php if ($notice) : ?>
+            <div class="notice inline <?php echo $sent ? 'notice-success' : 'notice-error'; ?>"><p><?php echo esc_html($notice); ?></p></div>
+        <?php endif; ?>
+        <form method="post" action="#c767-booking-confirmation-test" style="max-width:680px;margin-top:24px">
+            <?php wp_nonce_field('c767_send_booking_confirmation_test'); ?>
+            <input type="hidden" name="c767_send_booking_confirmation_test" value="1">
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="c767-booking-test-recipient">Send to</label></th>
+                    <td><input id="c767-booking-test-recipient" name="booking_test_recipient" type="email" class="regular-text" required value="<?php echo esc_attr($recipient); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="c767-booking-test-url">Sample meeting link</label></th>
+                    <td><input id="c767-booking-test-url" name="booking_test_meeting_url" type="url" class="regular-text" required placeholder="https://…" value="<?php echo esc_attr($meeting_url); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="c767-booking-test-instructions">Sample attendee instructions</label></th>
+                    <td><textarea id="c767-booking-test-instructions" name="booking_test_instructions" class="large-text" rows="4" maxlength="4000"><?php echo esc_textarea($instructions); ?></textarea></td>
+                </tr>
+            </table>
+            <?php submit_button('Send booking confirmation test', 'primary', 'c767-booking-test-submit'); ?>
+        </form>
         <?php
     }
 
@@ -1049,16 +1126,42 @@ class C767_Notifications
                     $name ?: 'there', $listing->post_title, $listing_url
                 );
             } else {
+                $next_step = $is_rental
+                    ? "They'll reach out to you directly at this email or the phone number you provided to confirm."
+                    : 'Once the owner approves your request, you will receive a separate confirmation email with any meeting link the owner has provided.';
                 $body = sprintf(
-                    "Hi %s,\n\nYour booking request to \"%s\" was sent. They'll reach out to you directly at this email or the phone number you provided to confirm.\n\nView the listing:\n%s\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $listing_url
+                    "Hi %s,\n\nYour booking request to \"%s\" was sent. %s\n\nView the listing:\n%s\n\n__C767_FAVICON__",
+                    $name ?: 'there', $listing->post_title, $next_step, $listing_url
                 );
             }
             self::send_directory_mail($email, $subject, $body, [], [
                 'cta_url' => $listing_url,
                 'cta_label' => 'View listing',
+                'show_brand_label' => false,
             ]);
         }
+    }
+
+    private static function send_appointment_confirmation_mail($email, $listing_title, $listing_url, $details, $subject_prefix = '')
+    {
+        $body = sprintf(
+            "Hi %s,\n\nYour booking with \"%s\" is confirmed.\n\nDate: %s\nTime: %s\nDuration: %d minutes\nMeeting link: %s%s\n\nView the listing:\n%s\n\nKeep this email private; the meeting details are intended for you.\n\n__C767_FAVICON__",
+            $details['name'] ?: 'there',
+            $listing_title,
+            $details['date'] ?: 'To be arranged',
+            $details['time'] ?: 'To be arranged',
+            $details['duration'],
+            $details['meeting_url'] ?: 'The business will send this separately.',
+            $details['meeting_instructions'] ? "\n\nMeeting instructions:\n" . $details['meeting_instructions'] : '',
+            $listing_url
+        );
+
+        $subject = $subject_prefix . sprintf('Booking confirmed — %s', $listing_title);
+        return self::send_directory_mail($email, $subject, $body, [], [
+            'cta_url' => $listing_url,
+            'cta_label' => 'View booking',
+            'show_brand_label' => false,
+        ]);
     }
 
     public static function on_booking_confirmed($booking_id)
@@ -1086,23 +1189,26 @@ class C767_Notifications
         $owner = get_userdata($listing->post_author);
 
         if ($email && is_email($email)) {
-            $subject = sprintf('Booking confirmed — %s', $listing->post_title);
-            $body = $is_rental
-                ? sprintf(
+            if ($is_rental) {
+                $body = sprintf(
                     "Hi %s,\n\nYour rental with \"%s\" is confirmed.\n\nStart: %s\nEnd: %s\nRental: %d %s%s\n\nView the listing:\n%s\n\nThe owner will contact you with the remaining details.\n\n__C767_FAVICON__",
                     $name ?: 'there', $listing->post_title, $check_in, $check_out, $units, $rate_unit, $units === 1 ? '' : 's', $listing_url
-                )
-                : sprintf(
-                    "Hi %s,\n\nYour booking with \"%s\" is confirmed.\n\nDate: %s\nTime: %s\nDuration: %d minutes\nMeeting link: %s%s\n\nView the listing:\n%s\n\nKeep this email private; the meeting details are intended for you.\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $date ?: 'To be arranged', $time ?: 'To be arranged', $duration,
-                    $meeting_url ?: 'The business will send this separately.',
-                    $meeting_instructions ? "\n\nMeeting instructions:\n" . $meeting_instructions : '',
-                    $listing_url
                 );
-            self::send_directory_mail($email, $subject, $body, [], [
-                'cta_url' => $listing_url,
-                'cta_label' => $is_rental ? 'View rental' : 'View booking',
-            ]);
+                self::send_directory_mail($email, sprintf('Booking confirmed — %s', $listing->post_title), $body, [], [
+                    'cta_url' => $listing_url,
+                    'cta_label' => 'View rental',
+                    'show_brand_label' => false,
+                ]);
+            } else {
+                self::send_appointment_confirmation_mail($email, $listing->post_title, $listing_url, [
+                    'name' => $name,
+                    'date' => $date,
+                    'time' => $time,
+                    'duration' => $duration,
+                    'meeting_url' => $meeting_url,
+                    'meeting_instructions' => $meeting_instructions,
+                ]);
+            }
         }
 
         if ($owner) {
