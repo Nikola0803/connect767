@@ -55,6 +55,101 @@ class C767_REST_Uniform_Quotes
         ]);
     }
 
+    /**
+     * Customer-facing confirmation for a newly submitted quote request.
+     * Kept separate from the general notification shell because quote mail
+     * benefits from a scannable request reference and order summary.
+     */
+    public static function customer_quote_request_email_html($args = [])
+    {
+        $args = wp_parse_args((array) $args, [
+            'customer_name' => 'there',
+            'reference' => 'UQ',
+            'design_count' => 1,
+            'unit_count' => 0,
+            'sport' => 'Custom uniform',
+            'template' => 'Custom design',
+            'club' => '',
+            'studio_url' => c767_frontend_url('/uniforms'),
+            'logo_url' => c767_frontend_url('/connect767-favicon.png'),
+        ]);
+
+        $customer_name = trim((string) $args['customer_name']) ?: 'there';
+        $reference = trim((string) $args['reference']) ?: 'UQ';
+        $design_count = max(1, (int) $args['design_count']);
+        $unit_count = max(0, (int) $args['unit_count']);
+        $sport = trim((string) $args['sport']) ?: 'Custom uniform';
+        $sport = ucwords(str_replace(['-', '_'], ' ', $sport));
+        $template = trim((string) $args['template']) ?: 'Custom design';
+        $club = trim((string) $args['club']);
+        $studio_url = esc_url((string) $args['studio_url']);
+        $logo_url = esc_url((string) $args['logo_url']);
+        $website_url = esc_url(c767_frontend_url('/'));
+        $support_url = 'mailto:support@connect767.com';
+
+        $summary_rows = [
+            ['Designs', sprintf('%d design%s', $design_count, $design_count === 1 ? '' : 's')],
+            ['Quantity', sprintf('%d kit%s', $unit_count, $unit_count === 1 ? '' : 's')],
+            ['Category', $sport],
+            ['Design', $template],
+        ];
+        if ($club !== '') {
+            $summary_rows[] = ['Team / club', $club];
+        }
+
+        $summary_html = '';
+        foreach ($summary_rows as $index => $row) {
+            $border = $index === count($summary_rows) - 1 ? '' : 'border-bottom:1px solid #d9dee3;';
+            $summary_html .= '<tr>'
+                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;color:#5c6670;">' . esc_html($row[0]) . '</td>'
+                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;font-weight:700;color:#101820;text-align:right;">' . esc_html($row[1]) . '</td>'
+                . '</tr>';
+        }
+
+        return '<div data-c767-email="1" style="margin:0;padding:26px 12px;background:#dfe4ea;font-family:Arial,Helvetica,sans-serif;color:#101820;">'
+            . '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Your Connect767 uniform quote request has been received.</div>'
+            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;"><tr><td align="center">'
+            . '<table role="presentation" width="560" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:560px;border-collapse:collapse;background:#ffffff;">'
+            . '<tr><td style="padding:10px;">'
+            . '<div style="padding:26px 20px;border-radius:10px;background:#e9edf1;text-align:center;">'
+            . ($logo_url !== '' ? '<img src="' . $logo_url . '" width="58" height="58" alt="Connect767" style="display:inline-block;width:58px;height:58px;border:0;object-fit:contain;vertical-align:middle;" />' : '')
+            . '<div style="margin-top:8px;font-family:Georgia,Times New Roman,serif;font-size:28px;line-height:1.1;font-weight:700;color:#0b2418;">Connect767</div>'
+            . '<div style="margin-top:5px;font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2px;color:#007a4d;">CUSTOM UNIFORMS</div>'
+            . '</div></td></tr>'
+            . '<tr><td style="padding:18px 36px 8px;">'
+            . '<h1 style="margin:0 0 12px;font-family:Georgia,Times New Roman,serif;font-size:24px;line-height:1.25;color:#101820;">Your quote request is in.</h1>'
+            . '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#26313a;">Hi ' . esc_html($customer_name) . ',</p>'
+            . '<p style="margin:0;font-size:15px;line-height:1.6;color:#26313a;">We received your uniform design request. Our team will review the details and follow up with pricing and a production proof, usually within one business day.</p>'
+            . '<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">A PDF summary of your submitted request is attached for your records.</p>'
+            . '</td></tr>'
+            . '<tr><td style="padding:16px 10px 0;">'
+            . '<div style="padding:17px;border-radius:9px;background:#e9edf1;text-align:center;">'
+            . '<div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#5c6670;">REQUEST REFERENCE</div>'
+            . '<div style="margin-top:7px;padding:12px 16px;border-radius:7px;background:#ffffff;font-family:Georgia,Times New Roman,serif;font-size:23px;font-weight:700;letter-spacing:2px;color:#006a46;">' . esc_html($reference) . '</div>'
+            . '</div></td></tr>'
+            . '<tr><td style="padding:18px 36px 0;">'
+            . '<h2 style="margin:0 0 10px;font-size:15px;line-height:1.4;color:#101820;">Request summary</h2>'
+            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border:1px solid #d9dee3;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;background:#f9fafb;">' . $summary_html . '</table>'
+            . '</td></tr>'
+            . '<tr><td style="padding:20px 36px 0;">'
+            . '<h2 style="margin:0 0 8px;font-size:15px;line-height:1.4;color:#101820;">What happens next</h2>'
+            . '<p style="margin:0 0 7px;font-size:14px;line-height:1.55;color:#26313a;"><strong>1.</strong> We review your design, roster and production selections.</p>'
+            . '<p style="margin:0 0 7px;font-size:14px;line-height:1.55;color:#26313a;"><strong>2.</strong> A team member confirms pricing, timing and any final details.</p>'
+            . '<p style="margin:0;font-size:14px;line-height:1.55;color:#26313a;"><strong>3.</strong> You receive an official quote and production proof for approval.</p>'
+            . ($studio_url !== '' ? '<p style="margin:20px 0 0;"><a href="' . $studio_url . '" style="display:inline-block;padding:12px 20px;border-radius:7px;background:#006a46;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Return to Uniform Studio</a></p>' : '')
+            . '<p style="margin:18px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">Questions? Reply to this email or contact <a href="' . esc_url($support_url) . '" style="color:#006a46;">support@connect767.com</a>.</p>'
+            . '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#26313a;">Regards,<br><strong>The Connect767 Team</strong></p>'
+            . '</td></tr>'
+            . '<tr><td style="padding:24px 10px 10px;">'
+            . '<div style="padding:18px 24px;border-radius:9px;background:#e9edf1;text-align:left;">'
+            . '<p style="margin:0 0 7px;font-size:11px;line-height:1.5;color:#5c6670;">You received this email because you requested an official uniform quote from Connect767.</p>'
+            . '<p style="margin:0 0 12px;font-size:11px;line-height:1.5;color:#5c6670;">Need help? <a href="' . esc_url($support_url) . '" style="color:#006a46;">Email support</a> &nbsp;|&nbsp; <a href="' . $website_url . '" style="color:#006a46;">Visit Connect767</a></p>'
+            . '<div style="font-family:Georgia,Times New Roman,serif;font-size:20px;font-weight:700;color:#6d7781;">Connect767</div>'
+            . '<p style="margin:10px 0 0;font-size:10px;line-height:1.5;color:#6d7781;">&copy; ' . esc_html(wp_date('Y')) . ' Connect767. All rights reserved.</p>'
+            . '</div></td></tr>'
+            . '</table></td></tr></table></div>';
+    }
+
     private static function pdf_ascii($value)
     {
         $value = wp_strip_all_tags((string) $value);
@@ -109,7 +204,10 @@ class C767_REST_Uniform_Quotes
                 array_push($notes_lines, ...$wrap($paragraph, 60));
             }
         }
-        $terms = 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.';
+        $document_title = trim((string) ($quote['documentTitle'] ?? 'Uniform Quote')) ?: 'Uniform Quote';
+        $document_label = trim((string) ($quote['documentLabel'] ?? 'Official-Quote')) ?: 'Official-Quote';
+        $terms_title = trim((string) ($quote['termsTitle'] ?? 'OFFICIAL QUOTE TERMS')) ?: 'OFFICIAL QUOTE TERMS';
+        $terms = trim((string) ($quote['terms'] ?? 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.'));
         $terms_lines = $wrap($terms, 112);
         $terms_height = 25 + 10 * count($terms_lines);
         $totals = (array) ($quote['totals'] ?? []);
@@ -168,7 +266,7 @@ class C767_REST_Uniform_Quotes
             if ($page['first']) {
                 $source_label = strtoupper((string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio'));
                 $stream .= $text(42, 711, $source_label, 8, 'F2', '0.03 0.47 0.26');
-                $stream .= $text(42, 680, 'Uniform Quote', 28, 'F3', '0.03 0.17 0.11');
+                $stream .= $text(42, 680, $document_title, 28, 'F3', '0.03 0.17 0.11');
                 $stream .= $text(42, 661, 'Prepared from your Connect767 ' . (string) ($quote['sourceLabel'] ?? 'Custom Uniform Studio') . ' order.', 8.5, 'F1', '0.36 0.41 0.38');
                 $stream .= "0.96 0.97 0.96 rg 366 644 187 72 re f\n";
                 $stream .= $text(378, 702, 'Quote', 8, 'F2', '0.39 0.44 0.41');
@@ -217,7 +315,7 @@ class C767_REST_Uniform_Quotes
                 $stream .= $line(42, 374, 553, 374);
                 $table_top = 344;
             } else {
-                $stream .= $text(42, 708, 'UNIFORM QUOTE - CONTINUED', 15, 'F3', '0.03 0.17 0.11');
+                $stream .= $text(42, 708, strtoupper($document_title) . ' - CONTINUED', 15, 'F3', '0.03 0.17 0.11');
                 $stream .= $text(430, 708, 'Quote ' . $reference, 8, 'F1', '0.36 0.41 0.38');
                 $stream .= $line(42, 692, 553, 692);
                 $table_top = 662;
@@ -273,7 +371,7 @@ class C767_REST_Uniform_Quotes
                 }
                 $terms_box = '42 ' . ($terms_top - $terms_height) . ' 511 ' . $terms_height;
                 $stream .= "1.00 0.97 0.95 rg {$terms_box} re f\n0.94 0.85 0.81 RG 0.7 w {$terms_box} re S\n";
-                $stream .= $text(52, $terms_top - 14, 'OFFICIAL QUOTE TERMS', 7.5, 'F2', '0.62 0.24 0.17');
+                $stream .= $text(52, $terms_top - 14, $terms_title, 7.5, 'F2', '0.62 0.24 0.17');
                 foreach ($terms_lines as $line_index => $terms_line) {
                     $stream .= $text(52, $terms_top - 28 - $line_index * 10, $terms_line, 6.8, 'F1', '0.42 0.29 0.24');
                 }
@@ -304,7 +402,7 @@ class C767_REST_Uniform_Quotes
         }
         $pdf .= "trailer\n<< /Size {$count} /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
 
-        $filename = sanitize_file_name('Connect767-Official-Quote-' . $reference . '.pdf');
+        $filename = sanitize_file_name('Connect767-' . $document_label . '-' . $reference . '.pdf');
         $path = trailingslashit(get_temp_dir()) . wp_unique_filename(get_temp_dir(), $filename);
         if (file_put_contents($path, $pdf) === false) {
             return new WP_Error('c767_quote_pdf_failed', 'The official quote PDF could not be generated.', ['status' => 500]);
@@ -595,38 +693,111 @@ class C767_REST_Uniform_Quotes
                 $contact['email']
             );
         }
-        $admin_email_sent = C767_Notifications::send_branded_mail(
-            $to,
-            $subject,
-            $body,
-            $headers,
-            ['cta_url' => admin_url('post.php?post=' . $post_id . '&action=edit'), 'cta_label' => 'Review quote']
-        );
+        $request_reference = 'UQ-' . str_pad((string) $post_id, 6, '0', STR_PAD_LEFT);
+        update_post_meta($post_id, 'quote_reference', $request_reference);
+
+        $request_line_items = [];
+        $request_total = 0.0;
+        foreach ($quote_designs as $index => $design) {
+            $quantity = max(1, (int) ($design['unitCount'] ?? 0));
+            $unit_price = max(0, (float) ($design['unitPrice'] ?? 0));
+            $line_total = max(0, (float) ($design['grandTotal'] ?? 0));
+            if ($line_total <= 0 && $unit_price > 0) {
+                $line_total = $quantity * $unit_price;
+            }
+            if ($unit_price <= 0 && $line_total > 0) {
+                $unit_price = $line_total / $quantity;
+            }
+            $request_total += $line_total;
+            $request_line_items[] = [
+                'label' => sprintf('Design %d - %s', $index + 1, (string) ($design['template'] ?: 'Custom uniform')),
+                'quantity' => $quantity,
+                'unitPrice' => round($unit_price, 2),
+                'total' => round($line_total, 2),
+            ];
+        }
+        $request_total = max($request_total, (float) ($payload['grandTotal'] ?? 0));
+        $request_pdf = self::official_quote_pdf($request_reference, [
+            'documentTitle' => 'Quote Request Summary',
+            'documentLabel' => 'Quote-Request-Summary',
+            'termsTitle' => 'REQUEST SUMMARY',
+            'terms' => 'This document confirms the details submitted to Connect767. It is not final pricing, artwork approval or a production authorization. A final official quote and production proof will follow after review.',
+            'sourceLabel' => 'Custom Uniform Studio',
+            'customerName' => $contact['name'] !== '' ? $contact['name'] : 'Customer',
+            'customerEmail' => $contact['email'],
+            'customerPhone' => $contact['phone'],
+            'customerClub' => $contact['club'],
+            'notes' => $contact['notes'],
+            'deliveryMethod' => 'To be confirmed',
+            'addressLines' => [],
+            'templateName' => $template ?: 'Custom design',
+            'sportLabel' => ucwords(str_replace(['-', '_'], ' ', (string) ($quote_designs[0]['sport'] ?: 'Custom uniform'))),
+            'fitType' => $quote_designs[0]['fitType'] ?? '',
+            'kitType' => $quote_designs[0]['kitType'] ?? 'Full',
+            'collar' => $quote_designs[0]['collar'] ?? '',
+            'sleeve' => $quote_designs[0]['sleeve'] ?? '',
+            'logoApplication' => $quote_designs[0]['logoApplication'] ?? '',
+            'unitCount' => $unit_count,
+            'supporterCount' => count((array) ($quote_designs[0]['supporterJerseys'] ?? [])),
+            'orderDesignCount' => count($quote_designs),
+            'artworkCount' => 0,
+            'rosterLineCount' => count($roster),
+            'lineItems' => $request_line_items,
+            'totals' => [
+                'subtotal' => $request_total,
+                'tax' => 0,
+                'shipping' => 0,
+                'shippingLabel' => 'Shipping to be confirmed',
+                'designerFee' => 0,
+                'total' => $request_total,
+            ],
+        ]);
+        $request_attachments = is_wp_error($request_pdf) ? [] : [$request_pdf['path']];
+        update_post_meta($post_id, 'request_pdf_generated', is_wp_error($request_pdf) ? 'no' : 'yes');
+        if (!is_wp_error($request_pdf)) {
+            update_post_meta($post_id, 'request_pdf_filename', $request_pdf['name']);
+        }
 
         // Acknowledgement to the customer. Someone who has just spent twenty
         // minutes designing a kit and hit send with no confirmation has no way
-        // to tell whether it worked.
+        // to tell whether it worked. The generated request summary is attached
+        // to both copies so the customer and support review the same details.
+        $admin_email_sent = false;
         $customer_email_sent = false;
-        if ($contact['email'] !== '') {
-            $customer_email_sent = C767_Notifications::send_branded_mail(
-                $contact['email'],
-                'We received your Connect767 uniform quote request',
-                sprintf(
-                    "Hi %s,\n\nThanks — we've got your %d uniform design%s for %d kit%s.\n\n"
-                        . "Our team will follow up with pricing and a production proof, usually "
-                        . "within one business day.\n\n— Connect767",
-                    $contact['name'] !== '' ? $contact['name'] : 'there',
-                    count($quote_designs),
-                    count($quote_designs) === 1 ? '' : 's',
-                    $unit_count,
-                    $unit_count === 1 ? '' : 's'
-                ),
-                [],
+        try {
+            $admin_email_sent = C767_Notifications::send_branded_mail(
+                $to,
+                $subject,
+                $body,
+                $headers,
                 [
-                    'cta_url' => c767_frontend_url('/uniforms'),
-                    'cta_label' => 'Return to Uniform Studio',
+                    'cta_url' => admin_url('post.php?post=' . $post_id . '&action=edit'),
+                    'cta_label' => 'Review quote',
+                    'attachments' => $request_attachments,
                 ]
             );
+
+            if ($contact['email'] !== '' && !is_wp_error($request_pdf)) {
+                $customer_email_sent = C767_Notifications::send_branded_mail(
+                    $contact['email'],
+                    'We received your Connect767 uniform quote request',
+                    self::customer_quote_request_email_html([
+                        'customer_name' => $contact['name'] !== '' ? $contact['name'] : 'there',
+                        'reference' => $request_reference,
+                        'design_count' => count($quote_designs),
+                        'unit_count' => $unit_count,
+                        'sport' => $quote_designs[0]['sport'] ?: 'Custom uniform',
+                        'template' => $template ?: 'Custom design',
+                        'club' => $contact['club'],
+                    ]),
+                    [],
+                    ['attachments' => $request_attachments]
+                );
+            }
+        } finally {
+            if (!is_wp_error($request_pdf) && is_file($request_pdf['path'])) {
+                unlink($request_pdf['path']);
+            }
         }
 
         update_post_meta($post_id, 'admin_email_sent', $admin_email_sent ? 'yes' : 'no');
@@ -641,6 +812,8 @@ class C767_REST_Uniform_Quotes
                 ? "We've received your quote request and queued your confirmation email."
                 : "Your quote request was saved, but the confirmation email could not be sent. Please contact Connect767 support.",
             'confirmationEmailSent' => (bool) $customer_email_sent,
+            'confirmationPdfAttached' => !is_wp_error($request_pdf) && (bool) $customer_email_sent,
+            'confirmationPdfName' => is_wp_error($request_pdf) ? '' : $request_pdf['name'],
             'adminEmailSent' => (bool) $admin_email_sent,
         ]);
     }

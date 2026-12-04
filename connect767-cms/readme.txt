@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.25 =
+* Redesigns the Uniform Studio quote-request confirmation email with a clear request reference, compact order summary, next steps, and Connect767 footer.
+* Generates and attaches a branded quote-request summary PDF to both the customer confirmation and the monitored support email.
+* Records the generated attachment name and reports attachment status in the quote API response.
+
 = 2.12.24 =
 * Uses Lob for US shipping address suggestions and postal delivery-point verification.
 * Limits each WordPress site to 300 live Lob verification requests per UTC calendar month and offers manual review when verification is unavailable.
