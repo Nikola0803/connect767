@@ -1,10 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import BookingForm from "./BookingForm";
-import { submitBooking } from "../data/repository";
+import { getMyListings, submitBooking } from "../data/repository";
+import { useAuth } from "../hooks/useAuth";
+
+vi.mock("../hooks/useAuth", () => ({ useAuth: vi.fn() }));
 
 vi.mock("../data/repository", () => ({
   getCheckoutConfig: vi.fn().mockResolvedValue({ stripeEnabled: true, paypalEnabled: false }),
+  getMyListings: vi.fn(),
   submitBooking: vi.fn().mockResolvedValue({
     bookingId: 812,
     accessToken: "preview-token",
@@ -20,7 +24,21 @@ vi.mock("../data/repository", () => ({
   captureBookingPaypalOrder: vi.fn(),
 }));
 
+function fillFreeAppointment() {
+  fireEvent.change(screen.getByLabelText(/your name/i), { target: { value: "Sample Client" } });
+  fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "sample@example.com" } });
+  fireEvent.change(screen.getByLabelText(/^phone/i), { target: { value: "+17675550100" } });
+  fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2030-06-12" } });
+  fireEvent.change(screen.getByLabelText(/preferred time/i), { target: { value: "14:00" } });
+  fireEvent.change(screen.getByLabelText(/notes & preferences/i), { target: { value: "One consultation" } });
+}
+
 describe("BookingForm", () => {
+  beforeEach(() => {
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: false, email: null });
+    vi.mocked(getMyListings).mockReset().mockResolvedValue([]);
+  });
+
   it("shows the server-provided price and appointment duration", () => {
     render(
       <BookingForm
@@ -49,6 +67,56 @@ describe("BookingForm", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /send booking request/i })).toBeInTheDocument();
+  });
+
+  it("sends only the public profile a signed-in client chooses to share", async () => {
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "sample@example.com" });
+    vi.mocked(getMyListings).mockResolvedValueOnce([
+      { id: 42, slug: "sample-studio", title: "Sample Studio", status: "publish" },
+      { id: 43, slug: "sample-portfolio", title: "Sample Portfolio", status: "publish" },
+      { id: 44, slug: "draft-studio", title: "Draft Studio", status: "draft" },
+      { id: 45, slug: "pending-studio", title: "Pending Studio", status: "pending" },
+      { id: 46, slug: "consultation", title: "The host listing", status: "publish" },
+    ]);
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+
+    const picker = await screen.findByLabelText(/share your listing profile/i);
+    expect(picker).toHaveValue("");
+    expect(picker).toHaveAccessibleDescription(/link to your public profile/i);
+    expect(Array.from(picker.options, (option) => option.text)).toEqual([
+      "Choose a listing", "Sample Studio", "Sample Portfolio",
+    ]);
+    fireEvent.change(picker, { target: { value: "43" } });
+    fillFreeAppointment();
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(submitBooking).toHaveBeenLastCalledWith(
+      "consultation",
+      expect.objectContaining({ clientListingId: 43 }),
+    );
+  });
+
+  it("drops the selected profile if the visitor signs out before submitting", async () => {
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "sample@example.com" });
+    vi.mocked(getMyListings).mockResolvedValueOnce([
+      { id: 42, slug: "sample-studio", title: "Sample Studio", status: "publish" },
+    ]);
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    const form = <BookingForm slug="consultation" businessName="Island Consulting" />;
+    const { rerender } = render(form);
+
+    const picker = await screen.findByLabelText(/share your listing profile/i);
+    fireEvent.change(picker, { target: { value: "42" } });
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: false, email: null });
+    rerender(<BookingForm slug="consultation" businessName="Island Consulting" />);
+    expect(screen.queryByLabelText(/share your listing profile/i)).not.toBeInTheDocument();
+    fillFreeAppointment();
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(vi.mocked(submitBooking).mock.lastCall[1]).not.toHaveProperty("clientListingId");
   });
 
   it("marks every appointment field as required", () => {

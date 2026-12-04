@@ -23,6 +23,7 @@ class C767_Rest_Bookings
     const PAID_TERMS_VERSION = '2026-10-23';
     const PLATFORM_FEE_PERCENT = 10;
     private const ARCHIVED_META_KEY = '_c767_booking_archived';
+    private const CLIENT_LISTING_META_KEY = '_c767_booking_client_listing';
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
@@ -102,6 +103,67 @@ class C767_Rest_Bookings
     {
         $user = C767_REST_Auth::user_from_request($request);
         return is_wp_error($user) ? $user : true;
+    }
+
+    private static function public_listing_owned_by($listing_id, $owner_id)
+    {
+        if ($listing_id <= 0 || $owner_id <= 0) {
+            return null;
+        }
+
+        $listing = get_post($listing_id);
+        if (!$listing || $listing->post_type !== 'listing' || $listing->post_status !== 'publish'
+            || (string) ($listing->post_password ?? '') !== '' || (string) ($listing->post_name ?? '') === ''
+            || (int) $listing->post_author !== $owner_id) {
+            return null;
+        }
+
+        return $listing;
+    }
+
+    private static function client_listing_reference(WP_REST_Request $request, $host_listing_id)
+    {
+        if (!$request->has_param('clientListingId')) {
+            return null;
+        }
+
+        $value = $request->get_param('clientListingId');
+        if (is_string($value) && preg_match('/^\d+$/D', $value)) {
+            $value = filter_var(ltrim($value, '0'), FILTER_VALIDATE_INT);
+        }
+        if (!is_int($value) || $value <= 0) {
+            return new WP_Error('c767_invalid_client_listing', 'Select a valid listing profile to share.', ['status' => 400]);
+        }
+
+        $user = C767_REST_Auth::user_from_request($request);
+        if (is_wp_error($user)) {
+            return $user;
+        }
+
+        $owner_id = (int) $user->ID;
+        if ($value === (int) $host_listing_id || !self::public_listing_owned_by($value, $owner_id)) {
+            return new WP_Error('c767_client_listing_unavailable', 'Choose another published listing you own, or continue without sharing a profile.', ['status' => 400]);
+        }
+
+        return ['id' => $value, 'owner_id' => $owner_id];
+    }
+
+    public static function shared_client_listing($booking_id)
+    {
+        $reference = get_post_meta($booking_id, self::CLIENT_LISTING_META_KEY, true);
+        if (!is_array($reference)) {
+            return null;
+        }
+
+        $listing_id = (int) ($reference['id'] ?? 0);
+        $host_listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
+        if ($listing_id === $host_listing_id) {
+            return null;
+        }
+
+        // The chosen listing may have been transferred or unpublished since
+        // the client booked. Recheck before putting its profile in an email.
+        return self::public_listing_owned_by($listing_id, (int) ($reference['owner_id'] ?? 0));
     }
 
     private static function valid_date($value)
@@ -444,6 +506,11 @@ class C767_Rest_Bookings
             );
         }
 
+        $client_listing_reference = self::client_listing_reference($request, $listing->ID);
+        if (is_wp_error($client_listing_reference)) {
+            return $client_listing_reference;
+        }
+
         $booking_id = wp_insert_post([
             'post_type' => 'booking',
             'post_status' => 'publish', // internal CPT, not public-facing — see class-post-types.php
@@ -491,6 +558,9 @@ class C767_Rest_Bookings
             // ID can never reveal a private meeting URL.
             'access_token' => wp_generate_password(40, false, false),
         ];
+        if ($client_listing_reference !== null) {
+            $meta[self::CLIENT_LISTING_META_KEY] = $client_listing_reference;
+        }
         foreach ($meta as $key => $value) {
             update_post_meta($booking_id, $key, $value);
         }

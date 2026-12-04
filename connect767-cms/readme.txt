@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.5 =
+* Lets signed-in clients share a published listing they own with the booking host, and links to that profile in the host's confirmation email.
+
 = 2.13.4 =
 * Lets listing owners archive and restore confirmed bookings after the appointment ends or the rental checkout date passes.
 * Includes the saved meeting link in the host's appointment confirmation email.

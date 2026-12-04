@@ -1219,11 +1219,16 @@ class C767_Notifications
             if (!$is_rental && $meeting_url) {
                 $summary .= "\n\nJoin the meeting:\n" . $meeting_url;
             }
+            $client_listing = C767_REST_Bookings::shared_client_listing($booking_id);
+            if ($client_listing && $client_listing->post_name !== '') {
+                $summary .= "\n\nView the client’s listing profile:\n"
+                    . self::frontend_url('/listings/' . $client_listing->post_name);
+            }
 
             self::send_directory_mail(
                 $owner->user_email,
                 sprintf('Booking confirmed — %s', $listing->post_title),
-                sprintf("%s\n\nView the listing:\n%s\n\nManage it from your dashboard:\n%s", $summary, $listing_url, $dashboard_url),
+                sprintf("%s\n\nManage it from your dashboard:\n%s", $summary, $dashboard_url),
                 self::reply_to($email),
                 ['cta_url' => $dashboard_url, 'cta_label' => 'Manage booking']
             );

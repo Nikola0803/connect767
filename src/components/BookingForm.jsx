@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import {
   captureBookingPaypalOrder,
@@ -6,8 +6,10 @@ import {
   createBookingCheckout,
   createBookingPaypalOrder,
   getCheckoutConfig,
+  getMyListings,
   submitBooking,
 } from "../data/repository";
+import { useAuth } from "../hooks/useAuth";
 import { getStripe } from "../lib/stripeClient";
 import {
   bookingRateUnit,
@@ -124,6 +126,36 @@ export default function BookingForm({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
+  const { isAuthenticated, email: signedInEmail } = useAuth();
+  const profileAccount = isAuthenticated ? signedInEmail : null;
+  const [accountListings, setAccountListings] = useState(null);
+  const [profileSelection, setProfileSelection] = useState(null);
+  useEffect(() => {
+    setAccountListings(null);
+    setProfileSelection(null);
+    if (!profileAccount) return;
+
+    let active = true;
+    getMyListings()
+      .then((listings) => {
+        if (active && Array.isArray(listings)) setAccountListings({ account: profileAccount, listings });
+      })
+      .catch(() => {
+        // Sharing a profile is optional, so a lookup failure never blocks booking.
+      });
+    return () => { active = false; };
+  }, [profileAccount]);
+  useEffect(() => setProfileSelection(null), [slug]);
+
+  const clientListings = profileAccount && accountListings?.account === profileAccount
+    ? accountListings.listings.filter((listing) =>
+        listing.status === "publish" && listing.slug && listing.slug !== slug,
+      )
+    : [];
+  const clientListing = profileSelection && profileSelection.hostSlug === slug && profileSelection.account === profileAccount
+    ? clientListings.find((listing) => String(listing.id) === profileSelection.id)
+    : null;
+
   const update = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
   const isRental = isRentalBookingType(bookingType);
   const rateUnit = isRentalBookingType(bookingType)
@@ -178,6 +210,7 @@ export default function BookingForm({
       }
       const result = await submitBooking(slug, {
         ...form,
+        ...(clientListing ? { clientListingId: Number(clientListing.id) } : {}),
         durationMinutes: Number(form.durationMinutes),
         bookingType,
         termsAccepted,
@@ -376,6 +409,24 @@ export default function BookingForm({
             <FormField label="Notes & Preferences" htmlFor="booking-notes" required>
               <Textarea id="booking-notes" rows={3} value={form.notes} onChange={update("notes")} placeholder="What do you need, how many people, or anything that helps them prepare…" required />
             </FormField>
+            {clientListings.length > 0 && (
+              <FormField label="Share your listing profile (optional)" htmlFor="booking-client-listing">
+                <Select
+                  id="booking-client-listing"
+                  aria-describedby="booking-client-listing-hint"
+                  value={clientListing ? String(clientListing.id) : ""}
+                  onChange={(event) => setProfileSelection({ id: event.target.value, account: profileAccount, hostSlug: slug })}
+                >
+                  <option value="">Choose a listing</option>
+                  {clientListings.map((listing) => (
+                    <option key={listing.id} value={listing.id}>{listing.title}</option>
+                  ))}
+                </Select>
+                <p id="booking-client-listing-hint" className="mt-1.5 text-xs text-foreground-600 font-label">
+                  The host will receive a link to your public profile in their booking confirmation email.
+                </p>
+              </FormField>
+            )}
             {isPaid && (
               <label className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs font-label cursor-pointer transition-colors ${termsAccepted ? "border-primary-200 bg-primary-50 text-foreground-700" : "border-accent-200 bg-accent-50/40 text-foreground-800"}`}>
                 <input
