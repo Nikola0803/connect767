@@ -1213,6 +1213,8 @@ class C767_Notifications
 
         if ($owner) {
             $dashboard_url = self::frontend_url('/dashboard');
+            $requester_name = trim((string) $name);
+            $heading = $requester_name !== '' ? sprintf('Booking confirmed — %s', $requester_name) : 'Booking confirmed';
             $summary = $is_rental
                 ? sprintf("%s's rental is confirmed from %s to %s.", $name ?: 'A customer', $check_in, $check_out)
                 : sprintf("%s's booking is confirmed for %s at %s.", $name ?: 'A customer', $date ?: 'a date to be arranged', $time ?: 'a time to be arranged');
@@ -1230,7 +1232,12 @@ class C767_Notifications
                 sprintf('Booking confirmed — %s', $listing->post_title),
                 sprintf("%s\n\nManage it from your dashboard:\n%s", $summary, $dashboard_url),
                 self::reply_to($email),
-                ['cta_url' => $dashboard_url, 'cta_label' => 'Manage booking']
+                [
+                    'heading' => $heading,
+                    'cta_url' => $dashboard_url,
+                    'cta_label' => 'Manage booking',
+                    'show_brand_label' => false,
+                ]
             );
         }
     }

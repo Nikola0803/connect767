@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.6 =
+* Shows the requester’s name in the host confirmation banner and removes the small label above it.
+
 = 2.13.5 =
 * Lets signed-in clients share a published listing they own with the booking host, and links to that profile in the host's confirmation email.
 
