@@ -254,6 +254,7 @@ export function mapWcProduct(wc) {
         ? null
         : Math.max(0, Number(wc.stock_quantity) || 0),
     backordersAllowed: Boolean(wc.backorders_allowed),
+    needsShipping: wc.needs_shipping !== false,
     // Variable products (the normal WooCommerce setup for apparel — Size,
     // Color, etc.) — `attributes` drives the picker UI, `variations` is
     // matched against the current picks to find price/stock/image/id for
@@ -289,6 +290,7 @@ export function mapWcProduct(wc) {
           ? null
           : Math.max(0, Number(v.stock_quantity) || 0),
       backordersAllowed: Boolean(v.backorders_allowed),
+      needsShipping: v.needs_shipping !== false,
       purchasable: v.purchasable !== false,
       image: correctedVariationImage(wc, v),
     })),

@@ -15,6 +15,7 @@ import {
 } from "../data/repository";
 import { getStripe } from "../lib/stripeClient";
 import PaypalButton from "./PaypalButton";
+import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "./UsShippingAddress";
 import Button from "./ui/Button";
 import { FormField, Input } from "./ui/FormField";
 import { formatUsdCents } from "../lib/currency";
@@ -303,6 +304,15 @@ function BuyModal({ product, onClose }) {
   const availableStock = selectedVariant ? Number(selectedVariant.stockQuantity || 0) : product.trackStock ? Number(product.stockQuantity || 0) : null;
   const shippingFee = fulfillmentMethod === "shipping" ? Number(product.shippingFeeCents || 0) : 0;
   const totalCents = unitPriceCents * quantity + shippingFee;
+  const addressVerification = useUsShippingAddress({
+    shipping,
+    setShipping,
+    config: paymentConfig?.usAddressVerification,
+    email,
+    active: fulfillmentMethod === "shipping",
+    storageKey: `vendor_${product.id}`,
+    stateField: "region",
+  });
   const checkoutDetails = {
     name: name.trim(),
     email: email.trim(),
@@ -317,6 +327,14 @@ function BuyModal({ product, onClose }) {
     recordVendorProductView(product.id).catch(() => null);
     getVendorProductReviews(product.id).then((items) => setReviews(items || [])).catch(() => setReviews([]));
   }, [product.id]);
+
+  useEffect(() => {
+    let active = true;
+    getCheckoutConfig()
+      .then((config) => { if (active) setPaymentConfig(config); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const startCheckout = async (e) => {
     e.preventDefault();
@@ -334,13 +352,18 @@ function BuyModal({ product, onClose }) {
     setSubmitting(true);
     setError(null);
     try {
-      const config = await getCheckoutConfig();
+      const config = paymentConfig || await getCheckoutConfig();
+      setPaymentConfig(config);
       if (!config?.stripeEnabled && !config?.paypalEnabled) {
         setError("Payment isn't set up on this site yet — please contact the business directly.");
-        setSubmitting(false);
         return;
       }
-      setPaymentConfig(config);
+      const requiresVerification = config.usAddressVerification?.required === true
+        && fulfillmentMethod === "shipping" && addressVerification.address.country === "US";
+      if (requiresVerification && (!addressVerification.required || !addressVerification.canShip)) {
+        setError("Complete U.S. shipping address verification before continuing.");
+        return;
+      }
       setStep("choosePayment");
     } catch {
       setError("Couldn't start checkout — please try again.");
@@ -350,6 +373,7 @@ function BuyModal({ product, onClose }) {
   };
 
   const startCardPayment = async () => {
+    if (!addressVerification.canShip) return;
     setError(null);
     setSubmitting(true);
     try {
@@ -459,7 +483,9 @@ function BuyModal({ product, onClose }) {
             {fulfillmentMethod === "shipping" && (
               <div className="space-y-3 rounded-xl border border-background-200 bg-background-100/40 p-4">
                 <p className="text-sm font-semibold text-foreground-800">Delivery address</p>
-                <Input
+                <Input aria-label="Country" autoComplete="shipping country-name" placeholder="Country *" value={shipping.country} onChange={updateShipping("country")} />
+                <UsShippingStreet
+                  verification={addressVerification}
                   aria-label="Street address"
                   autoComplete="shipping address-line1"
                   placeholder="Street address *"
@@ -474,10 +500,9 @@ function BuyModal({ product, onClose }) {
                   onChange={updateShipping("address2")}
                 />
                 <div className="grid grid-cols-2 gap-3">
-                  <Input aria-label="City" placeholder="City *" value={shipping.city} onChange={updateShipping("city")} />
-                  <Input aria-label="State or region" placeholder="State / region" value={shipping.region} onChange={updateShipping("region")} />
-                  <Input aria-label="Postal code" placeholder="Postal code *" value={shipping.postcode} onChange={updateShipping("postcode")} />
-                  <Input aria-label="Country" placeholder="Country *" value={shipping.country} onChange={updateShipping("country")} />
+                  <Input aria-label="City" autoComplete="shipping address-level2" placeholder="City *" value={shipping.city} onChange={updateShipping("city")} />
+                  <Input aria-label="State or region" autoComplete="shipping address-level1" placeholder={addressVerification.required ? "State code *" : "State / region"} value={shipping.region} onChange={updateShipping("region")} />
+                  <Input aria-label="Postal code" autoComplete="shipping postal-code" placeholder="Postal code *" value={shipping.postcode} onChange={updateShipping("postcode")} />
                 </div>
                 <Input
                   aria-label="Phone number"
@@ -487,6 +512,7 @@ function BuyModal({ product, onClose }) {
                   value={shipping.phone}
                   onChange={updateShipping("phone")}
                 />
+                <UsShippingStatus verification={addressVerification} />
               </div>
             )}
             {error && <p className="text-sm text-accent-600 font-label">{error}</p>}
@@ -505,7 +531,7 @@ function BuyModal({ product, onClose }) {
                 variant="primary"
                 className="w-full"
                 onClick={startCardPayment}
-                disabled={submitting}
+                disabled={submitting || !addressVerification.canShip}
               >
                 {submitting ? "Starting…" : "Pay with card"}
               </Button>
@@ -522,7 +548,9 @@ function BuyModal({ product, onClose }) {
             {paymentConfig.paypalEnabled && (
               <PaypalButton
                 clientId={paymentConfig.paypalClientId}
+                disabled={!addressVerification.canShip}
                 createOrder={async () => {
+                  if (!addressVerification.canShip) throw new Error("Complete U.S. shipping address verification before continuing.");
                   const result = await createVendorProductPaypalOrder(product.id, {
                     ...checkoutDetails,
                   });

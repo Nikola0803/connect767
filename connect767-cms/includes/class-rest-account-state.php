@@ -80,6 +80,7 @@ class C767_REST_Account_State
                 'inStock' => !isset($item['inStock']) || (bool) $item['inStock'],
                 'stockQuantity' => isset($item['stockQuantity']) ? max(0, (int) $item['stockQuantity']) : null,
                 'backordersAllowed' => !empty($item['backordersAllowed']),
+                'needsShipping' => ($item['needsShipping'] ?? null) !== false,
             ];
         }
         return $clean;
@@ -110,6 +111,7 @@ class C767_REST_Account_State
                 'variationOptions' => self::clean_variations($item['variationOptions'] ?? []),
                 'stockQuantity' => isset($item['stockQuantity']) ? max(0, (int) $item['stockQuantity']) : null,
                 'backordersAllowed' => !empty($item['backordersAllowed']),
+                'needsShipping' => ($item['needsShipping'] ?? null) !== false,
                 'readyMade' => !empty($item['readyMade']),
                 'uniformCategory' => self::clean_text($item['uniformCategory'] ?? ''),
                 'minimumOrderQuantity' => max(1, (int) ($item['minimumOrderQuantity'] ?? 1)),

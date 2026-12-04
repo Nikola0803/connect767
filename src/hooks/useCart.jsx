@@ -141,6 +141,7 @@ export function CartProvider({ children }) {
     const key = lineKey(product.slug, variation?.id);
     const stockSource = variation || product;
     const stockQuantity = normalizedStockQuantity(stockSource);
+    const needsShipping = stockSource.needsShipping !== false;
     const currentItems = itemsRef.current;
     const existingQuantity = currentItems.find((item) => item.key === key)?.qty || 0;
     const minimumOrderQuantity = product.readyMade
@@ -173,6 +174,7 @@ export function CartProvider({ children }) {
             ? {
                 ...item,
                 qty: item.qty + quantityToAdd,
+                needsShipping,
                 productImage: product.image || item.productImage || item.image,
                 variationName: product.variationName || item.variationName || "",
                 variationOptions: product.variationOptions || item.variationOptions || [],
@@ -194,6 +196,7 @@ export function CartProvider({ children }) {
             variationOptions: product.variationOptions || [],
             stockQuantity,
             backordersAllowed: stockSource?.backordersAllowed === true,
+            needsShipping,
             readyMade: Boolean(product.readyMade),
             uniformCategory: product.uniformCategory || "",
             minimumOrderQuantity,
@@ -282,6 +285,9 @@ export function CartProvider({ children }) {
       price: variation.price ?? item.price,
       stockQuantity,
       backordersAllowed: variation.backordersAllowed === true,
+      needsShipping: typeof variation.needsShipping === "boolean"
+        ? variation.needsShipping
+        : existingTarget?.needsShipping !== false,
       qty: requestedQuantity,
     };
     const insertionIndex = currentItems.findIndex((candidate) => candidate.key === key);

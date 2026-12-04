@@ -71,7 +71,7 @@ async function request(url, options = {}) {
   }
 
   const payload = await performRequest(url, options, token, designGuestToken);
-  if (method !== "GET") clearRequestCache();
+  if (method !== "GET" && options.invalidatesCache !== false) clearRequestCache();
   return payload;
 }
 
@@ -102,8 +102,9 @@ export const customClient = {
   get(path, params) {
     return request(`${config.customApiUrl}${path}${buildQuery(params)}`);
   },
-  post(path, body) {
+  post(path, body, options = {}) {
     return request(`${config.customApiUrl}${path}`, {
+      ...options,
       method: "POST",
       body: body instanceof FormData ? body : JSON.stringify(body),
     });

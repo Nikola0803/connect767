@@ -93,6 +93,18 @@ describe("mapWcProduct", () => {
     });
   });
 
+  it("preserves explicit shipping requirements for products and individual variations", () => {
+    const mapped = mapWcProduct({
+      id: 12,
+      name: "Digital edition",
+      needs_shipping: false,
+      variations: [{ id: 13, needs_shipping: false }, { id: 14, needs_shipping: true }, { id: 15 }],
+    });
+    expect(mapped.needsShipping).toBe(false);
+    expect(mapped.variations.map((variation) => variation.needsShipping)).toEqual([false, true, true]);
+    expect(mapWcProduct({ id: 16, name: "Legacy product" }).needsShipping).toBe(true);
+  });
+
   it("retains every assigned product category and ignores Uncategorized when real categories exist", () => {
     const mapped = mapWcProduct({
       id: 15,

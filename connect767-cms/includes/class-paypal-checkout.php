@@ -145,6 +145,35 @@ class C767_PayPal_Checkout
         return $decoded;
     }
 
+    public static function with_verified_shipping(array $body, array $address, $verification, $recipient = '')
+    {
+        if (
+            ($address['country'] ?? '') !== 'US' || !is_array($verification)
+            || !in_array($verification['status'] ?? '', ['verified', 'manual_approved'], true)
+        ) {
+            return $body;
+        }
+        $shipping = [
+            'address' => [
+                'address_line_1' => $address['address_1'],
+                'admin_area_2' => $address['city'],
+                'admin_area_1' => $address['state'],
+                'postal_code' => $address['postcode'],
+                'country_code' => 'US',
+            ],
+        ];
+        if (!empty($address['address_2'])) {
+            $shipping['address']['address_line_2'] = $address['address_2'];
+        }
+        $recipient = $recipient ?: trim(($address['first_name'] ?? '') . ' ' . ($address['last_name'] ?? ''));
+        if ($recipient !== '') {
+            $shipping['name'] = ['full_name' => wp_html_excerpt($recipient, 300, '')];
+        }
+        $body['purchase_units'][0]['shipping'] = $shipping;
+        $body['payment_source']['paypal']['experience_context']['shipping_preference'] = 'SET_PROVIDED_ADDRESS';
+        return $body;
+    }
+
     /**
      * Same cart -> WooCommerce order building as C767_Stripe_Checkout::create_intent()
      * and C767_WooCommerce::checkout() — a real `pending` WC order is created
@@ -182,7 +211,7 @@ class C767_PayPal_Checkout
             return $token;
         }
 
-        $paypal_order = self::paypal_request('POST', '/v2/checkout/orders', $token, [
+        $body = [
             'intent' => 'CAPTURE',
             'purchase_units' => [[
                 'reference_id' => (string) $order->get_id(),
@@ -191,7 +220,9 @@ class C767_PayPal_Checkout
                     'value' => number_format((float) $order->get_total(), 2, '.', ''),
                 ],
             ]],
-        ]);
+        ];
+        $body = self::with_verified_shipping($body, $order->get_address('shipping'), $order->get_meta('_c767_shipping_verification', true));
+        $paypal_order = self::paypal_request('POST', '/v2/checkout/orders', $token, $body);
         if (is_wp_error($paypal_order)) {
             $order->delete(true);
             return $paypal_order;
@@ -229,6 +260,10 @@ class C767_PayPal_Checkout
         if (!$paypal_order_id) {
             return new WP_Error('c767_no_paypal_order', 'This order has no associated PayPal order.', ['status' => 400]);
         }
+        $verified = C767_WooCommerce::require_order_shipping_verification($order);
+        if (is_wp_error($verified)) {
+            return $verified;
+        }
 
         $token = self::access_token();
         if (is_wp_error($token)) {
@@ -241,6 +276,8 @@ class C767_PayPal_Checkout
         }
 
         if (($capture['status'] ?? '') === 'COMPLETED') {
+            $order = wc_get_order($order_id) ?: $order;
+            C767_WooCommerce::track_captured_shipping($order);
             $order->payment_complete($paypal_order_id);
             return rest_ensure_response(['status' => 'paid', 'orderId' => $order_id]);
         }

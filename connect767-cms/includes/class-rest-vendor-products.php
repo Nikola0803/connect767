@@ -189,7 +189,7 @@ class C767_Rest_Vendor_Products
         if (in_array($value, ['DM', 'DOMINICA'], true)) {
             return 'dominica';
         }
-        if (in_array($value, ['US', 'USA', 'UNITED_STATES', 'UNITED STATES'], true)) {
+        if (in_array(str_replace('.', '', $value), ['US', 'USA', 'UNITED_STATES', 'UNITED STATES', 'UNITED STATES OF AMERICA'], true)) {
             return 'united_states';
         }
         return '';
@@ -320,6 +320,15 @@ class C767_Rest_Vendor_Products
         ];
     }
 
+    private static function vendor_postal_address(array $shipping)
+    {
+        $shipping['state'] = $shipping['region'] ?? '';
+        if (self::normalize_store_market($shipping['country'] ?? '') === 'united_states') {
+            $shipping['country'] = 'US';
+        }
+        return C767_US_Shipping_Address::postal_address($shipping);
+    }
+
     /** Resolve and validate fulfillment from server-owned product settings. */
     private static function checkout_fulfillment(WP_REST_Request $request, $product_id)
     {
@@ -333,12 +342,40 @@ class C767_Rest_Vendor_Products
             return new WP_Error('c767_invalid_fulfillment', 'That fulfillment option is not available for this product.', ['status' => 400]);
         }
 
-        $shipping = self::sanitize_shipping_address($request->get_param('shipping'));
+        $raw_shipping = $request->get_param('shipping');
+        $shipping = self::sanitize_shipping_address($raw_shipping);
+        $verification = [];
         if ($method === 'shipping') {
             foreach (['address1', 'city', 'postcode', 'country'] as $required) {
                 if ($shipping[$required] === '') {
                     return new WP_Error('c767_shipping_required', 'A complete delivery address is required.', ['status' => 400]);
                 }
+            }
+            $postal_address = self::vendor_postal_address($shipping);
+            if (C767_US_Shipping_Address::requires_verification($postal_address)) {
+                $token = $raw_shipping['addressReviewToken'] ?? '';
+                $evidence = C767_US_Shipping_Address::require_evidence($postal_address, is_string($token) ? sanitize_text_field($token) : '');
+                if (is_wp_error($evidence)) {
+                    return $evidence;
+                }
+                if (!C767_WooCommerce::shipping_service_allowed($evidence, 'c767_vendor_flat_rate')) {
+                    return C767_WooCommerce::shipping_service_error();
+                }
+                $address = $evidence['address'];
+                $shipping = array_replace($shipping, [
+                    'address1' => $address['address_1'],
+                    'address2' => $address['address_2'],
+                    'city' => $address['city'],
+                    'region' => $address['state'],
+                    'postcode' => $address['postcode'],
+                    'country' => $address['country'],
+                ]);
+                $verification = array_intersect_key($evidence, array_flip([
+                    'provider', 'verified_at', 'dpv', 'vacant', 'no_stat', 'record_type', 'classification',
+                    'po_box', 'military', 'general_delivery', 'carrier_status', 'review_reference',
+                ]));
+                $verification['status'] = ($evidence['provider'] ?? '') === 'manual' ? 'manual_approved' : 'verified';
+                $verification['address_hash'] = C767_WooCommerce::postal_address_hash($address);
             }
         } else {
             $shipping = [];
@@ -347,10 +384,36 @@ class C767_Rest_Vendor_Products
         return [
             'method' => $method,
             'shipping' => $shipping,
+            'verification' => $verification,
             'fee_cents' => $method === 'shipping'
                 ? max(0, (int) get_post_meta($product_id, 'shipping_fee_cents', true))
                 : 0,
         ];
+    }
+
+    private static function require_order_shipping_verification($order_id, $carrier = null)
+    {
+        if (get_post_meta($order_id, 'fulfillment_method', true) !== 'shipping') {
+            return true;
+        }
+        $shipping = json_decode((string) get_post_meta($order_id, 'shipping_address', true), true);
+        $address = self::vendor_postal_address(is_array($shipping) ? $shipping : []);
+        $audit = get_post_meta($order_id, '_c767_shipping_verification', true);
+        $required = metadata_exists('post', $order_id, '_c767_shipping_verification');
+        if (!$required && !C767_US_Shipping_Address::requires_verification($address)) {
+            return true;
+        }
+        if (
+            !is_array($audit) || !in_array($audit['status'] ?? '', ['verified', 'manual_approved'], true)
+            || !hash_equals($audit['address_hash'] ?? '', C767_WooCommerce::postal_address_hash($address))
+        ) {
+            return new WP_Error('c767_us_address_verification_required', 'The shipping address requires verification before payment or fulfillment.', ['status' => 400]);
+        }
+        $method = $carrier === null ? 'c767_vendor_flat_rate' : sanitize_title($carrier);
+        if (!C767_WooCommerce::shipping_service_allowed($audit, $method, $carrier ?? '')) {
+            return C767_WooCommerce::shipping_service_error();
+        }
+        return true;
     }
 
     /**
@@ -1066,13 +1129,16 @@ class C767_Rest_Vendor_Products
             'owner_payout_method' => $owner_payout_method,
             'owner_payout_status' => 'awaiting_payment',
             'fulfillment_method' => $fulfillment['method'],
-            'shipping_address' => wp_json_encode($fulfillment['shipping']),
+            'shipping_address' => wp_slash(wp_json_encode($fulfillment['shipping'])),
             'stripe_payment_intent' => $intent['id'],
             'status' => 'pending',
             'fulfillment_status' => 'new',
             'review_token' => wp_generate_password(32, false, false),
             'access_token' => wp_generate_password(40, false, false),
         ];
+        if ($fulfillment['verification']) {
+            $meta['_c767_shipping_verification'] = $fulfillment['verification'];
+        }
         foreach ($meta as $key => $value) {
             update_post_meta($order_id, $key, $value);
         }
@@ -1111,6 +1177,10 @@ class C767_Rest_Vendor_Products
         $intent_id = get_post_meta($order_id, 'stripe_payment_intent', true);
         if (!$intent_id) {
             return new WP_Error('c767_no_payment_intent', 'This order has no associated payment.', ['status' => 400]);
+        }
+        $verified = self::require_order_shipping_verification($order_id);
+        if (is_wp_error($verified)) {
+            return $verified;
         }
 
         $intent = C767_Stripe_Checkout::stripe_get('/payment_intents/' . $intent_id);
@@ -1186,7 +1256,7 @@ class C767_Rest_Vendor_Products
             return $token;
         }
 
-        $paypal_order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, [
+        $body = [
             'intent' => 'CAPTURE',
             'purchase_units' => [[
                 'reference_id' => (string) $product_id,
@@ -1201,7 +1271,14 @@ class C767_Rest_Vendor_Products
                     $breakdown['platform_fee_amount_cents']
                 ),
             ]],
-        ]);
+        ];
+        $body = C767_PayPal_Checkout::with_verified_shipping(
+            $body,
+            self::vendor_postal_address($fulfillment['shipping']),
+            $fulfillment['verification'],
+            $buyer_name
+        );
+        $paypal_order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, $body);
         if (is_wp_error($paypal_order)) {
             return $paypal_order;
         }
@@ -1233,13 +1310,16 @@ class C767_Rest_Vendor_Products
             'owner_payout_method' => $owner_payout_method,
             'owner_payout_status' => 'awaiting_payment',
             'fulfillment_method' => $fulfillment['method'],
-            'shipping_address' => wp_json_encode($fulfillment['shipping']),
+            'shipping_address' => wp_slash(wp_json_encode($fulfillment['shipping'])),
             'paypal_order_id' => $paypal_order['id'],
             'status' => 'pending',
             'fulfillment_status' => 'new',
             'review_token' => wp_generate_password(32, false, false),
             'access_token' => wp_generate_password(40, false, false),
         ];
+        if ($fulfillment['verification']) {
+            $meta['_c767_shipping_verification'] = $fulfillment['verification'];
+        }
         foreach ($meta as $key => $value) {
             update_post_meta($order_id, $key, $value);
         }
@@ -1263,6 +1343,10 @@ class C767_Rest_Vendor_Products
         $paypal_order_id = get_post_meta($order_id, 'paypal_order_id', true);
         if (!$paypal_order_id) {
             return new WP_Error('c767_no_paypal_order', 'This order has no associated PayPal order.', ['status' => 400]);
+        }
+        $verified = self::require_order_shipping_verification($order_id);
+        if (is_wp_error($verified)) {
+            return $verified;
         }
 
         $token = C767_PayPal_Checkout::access_token();
@@ -1398,6 +1482,14 @@ class C767_Rest_Vendor_Products
             return $order;
         }
         $status = sanitize_key((string) $request->get_param('fulfillmentStatus'));
+        $shipping_update = $request->get_param('trackingNumber') !== null || $request->get_param('shippingCarrier') !== null;
+        if ($shipping_update || in_array($status, ['shipped', 'completed'], true)) {
+            $carrier = $request->get_param('shippingCarrier') ?? get_post_meta($order_id, 'shipping_carrier', true);
+            $verified = self::require_order_shipping_verification($order_id, sanitize_textarea_field((string) $carrier));
+            if (is_wp_error($verified)) {
+                return $verified;
+            }
+        }
         if ($status && in_array($status, ['new', 'processing', 'shipped', 'ready_for_pickup', 'completed', 'cancelled'], true)) {
             update_post_meta($order_id, 'fulfillment_status', $status);
         }

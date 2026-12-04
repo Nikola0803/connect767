@@ -38,6 +38,11 @@ class C767_WooCommerce
             return;
         }
 
+        add_action('woocommerce_before_order_object_save', [__CLASS__, 'hold_unverified_shipping'], 20);
+        add_action('woocommerce_before_pay_action', [__CLASS__, 'validate_order_pay_address']);
+        add_action('woocommerce_checkout_create_order', [__CLASS__, 'verify_native_order_address']);
+        add_action('woocommerce_store_api_checkout_order_processed', [__CLASS__, 'verify_store_api_order_address']);
+
         add_action('product_cat_add_form_fields', [__CLASS__, 'render_icon_field_add']);
         add_action('product_cat_edit_form_fields', [__CLASS__, 'render_icon_field_edit']);
         add_action('created_product_cat', [__CLASS__, 'save_icon_field']);
@@ -717,6 +722,7 @@ class C767_WooCommerce
             'stock_quantity' => $product->get_stock_quantity(),
             'backorders_allowed' => $product->backorders_allowed(),
             'purchasable' => $product->is_purchasable(),
+            'needs_shipping' => (bool) $product->needs_shipping(),
             'categories' => $categories,
             'tags' => $tags,
             'images' => $images,
@@ -804,6 +810,7 @@ class C767_WooCommerce
                     'stock_quantity' => $stock_owner->get_stock_quantity(),
                     'backorders_allowed' => $stock_owner->backorders_allowed(),
                     'purchasable' => $variation->is_purchasable(),
+                    'needs_shipping' => (bool) $variation->needs_shipping(),
                     'image' => $variation_image_id ? wp_get_attachment_url($variation_image_id) : null,
                 ];
             }, $product->get_children());
@@ -993,11 +1000,7 @@ class C767_WooCommerce
             return new WP_Error('c767_invalid_email', 'A valid email address is required.', ['status' => 400]);
         }
 
-        $address = self::sanitize_shipping_address($shipping);
-        if (is_wp_error($address)) {
-            return $address;
-        }
-
+        $address = self::sanitize_shipping_address($shipping, false);
         $order = wc_create_order(['customer_id' => (int) $customer_id]);
         if (is_wp_error($order)) {
             return new WP_Error('c767_order_failed', $order->get_error_message(), ['status' => 400]);
@@ -1044,6 +1047,23 @@ class C767_WooCommerce
         if (count($order->get_items()) === 0) {
             $order->delete(true);
             return new WP_Error('c767_no_valid_items', 'None of the cart items matched a real product.', ['status' => 400]);
+        }
+
+        $needs_shipping = self::needs_shipping($order);
+        $address = self::sanitize_shipping_address($shipping, $needs_shipping);
+        if (is_wp_error($address)) {
+            $order->delete(true);
+            return $address;
+        }
+        $evidence = [];
+        if ($needs_shipping && C767_US_Shipping_Address::requires_verification($address)) {
+            $review = sanitize_text_field((string) ($shipping['addressReviewToken'] ?? ''));
+            $evidence = C767_US_Shipping_Address::require_evidence($address, $review);
+            if (is_wp_error($evidence)) {
+                $order->delete(true);
+                return $evidence;
+            }
+            $address = array_replace($address, $evidence['address']);
         }
 
         $minimum_check = self::validate_ready_made_order_minimums($order);
@@ -1185,13 +1205,14 @@ class C767_WooCommerce
         }
         $order->calculate_totals(false);
 
-        if ($allow_local_arrangement && $address['country'] === 'DM') {
+        $shipping_item = null;
+        if ($needs_shipping && $allow_local_arrangement && $address['country'] === 'DM') {
             $shipping_item = new WC_Order_Item_Shipping();
             $shipping_item->set_method_title('Local delivery / pickup arrangement');
             $shipping_item->set_method_id('c767_local_arrangement');
             $shipping_item->set_total(0);
             $shipping_item->set_taxes([]);
-        } elseif (!empty($ready_made_units)) {
+        } elseif ($needs_shipping && !empty($ready_made_units)) {
             $shipping_units = array_sum($ready_made_units) + $ready_made_extras['supporter_quantity'];
             $shipping_rate = C767_Uniform_Checkout::uniform_shipping_rate($address['country'], $shipping_units, 'shipping', 'ready-made');
             if (is_wp_error($shipping_rate)) {
@@ -1205,8 +1226,8 @@ class C767_WooCommerce
             $shipping_item->set_total($shipping_rate['amount']);
             $shipping_item->add_meta_data('Shipping zone', $shipping_rate['zoneLabel'], true);
             $shipping_item->add_meta_data('Total order units', $shipping_units, true);
-        } else {
-            $shipping_rate = self::calculate_shipping_rate($order, $address);
+        } elseif ($needs_shipping) {
+            $shipping_rate = self::calculate_shipping_rate($order, $address, $evidence);
             if (is_wp_error($shipping_rate)) {
                 $order->delete(true);
                 return $shipping_rate;
@@ -1218,7 +1239,17 @@ class C767_WooCommerce
             $shipping_item->set_total((float) $shipping_rate->get_cost());
             $shipping_item->set_taxes($shipping_rate->get_taxes());
         }
-        $order->add_item($shipping_item);
+        if ($shipping_item) {
+            if (!self::shipping_service_allowed($evidence, $shipping_item->get_method_id(), $shipping_item->get_method_title())) {
+                $order->delete(true);
+                return self::shipping_service_error();
+            }
+            if ($evidence) {
+                $evidence['carrier'] = $shipping_item->get_method_title();
+                C767_US_Address_Admin::record_order_verification($order, $evidence);
+            }
+            $order->add_item($shipping_item);
+        }
 
         $order->calculate_totals();
         $order->set_status('pending');
@@ -1568,7 +1599,7 @@ class C767_WooCommerce
         ];
     }
 
-    public static function sanitize_shipping_address(array $shipping)
+    public static function sanitize_shipping_address(array $shipping, $required = true)
     {
         $address = [
             'first_name' => sanitize_text_field((string) ($shipping['firstName'] ?? '')),
@@ -1583,6 +1614,9 @@ class C767_WooCommerce
             'phone' => wc_sanitize_phone_number((string) ($shipping['phone'] ?? '')),
         ];
 
+        if (!$required) {
+            return $address;
+        }
         $required_fields = ['first_name', 'last_name', 'address_1', 'city', 'country'];
         if ($address['country'] === 'US') {
             $required_fields[] = 'state';
@@ -1610,7 +1644,7 @@ class C767_WooCommerce
         return $address;
     }
 
-    public static function calculate_shipping_rate(WC_Order $order, array $address)
+    public static function calculate_shipping_rate(WC_Order $order, array $address, array $evidence = [])
     {
         $contents = [];
         $contents_cost = 0.0;
@@ -1661,11 +1695,16 @@ class C767_WooCommerce
             $method->rates = [];
             $method->calculate_shipping($package);
             foreach ($method->rates as $rate) {
-                $rates[] = $rate;
+                if (self::shipping_service_allowed($evidence, $rate->get_method_id(), $rate->get_label())) {
+                    $rates[] = $rate;
+                }
             }
         }
 
         if (empty($rates)) {
+            if (($evidence['carrier_status'] ?? '') === 'postal_only') {
+                return self::shipping_service_error();
+            }
             return new WP_Error('c767_no_shipping_method', 'No shipping method is available for this address.', ['status' => 400]);
         }
 
@@ -1674,6 +1713,139 @@ class C767_WooCommerce
         });
 
         return $rates[0];
+    }
+
+    public static function postal_address_hash(array $address)
+    {
+        $fields = array_map(static function ($value) {
+            return strtoupper(preg_replace('/\s+/', ' ', $value));
+        }, C767_US_Shipping_Address::postal_address($address));
+        return hash_hmac('sha256', wp_json_encode($fields), wp_salt('auth'));
+    }
+
+    private static function needs_shipping($order)
+    {
+        foreach ($order->get_items('line_item') as $item) {
+            $product = $item->get_product();
+            if ($product && $product->needs_shipping()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function shipping_service_allowed(array $evidence, $method_id, $label = '')
+    {
+        if (($evidence['carrier_status'] ?? '') !== 'postal_only') {
+            return true;
+        }
+        $method = strtolower((string) $method_id);
+        $supported = $method === 'c767_uniform_zone_rate'
+            ? C767_US_Shipping_Address::supports_postal_only()
+            : (bool) preg_match('/(?:^|[_:-])usps(?:$|[_:-])/', $method);
+        return (bool) apply_filters('c767_us_postal_shipping_method_supported', $supported, $method, $label, $evidence);
+    }
+
+    public static function shipping_service_error()
+    {
+        return new WP_Error('c767_address_carrier_unavailable', 'This address requires a postal delivery service. Choose a street address or request manual review.', ['status' => 400]);
+    }
+
+    public static function require_order_shipping_verification($order)
+    {
+        $address = $order->get_address('shipping');
+        $required = $order->get_meta('_c767_shipping_verification_required', true) === 'yes';
+        if (!$required && !(self::needs_shipping($order) && C767_US_Shipping_Address::requires_verification($address))) {
+            return true;
+        }
+        $audit = $order->get_meta('_c767_shipping_verification', true);
+        if (
+            !is_array($audit) || !in_array($audit['status'] ?? '', ['verified', 'manual_approved'], true)
+            || !is_string($audit['address_hash'] ?? null)
+            || !hash_equals($audit['address_hash'] ?? '', self::postal_address_hash($address))
+        ) {
+            return new WP_Error('c767_us_address_verification_required', 'The shipping address requires verification before payment or fulfillment.', ['status' => 400]);
+        }
+        $shipping_items = $order->get_items('shipping');
+        if (!$shipping_items && ($audit['carrier_status'] ?? '') === 'postal_only') {
+            return self::shipping_service_error();
+        }
+        foreach ($shipping_items as $item) {
+            if (!self::shipping_service_allowed($audit, $item->get_method_id(), $item->get_method_title())) {
+                return self::shipping_service_error();
+            }
+        }
+        return true;
+    }
+
+    public static function hold_unverified_shipping($order)
+    {
+        $changes = $order->get_changes();
+        if (
+            ($order->get_meta('_c767_shipping_verification_required', true) === 'yes' || isset($changes['status']) || isset($changes['shipping']))
+            && in_array($order->get_status(), ['processing', 'completed', 'shipped'], true)
+            && is_wp_error(self::require_order_shipping_verification($order))
+        ) {
+            $order->update_meta_data('_c767_shipping_verification_required', 'yes');
+            $order->update_meta_data('_c767_shipping_verification_hold', 'yes');
+            $order->set_status('on-hold', 'Shipping address requires verification.');
+        }
+    }
+
+    public static function validate_order_pay_address($order)
+    {
+        $verified = self::require_order_shipping_verification($order);
+        if (is_wp_error($verified)) {
+            wc_add_notice($verified->get_error_message(), 'error');
+        }
+    }
+
+    public static function track_captured_shipping($order)
+    {
+        if (is_wp_error(self::require_order_shipping_verification($order))) {
+            $order->update_meta_data('_c767_shipping_verification_required', 'yes');
+            $order->update_meta_data('_c767_shipping_verification_hold', 'yes');
+        }
+    }
+
+    private static function validate_native_address($order)
+    {
+        $address = $order->get_address('shipping');
+        if (!C767_US_Shipping_Address::requires_verification($address) || !self::needs_shipping($order)) {
+            return true;
+        }
+        $evidence = C767_US_Shipping_Address::verification_evidence($address);
+        if (!$evidence) {
+            return self::require_order_shipping_verification($order);
+        }
+        foreach ($order->get_items('shipping') as $item) {
+            if (!self::shipping_service_allowed($evidence, $item->get_method_id(), $item->get_method_title())) {
+                return self::shipping_service_error();
+            }
+        }
+        C767_US_Address_Admin::record_order_verification($order, $evidence);
+        return true;
+    }
+
+    public static function verify_native_order_address($order)
+    {
+        $verified = self::validate_native_address($order);
+        if (is_wp_error($verified)) {
+            throw new Exception($verified->get_error_message());
+        }
+    }
+
+    public static function verify_store_api_order_address($order)
+    {
+        $verified = self::validate_native_address($order);
+        if (is_wp_error($verified)) {
+            throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
+                $verified->get_error_code(), $verified->get_error_message(), 400
+            );
+        }
+        if ($order->get_meta('_c767_shipping_verification_required', true) === 'yes') {
+            $order->save_meta_data();
+        }
     }
 
     public static function checkout(WP_REST_Request $request)

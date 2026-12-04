@@ -126,8 +126,12 @@ class C767_Uniform_Checkout
         }
 
         if (($intent['status'] ?? '') === 'succeeded') {
+            $order = wc_get_order($order->get_id()) ?: $order;
+            C767_WooCommerce::track_captured_shipping($order);
             $order->payment_complete($intent_id);
-            do_action('c767_uniform_order_paid', $order->get_id());
+            if ($order->get_meta('_c767_shipping_verification_hold', true) !== 'yes') {
+                do_action('c767_uniform_order_paid', $order->get_id());
+            }
             return rest_ensure_response(['status' => 'paid', 'orderId' => $order->get_id()]);
         }
 
@@ -162,7 +166,7 @@ class C767_Uniform_Checkout
             $breakdown['handling'] = ['currency_code' => strtoupper($order->get_currency()), 'value' => number_format($designer_fee, 2, '.', '')];
         }
 
-        $paypal_order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, [
+        $body = [
             'intent' => 'CAPTURE',
             'purchase_units' => [[
                 'reference_id' => (string) $order->get_id(),
@@ -172,7 +176,9 @@ class C767_Uniform_Checkout
                     'breakdown' => $breakdown,
                 ],
             ]],
-        ]);
+        ];
+        $body = C767_PayPal_Checkout::with_verified_shipping($body, $order->get_address('shipping'), $order->get_meta('_c767_shipping_verification', true));
+        $paypal_order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, $body);
 
         if (is_wp_error($paypal_order)) {
             $order->delete(true);
@@ -201,6 +207,10 @@ class C767_Uniform_Checkout
         if ($paypal_order_id === '') {
             return new WP_Error('c767_no_paypal_order', 'This order has no associated PayPal payment.', ['status' => 400]);
         }
+        $verified = C767_WooCommerce::require_order_shipping_verification($order);
+        if (is_wp_error($verified)) {
+            return $verified;
+        }
 
         $token = C767_PayPal_Checkout::access_token();
         if (is_wp_error($token)) {
@@ -213,8 +223,12 @@ class C767_Uniform_Checkout
         }
 
         if (($capture['status'] ?? '') === 'COMPLETED') {
+            $order = wc_get_order($order->get_id()) ?: $order;
+            C767_WooCommerce::track_captured_shipping($order);
             $order->payment_complete($paypal_order_id);
-            do_action('c767_uniform_order_paid', $order->get_id());
+            if ($order->get_meta('_c767_shipping_verification_hold', true) !== 'yes') {
+                do_action('c767_uniform_order_paid', $order->get_id());
+            }
             return rest_ensure_response(['status' => 'paid', 'orderId' => $order->get_id()]);
         }
 
@@ -305,6 +319,19 @@ class C767_Uniform_Checkout
             return $address_check;
         }
 
+        $evidence = [];
+        if (C767_US_Shipping_Address::requires_verification($shipping)) {
+            $review = sanitize_text_field((string) ($raw_shipping['addressReviewToken'] ?? ''));
+            $evidence = C767_US_Shipping_Address::require_evidence($shipping, $review);
+            if (is_wp_error($evidence)) {
+                return $evidence;
+            }
+            if (!C767_WooCommerce::shipping_service_allowed($evidence, 'c767_uniform_zone_rate')) {
+                return C767_WooCommerce::shipping_service_error();
+            }
+            $shipping = array_replace($shipping, $evidence['address']);
+        }
+
         $raw_designs = !empty($payload['designs']) && is_array($payload['designs']) ? array_values($payload['designs']) : [$payload];
         if (count($raw_designs) > 10) {
             return new WP_Error('c767_too_many_designs', 'A single order can contain up to 10 uniform designs.', ['status' => 400]);
@@ -348,6 +375,10 @@ class C767_Uniform_Checkout
         $billing['email'] = $email;
         $order->set_address($billing, 'billing');
         $order->set_address($shipping, 'shipping');
+        if ($evidence) {
+            $evidence['carrier'] = 'Uniform zone service';
+            C767_US_Address_Admin::record_order_verification($order, $evidence);
+        }
         $order->calculate_totals(false);
 
         $shipping_rate = self::uniform_shipping_rate($shipping['country'] ?? '', $shipping_units, $fulfillment_method);
@@ -689,7 +720,8 @@ class C767_Uniform_Checkout
         $street = (string) ($address['address_1'] ?? '');
         $numbered_street = preg_match('/\d/', $street) && $has_two_letters($street);
         $po_box = preg_match('/\bP(?:OST)?\.?\s*O(?:FFICE)?\.?\s*BOX\s+\d+/i', $street);
-        if (!$numbered_street && !$po_box) {
+        $general_delivery = C767_US_Shipping_Address::requires_verification($address) && strcasecmp(trim($street), 'GENERAL DELIVERY') === 0;
+        if (!$numbered_street && !$po_box && !$general_delivery) {
             return new WP_Error('c767_invalid_shipping_street', 'Enter a complete street address with a building number.', ['status' => 400]);
         }
         if (!$has_two_letters($address['city'] ?? '')) {

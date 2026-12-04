@@ -137,6 +137,7 @@ class C767_Stripe_Checkout
         $key = self::publishable_key();
         return rest_ensure_response([
             'stripeEnabled' => (bool) $key,
+            'usAddressVerification' => C767_US_Shipping_Address::checkout_config(),
             'readyMadeArtwork' => class_exists('WooCommerce') && class_exists('C767_Ready_Made_Artwork'),
             'stripePublishableKey' => $key,
             'paypalEnabled' => class_exists('C767_PayPal_Checkout') && C767_PayPal_Checkout::is_enabled(),
@@ -299,6 +300,8 @@ class C767_Stripe_Checkout
         }
 
         if ($intent['status'] === 'succeeded') {
+            $order = wc_get_order($order_id) ?: $order;
+            C767_WooCommerce::track_captured_shipping($order);
             $order->payment_complete($intent_id);
             return rest_ensure_response(['status' => 'paid', 'orderId' => $order_id]);
         }

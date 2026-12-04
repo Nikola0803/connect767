@@ -148,6 +148,7 @@ export default function ProductDetailPage() {
         price: displayPrice,
         stockQuantity: product.stockQuantity,
         backordersAllowed: product.backordersAllowed,
+        needsShipping: product.needsShipping,
         variationName: (product.attributes || []).map((attribute) => attribute.name).join(" / "),
         variationOptions: (product.variations || []).map((variation) => ({
           ...variation,

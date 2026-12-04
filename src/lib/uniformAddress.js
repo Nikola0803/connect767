@@ -34,6 +34,7 @@ export const UNIFORM_ADDRESS_REGIONS = {
 };
 
 const COUNTRY_NAMES = { US: "U.S.", CA: "Canadian", MX: "Mexican" };
+const US_MILITARY_REGIONS = [["AA", "Armed Forces Americas"], ["AE", "Armed Forces Europe"], ["AP", "Armed Forces Pacific"]];
 const POSTCODE_PATTERNS = {
   US: /^\d{5}(?:-\d{4})?$/,
   CA: /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d$/i,
@@ -46,11 +47,14 @@ const validStreet = (value) => {
   return (/\d/.test(text) && hasTwoLetters(text)) || /\bP(?:OST)?\.?\s*O(?:FFICE)?\.?\s*BOX\s+\d+/i.test(text);
 };
 
-export function uniformAddressRegions(country) {
-  return UNIFORM_ADDRESS_REGIONS[String(country || "").toUpperCase()] || [];
+export function uniformAddressRegions(country, supportedUsRegions) {
+  const code = String(country || "").toUpperCase();
+  const regions = UNIFORM_ADDRESS_REGIONS[code] || [];
+  if (code !== "US" || !Array.isArray(supportedUsRegions)) return regions;
+  return [...regions, ...US_MILITARY_REGIONS].filter(([state]) => supportedUsRegions.includes(state));
 }
 
-export function validateUniformShippingAddress(address = {}) {
+export function validateUniformShippingAddress(address = {}, supportedUsRegions) {
   const country = String(address.country || "").trim().toUpperCase();
   const errors = {};
   const isNorthAmerican = Boolean(UNIFORM_ADDRESS_REGIONS[country]);
@@ -64,11 +68,12 @@ export function validateUniformShippingAddress(address = {}) {
   if (isNorthAmerican) {
     if (!hasTwoLetters(address.firstName)) errors.firstName = "Enter a valid recipient first name.";
     if (!hasTwoLetters(address.lastName)) errors.lastName = "Enter a valid recipient last name.";
-    if (!validStreet(address.address1)) errors.address1 = "Enter a complete street address with a building number.";
+    const generalDelivery = country === "US" && Array.isArray(supportedUsRegions) && /^GENERAL DELIVERY$/i.test(String(address.address1 || "").trim());
+    if (!generalDelivery && !validStreet(address.address1)) errors.address1 = "Enter a complete street address with a building number.";
     if (!hasTwoLetters(address.city)) errors.city = "Enter a valid city.";
 
     const state = String(address.state || "").trim().toUpperCase();
-    if (!UNIFORM_ADDRESS_REGIONS[country].some(([code]) => code === state)) {
+    if (!uniformAddressRegions(country, supportedUsRegions).some(([code]) => code === state)) {
       errors.state = `Choose a valid ${COUNTRY_NAMES[country]} ${country === "CA" ? "province or territory" : "state"}.`;
     }
 

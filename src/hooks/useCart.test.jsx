@@ -204,6 +204,23 @@ describe("useCart", () => {
     expect(result.current.items[0]).toMatchObject({ variationId: 502, qty: 2 });
   });
 
+  it("keeps digital cart items exempt after refresh and applies the new variation's shipping requirement", () => {
+    const digital = { ...variation, needsShipping: false };
+    const physical = { ...variation, id: 502, needsShipping: true };
+    const variableProduct = { ...product, needsShipping: true, variationOptions: [digital, physical] };
+    const firstCart = renderHook(() => useCart(), { wrapper });
+    act(() => firstCart.result.current.addItem(variableProduct, digital));
+    expect(firstCart.result.current.items[0].needsShipping).toBe(false);
+    firstCart.unmount();
+
+    const { result } = renderHook(() => useCart(), { wrapper });
+    expect(result.current.items[0].needsShipping).toBe(false);
+    act(() => result.current.changeVariation("classic-tee::501", 502));
+    expect(result.current.items[0].needsShipping).toBe(true);
+    act(() => result.current.changeVariation("classic-tee::502", 501));
+    expect(result.current.items[0].needsShipping).toBe(false);
+  });
+
   it("removes a line item by key", () => {
     const { result } = renderHook(() => useCart(), { wrapper });
     act(() => result.current.addItem(product, null, 1));

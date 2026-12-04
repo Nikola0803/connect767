@@ -74,6 +74,7 @@ import {
 import { Input, RequiredIndicator, Select, Textarea } from "../components/ui/FormField";
 import DemoModeNotice from "../components/DemoModeNotice";
 import PaypalButton from "../components/PaypalButton";
+import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "../components/UsShippingAddress";
 import { isLiveApi } from "../lib/config";
 import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformShipping";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
@@ -3273,12 +3274,12 @@ export function ReviewOrderTool({
   );
   const sportLabel = sports.find((sport) => sport.slug === activeSport)?.label || activeSport;
   const [config, setConfig] = useState(null);
-  const [totals, setTotals] = useState(null);
+  const [quotedOrder, setQuotedOrder] = useState(null);
   const [calculating, setCalculating] = useState(false);
   const [checkoutError, setCheckoutError] = useState(null);
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
-  const [cardSession, setCardSession] = useState(null);
+  const [cardCheckout, setCardCheckout] = useState(null);
   const [startingCard, setStartingCard] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
   const [savingDesign, setSavingDesign] = useState(false);
@@ -3296,11 +3297,20 @@ export function ReviewOrderTool({
   };
   const showOrderContact = useDifferentOrderContact;
   const checkoutContact = showOrderContact ? contact : shippingContact;
+  const addressVerification = useUsShippingAddress({
+    shipping,
+    setShipping,
+    config: config?.usAddressVerification,
+    email: checkoutContact.email,
+    storageKey: "studio",
+  });
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(checkoutContact.email.trim());
   const contactNameValid = checkoutContact.name.trim().length > 1;
-  const addressValidation = validateUniformShippingAddress(shipping);
-  const addressRegions = uniformAddressRegions(shipping.country);
-  const shippingComplete = Boolean(selectedShippingRate && addressValidation.valid);
+  const supportedUsRegions = config?.usAddressVerification?.required ? config.usAddressVerification.regions : undefined;
+  const addressValidation = validateUniformShippingAddress(shipping, supportedUsRegions);
+  const addressRegions = uniformAddressRegions(shipping.country, supportedUsRegions);
+  const shippingComplete = Boolean(selectedShippingRate && addressValidation.valid && addressVerification.canShip
+    && (shipping.country !== "US" || config !== null));
   const canCheckout = minimumKitsMet && contactNameValid && emailValid && shippingComplete && (!fanJerseyAdded || supporterCount > 0);
   const automaticQuoteKey = JSON.stringify({
     shipping,
@@ -3310,6 +3320,8 @@ export function ReviewOrderTool({
     grandTotal: combinedGrandTotal,
     shippingUnitCount,
   });
+  const totals = canCheckout && quotedOrder?.key === automaticQuoteKey ? quotedOrder.totals : null;
+  const cardSession = cardCheckout?.key === automaticQuoteKey ? cardCheckout.session : null;
   const quoteReference = `C767-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(orderPayload.projectId || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase() || "DRAFT"}`;
   const quoteLineItems = [
     { key: "kits", label: `${sportLabel} ${categoryPricing.checkoutLabel}`, quantity: unitCount, unitPrice: categoryPricing.fullPrice, total: baseKitsTotal },
@@ -3320,6 +3332,7 @@ export function ReviewOrderTool({
     ...additionalOrderDesigns.map((item, index) => ({ key: `saved-design-${item.id}`, label: `Saved design ${index + 1} · ${sports.find((sport) => sport.slug === item.payload?.sport)?.label || "Uniform"}`, quantity: 1, unitPrice: Number(item.payload?.grandTotal) || 0, total: Number(item.payload?.grandTotal) || 0 })),
   ];
   const emailPrintableQuote = async () => {
+    if (!totals) return;
     setEmailingQuote(true);
     setEmailQuoteStatus(null);
     try {
@@ -3360,8 +3373,8 @@ export function ReviewOrderTool({
   }, []);
 
   useEffect(() => {
-    setTotals(null);
-    setCardSession(null);
+    setQuotedOrder(null);
+    setCardCheckout(null);
   }, [fanJerseyAdded, supporterJerseys, unitCount, unitPrice, sleeveSurcharge, roster, extraShirtsKey, savedDesignSubtotal]);
 
   const updateShipping = (field) => (event) => {
@@ -3375,18 +3388,19 @@ export function ReviewOrderTool({
           fulfillmentMethod: value === "DM" ? current.fulfillmentMethod : "shipping",
         }
       : { ...current, [field]: value });
-    setTotals(null);
-    setCardSession(null);
+    setQuotedOrder(null);
+    setCardCheckout(null);
   };
 
   const updateFulfillmentMethod = (fulfillmentMethod) => {
     setShipping((current) => ({ ...current, fulfillmentMethod }));
-    setTotals(null);
-    setCardSession(null);
+    setQuotedOrder(null);
+    setCardCheckout(null);
   };
 
   const completeOrderPayload = async () => {
     if (!termsAccepted) throw new Error("Agree to the custom-order terms before placing or paying for this order.");
+    if (!totals || !canCheckout) throw new Error("Complete the contact and shipping details before placing or paying for this order.");
     const current = {
       ...orderPayload,
       fanJerseyAdded,
@@ -3404,42 +3418,32 @@ export function ReviewOrderTool({
     };
   };
 
-  const calculateTotal = async () => {
-    setAddressValidationAttempted(true);
-    if (!minimumKitsMet || !contactNameValid || !emailValid || (fanJerseyAdded && supporterCount < 1) || !shippingComplete) {
-      setCheckoutError(!minimumKitsMet
-        ? `Minimum order: ${minimumKits} full kits.`
-        : !contactNameValid
-          ? "Enter the order contact name."
-          : !emailValid
-            ? "Enter a valid contact email address."
-          : fanJerseyAdded && supporterCount < 1
-            ? "Add at least one supporter jersey or remove that option."
-            : addressValidation.message || "Complete the shipping address first.");
-      return;
-    }
-    setCalculating(true);
-    setCheckoutError(null);
-    try {
-      const current = { ...orderPayload, contact: checkoutContact, fanJerseyAdded, supporterJerseys, grandTotal };
-      setTotals(await quoteUniformCheckout({
-        ...current,
-        designs: combineOrderDesigns?.(current) || [current],
-        grandTotal: combinedGrandTotal,
-      }, checkoutContact.email, shipping));
-    } catch (err) {
-      setCheckoutError(err.message || "Couldn't calculate tax and shipping.");
-    } finally {
-      setCalculating(false);
-    }
-  };
-
   useEffect(() => {
+    setCalculating(false);
     if (!canCheckout) return undefined;
-    const timeoutId = window.setTimeout(() => {
-      calculateTotal();
+    let cancelled = false;
+    const timeoutId = window.setTimeout(async () => {
+      setAddressValidationAttempted(true);
+      setCalculating(true);
+      setCheckoutError(null);
+      try {
+        const current = { ...orderPayload, contact: checkoutContact, fanJerseyAdded, supporterJerseys, grandTotal };
+        const orderTotals = await quoteUniformCheckout({
+          ...current,
+          designs: combineOrderDesigns?.(current) || [current],
+          grandTotal: combinedGrandTotal,
+        }, checkoutContact.email, shipping);
+        if (!cancelled) setQuotedOrder({ key: automaticQuoteKey, totals: orderTotals });
+      } catch (err) {
+        if (!cancelled) setCheckoutError(err.message || "Couldn't calculate tax and shipping.");
+      } finally {
+        if (!cancelled) setCalculating(false);
+      }
     }, 300);
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
   }, [canCheckout, automaticQuoteKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveDesignToOrder = async (addAnother = false) => {
@@ -3460,7 +3464,8 @@ export function ReviewOrderTool({
     setStartingCard(true);
     setCheckoutError(null);
     try {
-      setCardSession(await createUniformPaymentIntent(await completeOrderPayload(), checkoutContact.email, shipping));
+      const session = await createUniformPaymentIntent(await completeOrderPayload(), checkoutContact.email, shipping);
+      setCardCheckout({ key: automaticQuoteKey, session });
     } catch (err) {
       setCheckoutError(err.message || "Couldn't start card payment.");
     } finally {
@@ -3664,7 +3669,7 @@ export function ReviewOrderTool({
           <Input className="col-span-2" type="email" error={addressValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(shipping.email || "").trim())} aria-invalid={addressValidationAttempted && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(shipping.email || "").trim())} placeholder="Email address *" aria-label="Shipping email address" autoComplete="email" value={shipping.email || ""} onChange={updateShipping("email")} />
           <Input className="col-span-2" placeholder="Phone number" aria-label="Shipping phone number" autoComplete="tel" value={shipping.phone || ""} onChange={updateShipping("phone")} />
           <Input className="col-span-2" placeholder="Company (optional)" aria-label="Shipping company" autoComplete="organization" value={shipping.company} onChange={updateShipping("company")} />
-          <Input error={addressValidationAttempted && addressValidation.errors.address1} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.address1)} className="col-span-2" placeholder="Street address *" aria-label="Shipping street address" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} />
+          <UsShippingStreet verification={addressVerification} error={addressValidationAttempted && addressValidation.errors.address1} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.address1)} className="col-span-2" placeholder="Street address *" aria-label="Shipping street address" autoComplete="address-line1" value={shipping.address1} onChange={updateShipping("address1")} />
           <Input className="col-span-2" placeholder="Apartment, suite or unit" aria-label="Shipping address line two" autoComplete="address-line2" value={shipping.address2} onChange={updateShipping("address2")} />
           <Input error={addressValidationAttempted && addressValidation.errors.city} aria-invalid={addressValidationAttempted && Boolean(addressValidation.errors.city)} placeholder="City *" aria-label="Shipping city" autoComplete="address-level2" value={shipping.city} onChange={updateShipping("city")} />
           {addressRegions.length ? (
@@ -3684,6 +3689,7 @@ export function ReviewOrderTool({
             ))}
           </Select>
         </div>
+        <UsShippingStatus verification={addressVerification} />
         {addressValidationAttempted && !addressValidation.valid && (
           <p role="alert" className="mt-2 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-[11px] font-semibold text-accent-900">
             {addressValidation.message}
@@ -3896,7 +3902,7 @@ export function ReviewOrderTool({
         )}
 
         <PrintableUniformQuote
-          open={showPrintQuote}
+          open={showPrintQuote && Boolean(totals)}
           onClose={() => setShowPrintQuote(false)}
           onEmail={emailPrintableQuote}
           emailing={emailingQuote}

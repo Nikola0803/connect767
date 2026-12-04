@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.12.23 =
+* Adds configurable US shipping address autocomplete and postal delivery-point verification.
+* Adds private manual review, WooCommerce verification records, and provider usage limits.
+
 = 2.12.22 =
 * Updates Custom Uniform Studio Caribbean shipping to US$500 for 10–21 units, US$650 for 22–30, US$750 for 31–50, and US$1,000 for 51 or more.
 
