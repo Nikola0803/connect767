@@ -9,6 +9,7 @@
     "dev": "vite",
     "prebuild": "node scripts/build-icon-font.mjs",
     "build": "vite build && node scripts/generate-seo-pages.mjs && node scripts/check-seo-schema.mjs && node scripts/check-build-budget.mjs",
+    "audit:live": "node scripts/audit-live-performance.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "pretest": "node scripts/build-icon-font.mjs",

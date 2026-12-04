@@ -254,7 +254,10 @@ export async function reportCommunityPost(postId, reason) {
 
 export async function getProducts() {
   if (isLiveApi) {
-    const wc = await customClient.get("/shop/products", { store: getStoreCountryCode() });
+    const wc = await customClient.get("/shop/products", {
+      store: getStoreCountryCode(),
+      view: "catalog",
+    });
     let featuredIds = null;
 
     // CMS releases before this fix did not expose WooCommerce's Featured
@@ -446,7 +449,7 @@ export async function getListings({ search = "" } = {}) {
         wp = await wpClient.get("/listing", {
           per_page: 100,
           page,
-          _embed: 1,
+          _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_rate_unit,booking_rate_rules,featured_image",
           status: "publish",
           search: search.trim() || undefined,
         });

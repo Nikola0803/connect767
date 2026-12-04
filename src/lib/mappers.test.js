@@ -319,6 +319,30 @@ describe("mapWcCategory", () => {
 });
 
 describe("mapListingCpt", () => {
+  it("maps the compact responsive featured-image field without an embed graph", () => {
+    const mapped = mapListingCpt({
+      id: 98,
+      slug: "compact-listing",
+      title: "Compact listing",
+      acf: {},
+      featured_image: {
+        url: "https://admin.connect767.com/cover.jpg",
+        srcset: "cover-480.jpg 480w, cover-960.jpg 960w",
+        sizes: "100vw",
+        width: 1600,
+        height: 900,
+      },
+    });
+
+    expect(mapped).toMatchObject({
+      image: "https://admin.connect767.com/cover.jpg",
+      coverPhoto: "https://admin.connect767.com/cover.jpg",
+      coverPhotoSrcSet: "cover-480.jpg 480w, cover-960.jpg 960w",
+      coverPhotoWidth: 1600,
+      coverPhotoHeight: 900,
+    });
+  });
+
   it("preserves the WordPress publication date for newest sorting", () => {
     const mapped = mapListingCpt({
       id: 99,

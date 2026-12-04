@@ -4,7 +4,10 @@ import { formatUsd } from "../lib/currency";
 
 export default function ProductCard({ product, onAddToCart }) {
   const navigate = useNavigate();
-  const hasVariations = Boolean(product.attributes?.length && product.variations?.length);
+  // Catalog responses intentionally omit the potentially large variation
+  // arrays. The product type is sufficient to route variable products to the
+  // detail picker without downloading every SKU for every card.
+  const hasVariations = product.type === "variable" || Boolean(product.attributes?.length && product.variations?.length);
 
   return (
     <Link
@@ -21,6 +24,10 @@ export default function ProductCard({ product, onAddToCart }) {
             title={`${product.title} — Connect767 Shop`}
             className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
             src={product.image}
+            srcSet={product.gallery?.[0]?.srcSet || undefined}
+            sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+            width={product.gallery?.[0]?.width || undefined}
+            height={product.gallery?.[0]?.height || undefined}
             draggable={product.readyMade ? false : undefined}
           />
         </div>

@@ -170,6 +170,10 @@ function Cover({ listing, listView = false }) {
               title={`${listing.title} — ${industryLabel(listing)}`}
               className="listing-cover-media relative z-[1] h-full w-full object-contain"
               src={listing.image}
+              srcSet={listing.coverPhotoSrcSet || undefined}
+              sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
+              width={listing.coverPhotoWidth || undefined}
+              height={listing.coverPhotoHeight || undefined}
               onLoad={(event) => {
                 const image = event.currentTarget;
                 setNaturalRatio(image.naturalWidth / image.naturalHeight);
@@ -184,6 +188,10 @@ function Cover({ listing, listView = false }) {
             title={`${imageAlt}. Open the profile to view the original image.`}
             className="listing-cover-media h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"
             src={listing.image}
+            srcSet={listing.coverPhotoSrcSet || undefined}
+            sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
+            width={listing.coverPhotoWidth || undefined}
+            height={listing.coverPhotoHeight || undefined}
             style={imageCropStyle(listing.coverPosition || "center", listing.coverZoom, "cover")}
             onLoad={(event) => {
               const image = event.currentTarget;

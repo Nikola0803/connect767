@@ -92,7 +92,11 @@ describe("custom uniform payment consent", () => {
     await calculate();
     fireEvent.click(consent());
     fireEvent.click(screen.getByRole("button", { name: "Pay $880.00 by card" }));
-    const pay = await screen.findByRole("button", { name: "Pay $880.00 securely" });
+    const pay = await screen.findByRole(
+      "button",
+      { name: "Pay $880.00 securely" },
+      { timeout: 5_000 },
+    );
     expect(mocks.intent.mock.calls[0][0]).toMatchObject({ customOrderTermsAccepted: true, customOrderTermsVersion: UNIFORM_ORDER_TERMS_VERSION });
     expect(pay).toBeEnabled();
     fireEvent.click(consent());

@@ -108,6 +108,7 @@ function isFeaturedPromotionActive(acf) {
 }
 
 function featuredImage(wpPost) {
+  if (wpPost?.featured_image?.url) return wpPost.featured_image.url;
   const media = wpPost?._embedded?.["wp:featuredmedia"]?.[0];
   return media?.source_url || media?.media_details?.sizes?.large?.source_url || "";
 }
@@ -190,6 +191,8 @@ export function mapWcProduct(wc) {
   const gallery = (wc.images || [])
     .map((image) => ({
       src: image?.src || "",
+      srcSet: image?.srcset || "",
+      sizes: image?.sizes || "",
       alt: decodeEntities(image?.alt || wc.name || "Product image"),
       name: decodeEntities(image?.name || ""),
       width: Number(image?.width) || 0,
@@ -508,6 +511,10 @@ export function mapListingCpt(wp) {
     // discarded everywhere — cards, profile hero, and the edit form's prefill.
     coverPhoto: featuredImage(wp),
     image: featuredImage(wp) || acf.gallery?.[0]?.url || acf.fallback_image || "",
+    coverPhotoSrcSet: wp.featured_image?.srcset || "",
+    coverPhotoSizes: wp.featured_image?.sizes || "",
+    coverPhotoWidth: Number(wp.featured_image?.width) || 0,
+    coverPhotoHeight: Number(wp.featured_image?.height) || 0,
     // Owner-set credentials — shown as small badges on both the directory
     // card (DirectoryListingCard.jsx) and the full profile
     // (ListingProfile.jsx). Optional: an empty string just means the

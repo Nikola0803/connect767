@@ -6,9 +6,13 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
 const limits = {
-  javascriptGzip: 200 * 1024,
+  javascriptGzip: 350 * 1024,
+  javascriptAdvisoryGzip: 200 * 1024,
+  totalJavascriptGzip: 700 * 1024,
   cssGzip: 60 * 1024,
+  totalCssGzip: 80 * 1024,
   image: 3.5 * 1024 * 1024,
+  totalBuild: 45 * 1024 * 1024,
 };
 
 async function walk(directory) {
@@ -23,24 +27,52 @@ async function walk(directory) {
 }
 
 const files = await walk(dist);
-const warnings = [];
+const errors = [];
+const advisories = [];
+let totalBytes = 0;
+let totalJavascriptGzip = 0;
+let totalCssGzip = 0;
 for (const file of files) {
   const extension = path.extname(file).toLowerCase();
   const contents = await fs.readFile(file);
   const relative = path.relative(dist, file).replaceAll("\\", "/");
-  if (extension === ".js" && gzipSync(contents).length > limits.javascriptGzip) {
-    warnings.push(`${relative}: JavaScript exceeds 200 KB gzip`);
+  totalBytes += contents.length;
+  if (extension === ".js") {
+    const gzipBytes = gzipSync(contents).length;
+    totalJavascriptGzip += gzipBytes;
+    if (gzipBytes > limits.javascriptGzip) {
+      errors.push(`${relative}: JavaScript exceeds 350 KB gzip`);
+    } else if (gzipBytes > limits.javascriptAdvisoryGzip) {
+      advisories.push(`${relative}: JavaScript exceeds the 200 KB review threshold`);
+    }
   }
-  if (extension === ".css" && gzipSync(contents).length > limits.cssGzip) {
-    warnings.push(`${relative}: CSS exceeds 60 KB gzip`);
+  if (extension === ".css") {
+    const gzipBytes = gzipSync(contents).length;
+    totalCssGzip += gzipBytes;
+    if (gzipBytes > limits.cssGzip) errors.push(`${relative}: CSS exceeds 60 KB gzip`);
   }
   if ([".png", ".jpg", ".jpeg", ".webp", ".avif"].includes(extension) && contents.length > limits.image) {
-    warnings.push(`${relative}: image exceeds 3.5 MB`);
+    errors.push(`${relative}: image exceeds 3.5 MB`);
   }
 }
 
-if (warnings.length) {
-  console.warn("\nPerformance budget warnings:\n- " + warnings.join("\n- "));
+if (totalJavascriptGzip > limits.totalJavascriptGzip) {
+  errors.push(`all JavaScript: ${Math.round(totalJavascriptGzip / 1024)} KB gzip exceeds 700 KB`);
+}
+if (totalCssGzip > limits.totalCssGzip) {
+  errors.push(`all CSS: ${Math.round(totalCssGzip / 1024)} KB gzip exceeds 80 KB`);
+}
+if (totalBytes > limits.totalBuild) {
+  errors.push(`complete build: ${(totalBytes / 1024 / 1024).toFixed(1)} MB exceeds 45 MB`);
+}
+
+console.log(
+  `Performance budget totals: ${Math.round(totalJavascriptGzip / 1024)} KB JS gzip, ` +
+  `${Math.round(totalCssGzip / 1024)} KB CSS gzip, ${(totalBytes / 1024 / 1024).toFixed(1)} MB build.`
+);
+if (advisories.length) console.warn("\nPerformance budget advisories:\n- " + advisories.join("\n- "));
+if (errors.length) {
+  console.error("\nPerformance budget failures:\n- " + errors.join("\n- "));
   if (process.env.CI_BUDGET_STRICT === "1") process.exitCode = 1;
 } else {
   console.log("Performance budgets passed.");

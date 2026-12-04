@@ -55,6 +55,34 @@ class C767_Post_Types
                 ],
             ],
         ]);
+
+        register_rest_field('listing', 'featured_image', [
+            'get_callback' => [__CLASS__, 'get_listing_featured_image'],
+            'schema' => [
+                'description' => 'Responsive listing cover image data for directory cards.',
+                'type' => ['object', 'null'],
+                'context' => ['view', 'edit'],
+            ],
+        ]);
+    }
+
+    public static function get_listing_featured_image($object)
+    {
+        $post_id = isset($object['id']) ? (int) $object['id'] : 0;
+        $attachment_id = $post_id ? (int) get_post_thumbnail_id($post_id) : 0;
+        if (!$attachment_id) return null;
+
+        $url = wp_get_attachment_image_url($attachment_id, 'full');
+        if (!$url) return null;
+        $metadata = wp_get_attachment_metadata($attachment_id);
+
+        return [
+            'url' => $url,
+            'srcset' => wp_get_attachment_image_srcset($attachment_id, 'large') ?: '',
+            'sizes' => wp_get_attachment_image_sizes($attachment_id, 'large') ?: '',
+            'width' => (int) ($metadata['width'] ?? 0),
+            'height' => (int) ($metadata['height'] ?? 0),
+        ];
     }
 
     public static function get_listing_category_hierarchy($object)

@@ -4,7 +4,7 @@ const VISITOR_KEY = "c767_marketing_visitor";
 const SESSION_KEY = "c767_marketing_session";
 const SESSION_ACTIVITY_KEY = "c767_marketing_session_activity";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
-const ALLOWED_EVENTS = new Set(["page_view", "registration_started", "listing_started"]);
+const ALLOWED_EVENTS = new Set(["page_view", "registration_started", "listing_started", "performance_metric"]);
 const memory = new Map();
 
 function randomId() {
@@ -63,20 +63,29 @@ function attribution() {
   };
 }
 
-export function trackMarketingEvent(event, { path } = {}) {
+export function trackMarketingEvent(event, { path, metadata } = {}) {
   if (!isLiveApi || !ALLOWED_EVENTS.has(event)) return Promise.resolve(false);
   if (typeof navigator !== "undefined" && navigator.doNotTrack === "1") return Promise.resolve(false);
 
-  return fetch(`${config.customApiUrl}/marketing/events`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      event,
+  const isPerformanceSample = event === "performance_metric";
+  const payload = {
+    event,
+    path: path || window.location.pathname,
+    ...(metadata ? { metadata } : {}),
+  };
+  if (!isPerformanceSample) {
+    Object.assign(payload, {
       visitorId: persistentId(),
       sessionId: sessionId(),
       path: path || `${window.location.pathname}${window.location.search}`,
       ...attribution(),
-    }),
+    });
+  }
+
+  return fetch(`${config.customApiUrl}/marketing/events`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
     keepalive: true,
     credentials: "omit",
   }).then((response) => response.ok).catch(() => false);

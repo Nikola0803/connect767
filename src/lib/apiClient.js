@@ -27,6 +27,8 @@ export function clearInvalidSession(status, payload, token = getStoredToken()) {
   }
 }
 
+const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
+
 async function performRequest(url, options, token, designGuestToken) {
   const isFormData = options.body instanceof FormData;
   const headers = {
@@ -36,7 +38,25 @@ async function performRequest(url, options, token, designGuestToken) {
     ...options.headers,
   };
 
-  const res = await fetch(url, { ...options, headers });
+  const timeoutMs = Number(options.timeoutMs) || (String(options.method || "GET").toUpperCase() === "GET" ? 15000 : 30000);
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(options.signal?.reason);
+  if (options.signal?.aborted) abortFromCaller();
+  else options.signal?.addEventListener("abort", abortFromCaller, { once: true });
+  const timeout = window.setTimeout(() => controller.abort("timeout"), timeoutMs);
+  let res;
+  try {
+    const { timeoutMs: _timeoutMs, retry: _retry, retryDelayMs: _retryDelayMs, invalidatesCache: _invalidatesCache, ...fetchOptions } = options;
+    res = await fetch(url, { ...fetchOptions, headers, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted && !options.signal?.aborted) {
+      throw new ApiError("The server took too long to respond. Please try again.", 408, { code: "c767_request_timeout" });
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abortFromCaller);
+  }
   const text = await res.text();
   let payload = null;
   let invalidJson = false;
@@ -59,6 +79,25 @@ async function performRequest(url, options, token, designGuestToken) {
   return payload;
 }
 
+async function performRequestWithRetry(url, options, token, designGuestToken) {
+  const method = String(options.method || "GET").toUpperCase();
+  const attempts = method === "GET" && options.retry !== false ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await performRequest(url, options, token, designGuestToken);
+    } catch (error) {
+      const retryable = error instanceof ApiError
+        ? RETRYABLE_STATUS.has(error.status)
+        : error instanceof TypeError;
+      if (!retryable || attempt === attempts - 1 || options.signal?.aborted) throw error;
+      const configuredDelay = Number(options.retryDelayMs);
+      const delay = Number.isFinite(configuredDelay) ? Math.max(0, configuredDelay) : 250;
+      await new Promise((resolve) => window.setTimeout(resolve, delay));
+    }
+  }
+  return null;
+}
+
 async function request(url, options = {}) {
   const token = getStoredToken();
   let designGuestToken = "";
@@ -67,10 +106,10 @@ async function request(url, options = {}) {
   const cacheable = method === "GET" && !token && !designGuestToken && options.cache !== "no-store";
 
   if (cacheable) {
-    return cachedRequest(url, () => performRequest(url, options, token, designGuestToken));
+    return cachedRequest(url, () => performRequestWithRetry(url, options, token, designGuestToken));
   }
 
-  const payload = await performRequest(url, options, token, designGuestToken);
+  const payload = await performRequestWithRetry(url, options, token, designGuestToken);
   if (method !== "GET" && options.invalidatesCache !== false) clearRequestCache();
   return payload;
 }
@@ -99,8 +138,8 @@ export const wpClient = {
 
 /** Custom endpoints exposed by the companion Connect767 plugin. */
 export const customClient = {
-  get(path, params) {
-    return request(`${config.customApiUrl}${path}${buildQuery(params)}`);
+  get(path, params, options = {}) {
+    return request(`${config.customApiUrl}${path}${buildQuery(params)}`, options);
   },
   post(path, body, options = {}) {
     return request(`${config.customApiUrl}${path}`, {

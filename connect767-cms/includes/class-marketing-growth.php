@@ -24,6 +24,7 @@ class C767_Marketing_Growth
         'listing_started',
         'listing_submitted',
         'listing_published',
+        'performance_metric',
     ];
 
     public static function init()
@@ -134,18 +135,36 @@ class C767_Marketing_Growth
 
         $path = self::sanitize_path($request->get_param('path'));
         $object = self::resolve_object($path);
+        $metadata = [];
+        if ($event === 'performance_metric') {
+            $raw_metadata = $request->get_param('metadata');
+            $raw_metadata = is_array($raw_metadata) ? $raw_metadata : [];
+            foreach (['ttfb', 'fcp', 'lcp', 'inp'] as $metric) {
+                if (isset($raw_metadata[$metric]) && is_numeric($raw_metadata[$metric])) {
+                    $metadata[$metric] = min(60000, max(0, round((float) $raw_metadata[$metric])));
+                }
+            }
+            if (isset($raw_metadata['cls']) && is_numeric($raw_metadata['cls'])) {
+                $metadata['cls'] = min(10, max(0, round((float) $raw_metadata['cls'], 4)));
+            }
+            $connection = sanitize_key((string) ($raw_metadata['connection'] ?? 'unknown'));
+            $metadata['connection'] = in_array($connection, ['slow-2g', '2g', '3g', '4g'], true)
+                ? $connection
+                : 'unknown';
+        }
+
         self::record([
             'event_name' => $event,
-            'user_id' => get_current_user_id(),
-            'visitor_hash' => self::hash_identifier($request->get_param('visitorId'), 'auth'),
-            'session_hash' => self::hash_identifier($request->get_param('sessionId'), 'nonce'),
+            'user_id' => $event === 'performance_metric' ? 0 : get_current_user_id(),
+            'visitor_hash' => $event === 'performance_metric' ? '' : self::hash_identifier($request->get_param('visitorId'), 'auth'),
+            'session_hash' => $event === 'performance_metric' ? '' : self::hash_identifier($request->get_param('sessionId'), 'nonce'),
             'object_type' => $object['type'],
             'object_id' => $object['id'],
             'source' => self::sanitize_source($request->get_param('source')),
             'medium' => sanitize_key((string) $request->get_param('medium')),
             'campaign' => sanitize_text_field((string) $request->get_param('campaign')),
             'landing_path' => $path,
-            'metadata' => [],
+            'metadata' => $metadata,
         ]);
 
         return rest_ensure_response(['recorded' => true]);
@@ -291,8 +310,37 @@ class C767_Marketing_Growth
 
         $profile = self::profile_completion();
         $engagement = self::community_engagement($start, $end);
+        $performance = self::performance_summary($start, $end);
 
-        return compact('page_views', 'visitors', 'sessions', 'returning', 'new_users', 'new_businesses', 'new_listings', 'business_total', 'listing_owners', 'conversion', 'profile', 'engagement');
+        return compact('page_views', 'visitors', 'sessions', 'returning', 'new_users', 'new_businesses', 'new_listings', 'business_total', 'listing_owners', 'conversion', 'profile', 'engagement', 'performance');
+    }
+
+    private static function performance_summary($start, $end)
+    {
+        global $wpdb;
+        $table = self::table();
+        $rows = $wpdb->get_col($wpdb->prepare(
+            "SELECT metadata FROM $table WHERE event_name = 'performance_metric' AND created_at BETWEEN %s AND %s ORDER BY id DESC LIMIT 1000",
+            $start,
+            $end
+        ));
+        $values = ['ttfb' => [], 'fcp' => [], 'lcp' => [], 'inp' => [], 'cls' => []];
+        foreach ($rows as $json) {
+            $sample = json_decode((string) $json, true);
+            if (!is_array($sample)) continue;
+            foreach ($values as $metric => $_) {
+                if (isset($sample[$metric]) && is_numeric($sample[$metric])) {
+                    $values[$metric][] = (float) $sample[$metric];
+                }
+            }
+        }
+        $summary = ['samples' => count($rows)];
+        foreach ($values as $metric => $samples) {
+            sort($samples, SORT_NUMERIC);
+            $index = $samples ? max(0, (int) ceil(count($samples) * 0.75) - 1) : 0;
+            $summary[$metric] = $samples ? $samples[$index] : null;
+        }
+        return $summary;
     }
 
     private static function profile_completion()
@@ -507,6 +555,16 @@ class C767_Marketing_Growth
                 <?php foreach ([7, 30, 90] as $days) : ?><a class="nav-tab <?php echo $range['days'] === $days ? 'nav-tab-active' : ''; ?>" href="<?php echo esc_url(admin_url('admin.php?page=connect767-marketing-growth&days=' . $days)); ?>"><?php echo esc_html($days); ?> days</a><?php endforeach; ?>
             </nav>
             <div class="notice notice-info inline"><p><strong>Data collection starts when this plugin version is activated.</strong> Historical traffic is not backfilled. WordPress registration and listing totals remain authoritative.</p></div>
+            <?php
+            $performance = $metrics['performance'];
+            $performance_slow = ($performance['lcp'] !== null && $performance['lcp'] > 2500)
+                || ($performance['inp'] !== null && $performance['inp'] > 200)
+                || ($performance['cls'] !== null && $performance['cls'] > 0.1)
+                || ($performance['ttfb'] !== null && $performance['ttfb'] > 800);
+            if ($performance_slow) :
+            ?>
+                <div class="notice notice-warning inline"><p><strong>Real-user performance needs attention.</strong> At least one sampled 75th-percentile Core Web Vital is above the Connect767 target. Review the performance cards below before the next deployment.</p></div>
+            <?php endif; ?>
             <div class="c767-growth-grid">
                 <?php
                 self::metric_card('Website visitors', number_format_i18n($metrics['visitors']), 'Unique opaque visitor IDs');
@@ -518,10 +576,14 @@ class C767_Marketing_Growth
                 self::metric_card('Completed profiles', number_format_i18n($metrics['profile']['completed']), $metrics['profile']['rate'] . '% of published profiles');
                 self::metric_card('Listing conversion', $metrics['conversion'] . '%', $metrics['listing_owners'] . ' of ' . $metrics['business_total'] . ' business accounts');
                 self::metric_card('Community engagement', number_format_i18n($metrics['engagement']['total']), $metrics['engagement']['reactions'] . ' reactions · ' . $metrics['engagement']['comments'] . ' comments · ' . $metrics['engagement']['reposts'] . ' reposts');
+                self::metric_card('Real-user LCP', $performance['lcp'] === null ? '—' : number_format_i18n($performance['lcp']) . ' ms', '75th percentile · target ≤ 2,500 ms');
+                self::metric_card('Real-user INP', $performance['inp'] === null ? '—' : number_format_i18n($performance['inp']) . ' ms', '75th percentile · target ≤ 200 ms');
+                self::metric_card('Real-user CLS', $performance['cls'] === null ? '—' : number_format_i18n($performance['cls'], 4), '75th percentile · target ≤ 0.1');
+                self::metric_card('Real-user TTFB', $performance['ttfb'] === null ? '—' : number_format_i18n($performance['ttfb']) . ' ms', number_format_i18n($performance['samples']) . ' sampled page loads · target ≤ 800 ms');
                 ?>
             </div>
             <div class="c767-growth-integrations">
-                <div><strong>First-party analytics</strong><span class="c767-status is-live">Active</span><p>Privacy-minimized page, source, registration, and listing funnel events.</p></div>
+                <div><strong>First-party analytics</strong><span class="c767-status is-live">Active</span><p>Privacy-minimized page, source, registration, listing funnel, and sampled Core Web Vitals events.</p></div>
                 <div><strong>Google Analytics 4</strong><span class="c767-status <?php echo $site_kit_active ? 'is-live' : ''; ?>"><?php echo esc_html($site_kit_active ? 'Site Kit active' : 'Not connected'); ?></span><p><?php echo esc_html($site_kit_active ? 'Authorized Google metrics remain in Site Kit while this dashboard uses first-party evidence.' : 'External analytics remain blank until an administrator authorizes GA4.'); ?></p></div>
                 <div><strong>Google Search Console</strong><span class="c767-status <?php echo $site_kit_active ? 'is-live' : ''; ?>"><?php echo esc_html($site_kit_active ? 'Site Kit active' : 'Not connected'); ?></span><p><?php echo esc_html($site_kit_active ? 'Search Console can take up to 48 hours to populate after authorization.' : 'Search metrics remain blank until an administrator authorizes Search Console.'); ?></p></div>
             </div>

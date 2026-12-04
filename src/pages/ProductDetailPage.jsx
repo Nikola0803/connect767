@@ -74,7 +74,9 @@ export default function ProductDetailPage() {
         alt: `${product.title} — product variation`,
       })),
     ];
-    if (product.image) images.unshift({ src: product.image, alt: product.title });
+    if (product.image && !images.some((image) => image.src === product.image)) {
+      images.unshift({ src: product.image, alt: product.title });
+    }
     return images.filter(
       (image, index) =>
         image?.src && images.findIndex((candidate) => candidate?.src === image.src) === index
@@ -116,6 +118,7 @@ export default function ProductDetailPage() {
       ? product.originalPrice
       : null;
   const displayImage = selectedImage || matchedVariation?.image || product.image;
+  const displayImageRecord = gallery.find((image) => image.src === displayImage);
   const inStock = hasVariations ? matchedVariation?.inStock : product.inStock;
   // A variable product's PARENT is correctly non-purchasable in WooCommerce
   // (you can't buy "the shirt" without picking a size/color) - so once
@@ -202,8 +205,12 @@ export default function ProductDetailPage() {
               <img
                 key={displayImage}
                 src={displayImage}
+                srcSet={displayImageRecord?.srcSet || undefined}
+                sizes="(min-width: 768px) 50vw, 100vw"
+                width={displayImageRecord?.width || undefined}
+                height={displayImageRecord?.height || undefined}
                 alt={
-                  gallery.find((image) => image.src === displayImage)?.alt ||
+                  displayImageRecord?.alt ||
                   (matchedVariation ? `${product.title} — selected variation` : product.title)
                 }
                 className="w-full h-full object-cover object-top transition-opacity duration-200"
@@ -238,6 +245,10 @@ export default function ProductDetailPage() {
                   >
                     <img
                       src={image.src}
+                      srcSet={image.srcSet || undefined}
+                      sizes="96px"
+                      width={image.width || undefined}
+                      height={image.height || undefined}
                       alt=""
                       className="w-full h-full object-cover object-top"
                       draggable={product.readyMade ? false : undefined}
@@ -360,6 +371,10 @@ export default function ProductDetailPage() {
                   <div className="overflow-hidden rounded-xl border border-background-200 bg-white p-3">
                     <img
                       src={sizeChart.src}
+                      srcSet={sizeChart.srcSet || undefined}
+                      sizes="(min-width: 768px) 50vw, 100vw"
+                      width={sizeChart.width || undefined}
+                      height={sizeChart.height || undefined}
                       alt={sizeChart.alt || `${product.title} size guide`}
                       className="mx-auto max-h-[32rem] w-full object-contain"
                     />

@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.0 =
+* Adds a compact cached shop-catalog response while retaining full image, variation, and size-guide data on product-detail requests.
+* Adds privacy-minimized, 10% sampled real-user LCP, INP, CLS, FCP, and TTFB collection to Marketing & Growth.
+* Shows 75th-percentile performance results and a threshold warning to administrators without storing IP addresses or personal data.
+
 = 2.12.26 =
 * Applies the polished Connect767 quote layout to the live Email Official Quote action instead of the previous one-line message.
 * Adds professional quote-ready wording, a reference panel, order summary, follow-up guidance, support links, and a branded footer while preserving the attached PDF.

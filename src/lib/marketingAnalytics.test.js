@@ -41,6 +41,24 @@ describe("privacy-minimized marketing analytics", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends an allow-listed performance sample without personal data", async () => {
+    await trackMarketingEvent("performance_metric", {
+      metadata: { lcp: 1800, cls: 0.04, connection: "4g" },
+    });
+
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body).toMatchObject({
+      event: "performance_metric",
+      path: "/auth/register",
+      metadata: { lcp: 1800, cls: 0.04, connection: "4g" },
+    });
+    expect(body).not.toHaveProperty("visitorId");
+    expect(body).not.toHaveProperty("sessionId");
+    expect(body.path).not.toContain("?");
+    expect(body.metadata).not.toHaveProperty("email");
+    expect(body.metadata).not.toHaveProperty("ip");
+  });
+
   it("honors browser Do Not Track", async () => {
     Object.defineProperty(navigator, "doNotTrack", { configurable: true, value: "1" });
     expect(await trackMarketingEvent("page_view")).toBe(false);

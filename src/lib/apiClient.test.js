@@ -145,6 +145,22 @@ describe("wpClient/customClient request building", () => {
     });
   });
 
+  it("retries one transient GET failure without retrying writes", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ message: "Temporarily unavailable." }, false, 503))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(customClient.get("/shop/products", {}, { retryDelayMs: 0 })).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue(jsonResponse({ message: "Temporarily unavailable." }, false, 503));
+    await expect(customClient.post("/uniform-quotes", { name: "test" })).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("clears a stale local session when an authenticated request returns 401", async () => {
     setStoredToken("expired-token");
     setStoredUser({ id: 1, email: "owner@example.com" });

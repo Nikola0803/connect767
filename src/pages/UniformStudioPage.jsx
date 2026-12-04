@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { loadStripe } from "@stripe/stripe-js";
-import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import {
   sports,
   templates,
@@ -91,7 +89,6 @@ import {
 } from "../lib/uniformOrderDraft";
 import {
   captureUniformPaypalOrder,
-  confirmUniformPayment,
   createUniformPaymentIntent,
   createUniformLocalDominicaOrder,
   createUniformPaypalOrder,
@@ -100,6 +97,9 @@ import {
   quoteUniformCheckout,
   submitUniformQuote,
 } from "../data/repository";
+
+const loadUniformStripePayment = () => import("../components/uniform-studio/UniformStripePayment");
+const UniformStripePayment = lazy(loadUniformStripePayment);
 
 const shippingPriceFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -140,12 +140,6 @@ const restoreDesignPromptHistory = (sportSlug, entries = []) => {
       window.localStorage.removeItem(keys.archive);
     }
   } catch { /* Prompt history remains attached to the saved order item. */ }
-};
-
-let uniformStripePromise = null;
-const getUniformStripe = (key) => {
-  if (!uniformStripePromise) uniformStripePromise = loadStripe(key);
-  return uniformStripePromise;
 };
 
 const tools = [
@@ -3461,6 +3455,9 @@ export function ReviewOrderTool({
 
   const startCardPayment = async () => {
     if (!totals || !canCheckout || !termsAccepted) return;
+    // Fetch the secure card UI while the payment intent is being created so
+    // customers do not wait on the Stripe chunk after the network round trip.
+    void loadUniformStripePayment();
     setStartingCard(true);
     setCheckoutError(null);
     try {
@@ -3860,9 +3857,14 @@ export function ReviewOrderTool({
               </Button>
             )}
             {cardSession && config?.stripePublishableKey && (
-              <Elements stripe={getUniformStripe(config.stripePublishableKey)} options={{ clientSecret: cardSession.clientSecret }}>
-                <UniformCardPaymentForm session={cardSession} onError={setCheckoutError} termsAccepted={termsAccepted} />
-              </Elements>
+              <Suspense fallback={<p className="text-xs text-foreground-500">Loading secure card form…</p>}>
+                <UniformStripePayment
+                  publishableKey={config.stripePublishableKey}
+                  session={cardSession}
+                  onError={setCheckoutError}
+                  termsAccepted={termsAccepted}
+                />
+              </Suspense>
             )}
             {config?.stripeEnabled && config?.paypalEnabled && <div className="my-3 flex items-center gap-2 text-[10px] text-foreground-400"><span className="h-px flex-1 bg-background-200" />or<span className="h-px flex-1 bg-background-200" /></div>}
             {config?.paypalEnabled && (
@@ -3929,43 +3931,6 @@ export function ReviewOrderTool({
         <p className="mt-2 text-center text-[10px] font-label leading-relaxed text-foreground-400">Payments are processed securely by Stripe or PayPal. The production team confirms artwork before manufacturing.</p>
       </div>
     </div>
-  );
-}
-
-function UniformCardPaymentForm({ session, onError, termsAccepted }) {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [paying, setPaying] = useState(false);
-
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!stripe || !elements || !termsAccepted) return;
-    setPaying(true);
-    onError(null);
-    const result = await stripe.confirmPayment({ elements, redirect: "if_required" });
-    if (result.error) {
-      onError(result.error.message || "Card payment could not be completed.");
-      setPaying(false);
-      return;
-    }
-    try {
-      const confirmed = await confirmUniformPayment(session.orderId, session.accessToken);
-      if (confirmed.status === "paid") window.location.assign(`/checkout/thank-you?order=${session.orderId}`);
-      else onError("Payment is processing. Check your email for confirmation shortly.");
-    } catch (err) {
-      onError(err.message || "Payment was submitted, but confirmation is still pending.");
-    } finally {
-      setPaying(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="space-y-3">
-      <PaymentElement />
-      <Button type="submit" variant="primary" className="w-full" disabled={!stripe || paying || !termsAccepted} icon="ri-lock-line">
-        {paying ? "Processing…" : `Pay $${session.total.toFixed(2)} securely`}
-      </Button>
-    </form>
   );
 }
 

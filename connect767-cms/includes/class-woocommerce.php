@@ -587,9 +587,11 @@ class C767_WooCommerce
     public static function list_products(WP_REST_Request $request)
     {
         $slug = $request->get_param('slug');
+        $catalog_view = !$slug && $request->get_param('view') === 'catalog';
         $market = self::normalize_store_market($request->get_param('store'));
         $market_scope = $market !== '' ? ':' . $market : ':all';
-        $cache_key = self::shop_cache_key(($slug ? 'product:' . sanitize_title($slug) : 'products') . $market_scope);
+        $payload_scope = $catalog_view ? 'catalog' : 'products';
+        $cache_key = self::shop_cache_key(($slug ? 'product:' . sanitize_title($slug) : $payload_scope) . $market_scope);
         $cached = get_transient($cache_key);
         if ($cached !== false) {
             return self::public_shop_response($cached);
@@ -628,9 +630,86 @@ class C767_WooCommerce
                 return self::product_is_available_in_market($product, $market);
             }));
         }
-        $payload = array_map([__CLASS__, 'format_product'], $products);
+        $payload = array_map(
+            $catalog_view ? [__CLASS__, 'format_product_catalog'] : [__CLASS__, 'format_product'],
+            $products
+        );
         set_transient($cache_key, $payload, self::SHOP_CACHE_TTL);
         return self::public_shop_response($payload);
+    }
+
+    /**
+     * Return only fields used by the shop grid and search suggestions.
+     *
+     * The original collection response formatted every gallery image and
+     * every variation for every product. That detail is still available from
+     * the slug-specific request, but sending it for the catalog made a normal
+     * shop visit download hundreds of kilobytes of unused JSON.
+     */
+    private static function format_product_catalog($product)
+    {
+        $image_id = (int) $product->get_image_id();
+        $image = null;
+        if ($image_id) {
+            $src = wp_get_attachment_url($image_id);
+            if ($src) {
+                $metadata = wp_get_attachment_metadata($image_id);
+                $image = [
+                    'id' => $image_id,
+                    'src' => $src,
+                    'srcset' => wp_get_attachment_image_srcset($image_id) ?: '',
+                    'sizes' => wp_get_attachment_image_sizes($image_id) ?: '',
+                    'name' => get_the_title($image_id),
+                    'alt' => get_post_meta($image_id, '_wp_attachment_image_alt', true),
+                    'width' => (int) ($metadata['width'] ?? 0),
+                    'height' => (int) ($metadata['height'] ?? 0),
+                ];
+            }
+        }
+        if (!$image) {
+            $fallback = get_post_meta($product->get_id(), 'fallback_image', true);
+            if ($fallback) {
+                $image = ['id' => 0, 'src' => $fallback];
+            }
+        }
+
+        $categories = array_map(function ($term) {
+            return ['name' => $term->name, 'slug' => $term->slug];
+        }, wc_get_product_terms($product->get_id(), 'product_cat'));
+        $tags = array_map(function ($term) {
+            return ['name' => $term->name];
+        }, wc_get_product_terms($product->get_id(), 'product_tag'));
+        $uniform_category = self::ready_made_uniform_category($product);
+
+        return [
+            'id' => $product->get_id(),
+            'slug' => $product->get_slug(),
+            'name' => $product->get_name(),
+            'short_description' => $product->get_short_description(),
+            'type' => $product->get_type(),
+            'price' => $product->get_price(),
+            'regular_price' => $product->get_regular_price(),
+            'on_sale' => $product->is_on_sale(),
+            'featured' => $product->is_featured(),
+            'menu_order' => $product->get_menu_order(),
+            'date_created' => $product->get_date_created()
+                ? $product->get_date_created()->date(DATE_ATOM)
+                : null,
+            'average_rating' => $product->get_average_rating(),
+            'rating_count' => $product->get_rating_count(),
+            'stock_status' => $product->get_stock_status(),
+            'stock_quantity' => $product->get_stock_quantity(),
+            'backorders_allowed' => $product->backorders_allowed(),
+            'purchasable' => $product->is_purchasable(),
+            'needs_shipping' => (bool) $product->needs_shipping(),
+            'categories' => $categories,
+            'tags' => $tags,
+            'images' => $image ? [$image] : [],
+            'ready_made' => self::is_ready_made_product($product),
+            'uniform_category' => $uniform_category,
+            'minimum_order_quantity' => self::minimum_order_quantity_for_category($uniform_category),
+            'store_availability' => self::store_availability_for_product($product),
+        ];
     }
 
     private static function format_product($product)
@@ -679,6 +758,8 @@ class C767_WooCommerce
             return [
                 'id' => $attachment_id,
                 'src' => $src,
+                'srcset' => wp_get_attachment_image_srcset($attachment_id) ?: '',
+                'sizes' => wp_get_attachment_image_sizes($attachment_id) ?: '',
                 'name' => $title,
                 'alt' => $alt,
                 'width' => $width,
