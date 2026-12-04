@@ -21,6 +21,7 @@ import {
 import { bookingPriceForSelection, checkoutAfterFlatRateSelection, checkoutForFlatRateStart, normalizeBookingRateRules } from "../lib/bookingRates";
 import PaypalButton from "./PaypalButton";
 import BookingPriceCalendar from "./booking/BookingPriceCalendar";
+import BookingTimePicker from "./booking/BookingTimePicker";
 import Button from "./ui/Button";
 import { FormField, Input, Select, Textarea } from "./ui/FormField";
 import { formatUsdCents, getCurrencyDisclosure } from "../lib/currency";
@@ -378,12 +379,16 @@ export default function BookingForm({
                   required
                 />
               </FormField>
-            </div> : <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            </div> : <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
               <FormField label="Preferred date" htmlFor="booking-date" required>
                 <Input id="booking-date" type="date" value={form.preferredDate} onChange={update("preferredDate")} required />
               </FormField>
               <FormField label="Preferred time" htmlFor="booking-time" required>
-                <Input id="booking-time" type="time" value={form.preferredTime} onChange={update("preferredTime")} required />
+                <BookingTimePicker
+                  id="booking-time"
+                  value={form.preferredTime}
+                  onChange={(preferredTime) => setForm((current) => ({ ...current, preferredTime }))}
+                />
               </FormField>
               <FormField label="Meeting length" htmlFor="booking-duration" required>
                 <Select id="booking-duration" value={form.durationMinutes} onChange={update("durationMinutes")} required>

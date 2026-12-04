@@ -139,6 +139,47 @@ describe("BookingForm", () => {
     expect(screen.getByLabelText(/notes & preferences/i)).toBeRequired();
   });
 
+  it.each([
+    ["AM", "00:03"],
+    ["PM", "12:03"],
+  ])("submits an exact time at 12:03 %s", async (period, preferredTime) => {
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+    fillFreeAppointment();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open clock picker" }));
+    fireEvent.change(screen.getByLabelText("Hour"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Minute"), { target: { value: "03" } });
+    fireEvent.click(screen.getByRole("button", { name: period }));
+    fireEvent.click(screen.getByRole("button", { name: "Set time" }));
+
+    expect(screen.getByLabelText(/preferred time/i)).toHaveValue(preferredTime);
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(submitBooking).toHaveBeenLastCalledWith("consultation", expect.objectContaining({ preferredTime }));
+  });
+
+  it("discards changes when cancelling or pressing Escape and returns focus to the clock", () => {
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+    const time = screen.getByLabelText(/preferred time/i);
+    const toggle = screen.getByRole("button", { name: "Open clock picker" });
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("Minute"), { target: { value: "59" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(time).toHaveValue("");
+    expect(toggle).toHaveFocus();
+
+    fireEvent.change(time, { target: { value: "14:03" } });
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText("Hour")).toHaveFocus();
+    expect(screen.getByLabelText("Hour")).toHaveValue("2");
+    expect(screen.getByRole("button", { name: "PM" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(screen.getByLabelText("Hour"), { key: "Escape" });
+    expect(time).toHaveValue("14:03");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("calculates a rental total from check-in and check-out dates", () => {
     render(
       <BookingForm
