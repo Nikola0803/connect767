@@ -174,6 +174,7 @@ export default function BookingForm({
     ? reminderDraft.preferences
     : null;
   const reminderPreferences = selectedPreferences || accountPreferences || availableNotificationConfig?.defaults;
+  const effectiveTimezone = timezone || notificationConfig?.siteTimezone || "UTC";
   useEffect(() => {
     let active = true;
     getBookingNotificationConfig().then((config) => {
@@ -257,7 +258,7 @@ export default function BookingForm({
   const isPaid = hasDateSelection ? totalCents > 0 : hasPaidRates;
   const paymentAmountCents = Math.max(0, Number(booking?.amountCents ?? totalCents) || 0);
   const showingPayment = step === "choosePayment" || step === "card";
-  const listingNow = zonedMinute(timezone);
+  const listingNow = zonedMinute(effectiveTimezone);
   const listingToday = listingNow.slice(0, 10) || new Date().toISOString().slice(0, 10);
   const commonValid = [form.name, form.email, form.phone, form.notes].every((value) => value.trim());
   const valid = commonValid && (!isPaid || termsAccepted) && (isRental
@@ -278,14 +279,14 @@ export default function BookingForm({
     if (!form.notes.trim()) errors.notes = "Tell the host what you need.";
     if (isRental) {
       if (!form.checkIn) errors.checkIn = `Choose a ${rateUnit === "night" ? "check-in" : "start"} date.`;
-      else if (form.checkIn < listingToday) errors.checkIn = `Choose today or later in ${timezoneLabel(timezone)}.`;
+      else if (form.checkIn < listingToday) errors.checkIn = `Choose today or later in ${timezoneLabel(effectiveTimezone)}.`;
       if (!form.checkOut || units <= 0) errors.checkOut = `Choose an end date after the ${rateUnit === "night" ? "check-in" : "start"} date.`;
     } else {
       if (!form.preferredDate) errors.preferredDate = "Choose a preferred date.";
       if (!form.preferredTime) errors.preferredTime = "Choose a preferred time.";
       if (form.preferredDate && form.preferredTime) {
         if (listingNow && `${form.preferredDate}T${form.preferredTime}` <= listingNow) {
-          const message = `Choose a future date and time in ${timezoneLabel(timezone)}.`;
+          const message = `Choose a future date and time in ${timezoneLabel(effectiveTimezone)}.`;
           errors.preferredDate = message;
           errors.preferredTime = message;
         }
@@ -334,7 +335,7 @@ export default function BookingForm({
       }
     } catch (requestError) {
       if (requestError?.payload?.code === "c767_bad_appointment_date" || /valid future date and time/i.test(requestError?.message || "")) {
-        const message = `Choose a future date and time in ${timezoneLabel(timezone)}.`;
+        const message = `Choose a future date and time in ${timezoneLabel(effectiveTimezone)}.`;
         setFieldErrors((current) => ({ ...current, preferredDate: message, preferredTime: message }));
         document.getElementById("booking-date")?.focus();
       }
@@ -546,7 +547,7 @@ export default function BookingForm({
             {!isRental && (
               <p id="booking-timezone-note" className="flex items-center gap-1.5 rounded-lg bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 font-label">
                 <i className="ri-global-line" aria-hidden="true" />
-                Booking time zone: {timezoneLabel(timezone)}
+                Booking time zone: {timezoneLabel(effectiveTimezone)}
               </p>
             )}
             {isRental && units > 0 && (

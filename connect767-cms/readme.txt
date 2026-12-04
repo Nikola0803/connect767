@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.2 =
+* Always provide the WordPress site time zone to the public booking form as a safe fallback when a listing-specific zone is unavailable.
+* Prevent the booking card from displaying a generic time-zone placeholder.
+
 = 2.14.1 =
 * Expose each listing's effective booking time zone so customers see the zone used for appointment validation and confirmation.
 * Highlight, explain, and focus missing or invalid booking fields before a request is sent.

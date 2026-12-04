@@ -78,6 +78,7 @@ final class C767_Booking_Notifications
             'channels' => $channels,
             'intervals' => self::INTERVALS,
             'maxIntervals' => self::settings()['maxIntervals'],
+            'siteTimezone' => wp_timezone_string(),
             'defaults' => self::preferences([]),
             'eventOptions' => $events,
         ];

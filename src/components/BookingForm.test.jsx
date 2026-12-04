@@ -71,6 +71,21 @@ describe("BookingForm", () => {
     expect(submitBooking).not.toHaveBeenCalled();
   });
 
+  it("uses the public site time zone when the listing response omits one", async () => {
+    vi.mocked(getBookingNotificationConfig).mockResolvedValue({
+      siteTimezone: "America/Dominica",
+      channels: [{ id: "email", label: "Email" }],
+      intervals: [60],
+      maxIntervals: 1,
+      defaults: { enabled: false, channels: ["email"], intervals: [60], quietHours: null, timezone: "", events: [] },
+    });
+
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+
+    expect(await screen.findByText(/booking time zone: America\/Dominica/i)).toBeInTheDocument();
+    expect(screen.queryByText(/the listing's time zone/i)).not.toBeInTheDocument();
+  });
+
   it("rejects and highlights an appointment that is already past in the listing time zone", () => {
     render(
       <BookingForm
