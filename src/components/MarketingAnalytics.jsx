@@ -6,6 +6,7 @@ export default function MarketingAnalytics() {
   const location = useLocation();
 
   useEffect(() => {
+    if (location.pathname.replace(/\/+$/, "") === "/my-bookings") return;
     trackMarketingEvent("page_view", { path: `${location.pathname}${location.search}` });
   }, [location.pathname, location.search]);
 

@@ -1,17 +1,25 @@
 import { test as base, expect } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, stat } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const mockCmsUrl = process.env.C767_MOCK_CMS_URL || "http://127.0.0.1:5192";
 export const auditWidths = [320, 360, 375, 390, 393, 412, 414, 430, 480, 540, 600, 690, 768, 820, 915, 1024, 1280, 1440];
 const transparentImage = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+const staticMockRoot = process.env.C767_MOCK_CMS_STATIC_DIR ? resolve(process.env.C767_MOCK_CMS_STATIC_DIR) : null;
 
 export const test = base.extend({
-  context: async ({ context }, use) => {
-    await context.route("**/*", (route) => {
+  context: async ({ context }, run) => {
+    await context.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.hostname === "127.0.0.1" && !url.pathname.startsWith("/wp-json/") && ["GET", "HEAD"].includes(request.method())) {
+        if (staticMockRoot && url.origin === mockCmsUrl) {
+          const file = resolve(staticMockRoot, extname(url.pathname) ? `.${url.pathname}` : "index.html");
+          const path = relative(staticMockRoot, file);
+          if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return route.abort("blockedbyclient");
+          const fileStat = await stat(file).catch(() => null);
+          return fileStat?.isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+        }
         return route.continue();
       }
       if (request.resourceType() === "image") {
@@ -19,12 +27,12 @@ export const test = base.extend({
       }
       return route.abort("blockedbyclient");
     });
-    await use(context);
+    await run(context);
   },
-  page: async ({ page }, use) => {
+  page: async ({ page }, run) => {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await use(page);
+    await run(page);
     expect(errors, "uncaught page errors").toEqual([]);
   },
 });

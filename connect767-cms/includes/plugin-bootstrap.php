@@ -89,6 +89,10 @@ function c767_require_includes()
         'includes/class-rest-listings.php',
         'includes/class-rest-listing-reviews.php',
         'includes/class-rest-bookings.php',
+        'includes/class-booking-notification-queue.php',
+        'includes/class-booking-notifications.php',
+        'includes/class-booking-notification-messages.php',
+        'includes/class-booking-notification-admin.php',
         'includes/class-rest-messages.php',
         'includes/class-rest-community.php',
         'includes/class-rest-uniform-quotes.php',
@@ -142,6 +146,9 @@ function c767_init_plugin()
     C767_REST_Listings::init();
     C767_Rest_Listing_Reviews::init();
     C767_Rest_Bookings::init();
+    C767_Booking_Notification_Queue::init();
+    C767_Booking_Notifications::init();
+    C767_Booking_Notification_Admin::init();
     C767_REST_Messages::init();
     C767_REST_Community::init();
     C767_REST_Uniform_Quotes::init();
@@ -182,6 +189,7 @@ function c767_activate()
     C767_Marketing_Growth::install();
     C767_Marketing_Strategy::install();
     C767_Campaign_Workspace::install();
+    C767_Booking_Notification_Queue::install();
     flush_rewrite_rules();
 }
 register_activation_hook(C767_PLUGIN_FILE, 'c767_activate');
@@ -195,6 +203,7 @@ function c767_deactivate()
         C767_Marketing_Growth::deactivate();
     }
     wp_clear_scheduled_hook('c767_us_address_review_cleanup');
+    C767_Booking_Notification_Queue::deactivate();
     flush_rewrite_rules();
 }
 register_deactivation_hook(C767_PLUGIN_FILE, 'c767_deactivate');

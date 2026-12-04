@@ -24,6 +24,9 @@ class C767_Rest_Bookings
     const PLATFORM_FEE_PERCENT = 10;
     private const ARCHIVED_META_KEY = '_c767_booking_archived';
     private const CLIENT_LISTING_META_KEY = '_c767_booking_client_listing';
+    private const CUSTOMER_META_KEY = '_c767_customer_id';
+    private const EMAIL_VERIFIED_META_KEY = '_c767_booking_email_verified';
+    private const SCHEDULE_META_KEY = '_c767_booking_schedule';
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
@@ -47,6 +50,30 @@ class C767_Rest_Bookings
         register_rest_route(self::NAMESPACE_, '/bookings/mine', [
             'methods' => 'GET',
             'callback' => [__CLASS__, 'mine'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/bookings/customer', [
+            'methods' => 'GET',
+            'callback' => [__CLASS__, 'customer_bookings'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/bookings/(?P<id>\d+)/manage', [
+            'methods' => 'GET',
+            'callback' => [__CLASS__, 'manage_booking'],
+            'permission_callback' => '__return_true',
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/bookings/(?P<id>\d+)/cancel', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'cancel_booking'],
+            'permission_callback' => '__return_true',
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/bookings/(?P<id>\d+)/reschedule', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'reschedule_booking'],
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
@@ -103,6 +130,73 @@ class C767_Rest_Bookings
     {
         $user = C767_REST_Auth::user_from_request($request);
         return is_wp_error($user) ? $user : true;
+    }
+
+    public static function notification_access(WP_REST_Request $request, $audience)
+    {
+        $booking_id = absint($request->get_url_params()['id'] ?? 0);
+        $booking = $booking_id ? get_post($booking_id) : null;
+        $user = C767_REST_Auth::user_from_request($request);
+        if ($booking && $booking->post_type === 'booking' && $booking->post_status === 'publish') {
+            if ($audience === 'owner' && !is_wp_error($user)) {
+                $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
+                $listing = $listing_id ? get_post($listing_id) : null;
+                if ($listing && $listing->post_type === 'listing' && (int) $listing->post_author === (int) $user->ID) {
+                    return $booking;
+                }
+            }
+
+            if ($audience === 'customer') {
+                $token = (string) $request->get_header('X-C767-Booking-Token');
+                if (self::valid_management_token($booking_id, $token)) {
+                    if (!get_post_meta($booking_id, self::EMAIL_VERIFIED_META_KEY, true)) {
+                        update_post_meta($booking_id, self::EMAIL_VERIFIED_META_KEY, '1');
+                    }
+                    return $booking;
+                }
+                if (!is_wp_error($user) && (int) get_post_meta($booking_id, self::CUSTOMER_META_KEY, true) === (int) $user->ID) {
+                    return $booking;
+                }
+            }
+        }
+
+        return new WP_Error('c767_booking_not_found', 'Booking not found or access has expired.', ['status' => 404]);
+    }
+
+    private static function management_signature($booking_id, $expires)
+    {
+        $email = strtolower((string) get_post_meta($booking_id, 'email', true));
+        $booking_secret = (string) get_post_meta($booking_id, 'access_token', true);
+        if (!is_email($email) || $booking_secret === '') {
+            return '';
+        }
+
+        return hash_hmac('sha256', "c767-booking-manage:v1:{$booking_id}:{$expires}:{$email}:{$booking_secret}", wp_salt('auth'));
+    }
+
+    private static function valid_management_token($booking_id, $token)
+    {
+        if (!preg_match('/\A([0-9]{10})\.([a-f0-9]{64})\z/', $token, $matches) || (int) $matches[1] <= time()) {
+            return false;
+        }
+        $signature = self::management_signature($booking_id, (int) $matches[1]);
+        return $signature !== '' && hash_equals($signature, $matches[2]);
+    }
+
+    public static function customer_link($booking_id)
+    {
+        $booking_id = (int) $booking_id;
+        $landing_page = c767_frontend_url('/my-bookings');
+        if ((int) get_post_meta($booking_id, self::CUSTOMER_META_KEY, true) > 0
+            && get_post_meta($booking_id, self::EMAIL_VERIFIED_META_KEY, true) === '1') {
+            return $landing_page . '?booking=' . $booking_id;
+        }
+
+        $schedule = self::notification_schedule($booking_id);
+        $now = time();
+        $expires = min($now + YEAR_IN_SECONDS, max($now, $schedule['end'] ?? 0) + 30 * DAY_IN_SECONDS);
+        $signature = self::management_signature($booking_id, $expires);
+        return $signature === '' ? $landing_page : $landing_page . '#booking=' . $booking_id . '&token=' . $expires . '.' . $signature;
     }
 
     private static function public_listing_owned_by($listing_id, $owner_id)
@@ -187,6 +281,68 @@ class C767_Rest_Bookings
         return in_array($type, self::RENTAL_BOOKING_TYPES, true);
     }
 
+    private static function booking_timezone($listing_id)
+    {
+        $name = (string) get_post_meta($listing_id, '_c767_booking_timezone', true);
+        if (in_array($name, DateTimeZone::listIdentifiers(DateTimeZone::ALL_WITH_BC), true)) {
+            return new DateTimeZone($name);
+        }
+        return wp_timezone();
+    }
+
+    private static function local_booking_time($date, $time, DateTimeZone $timezone)
+    {
+        if (!self::valid_date($date) || !preg_match('/\A(?:[01]\d|2[0-3]):[0-5]\d\z/', $time)) {
+            return null;
+        }
+        $value = $date . ' ' . $time;
+        $local = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $value, $timezone);
+        // PHP normalizes nonexistent wall-clock times when daylight saving begins.
+        return $local && $local->format('Y-m-d H:i') === $value ? $local : null;
+    }
+
+    private static function build_schedule($date, $time, $duration, DateTimeZone $timezone, $check_out = '')
+    {
+        $all_day = $check_out !== '';
+        $start = self::local_booking_time($date, $all_day ? '00:00' : $time, $timezone);
+        if (!$start) {
+            return null;
+        }
+        if ($all_day) {
+            $end = self::local_booking_time($check_out, '00:00', $timezone);
+            if (!$end || $end <= $start) {
+                return null;
+            }
+            $end_timestamp = $end->getTimestamp();
+        } else {
+            $end_timestamp = $start->getTimestamp() + max(15, $duration) * MINUTE_IN_SECONDS;
+        }
+        return ['start' => $start->getTimestamp(), 'end' => $end_timestamp, 'timezone' => $timezone->getName(), 'allDay' => $all_day];
+    }
+
+    public static function notification_schedule($booking_id)
+    {
+        $stored = get_post_meta($booking_id, self::SCHEDULE_META_KEY, true);
+        if (is_array($stored)) {
+            return $stored;
+        }
+
+        // Bookings created before timezone snapshots were interpreted in the
+        // WordPress site timezone. Later listing preference edits must not
+        // reinterpret that historical wall-clock time.
+        $timezone = wp_timezone();
+        if (self::is_rental(self::normalize_booking_type(get_post_meta($booking_id, 'booking_type', true)))) {
+            $out = (string) get_post_meta($booking_id, 'check_out', true);
+            return $out === '' ? null : self::build_schedule((string) get_post_meta($booking_id, 'check_in', true), '', 0, $timezone, $out);
+        }
+        return self::build_schedule(
+            (string) get_post_meta($booking_id, 'preferred_date', true),
+            (string) get_post_meta($booking_id, 'preferred_time', true),
+            (int) (get_post_meta($booking_id, 'duration_minutes', true) ?: 30),
+            $timezone
+        );
+    }
+
     private static function is_archived($booking_id)
     {
         return (string) get_post_meta($booking_id, self::ARCHIVED_META_KEY, true) === '1';
@@ -194,6 +350,10 @@ class C767_Rest_Bookings
 
     private static function scheduled_end_has_passed($booking_id)
     {
+        $schedule = self::notification_schedule($booking_id);
+        if ($schedule && !$schedule['allDay']) {
+            return time() >= $schedule['end'];
+        }
         $type = self::normalize_booking_type(get_post_meta($booking_id, 'booking_type', true));
         $is_rental = self::is_rental($type);
         $date = (string) get_post_meta($booking_id, $is_rental ? 'check_out' : 'preferred_date', true);
@@ -201,23 +361,11 @@ class C767_Rest_Bookings
             return false;
         }
 
-        $start_of_day = DateTimeImmutable::createFromFormat('!Y-m-d', $date, wp_timezone());
-        if (!$start_of_day) {
-            return false;
-        }
-
-        $start_time = (string) get_post_meta($booking_id, 'preferred_time', true);
-        if ($is_rental || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D', $start_time, $parts)) {
-            // Rentals and legacy bookings without a usable time use the full
-            // scheduled date rather than being archivable during that day.
-            $end = $start_of_day->modify('+1 day')->getTimestamp();
-        } else {
-            $start = $start_of_day->setTime((int) $parts[1], (int) $parts[2])->getTimestamp();
-            $duration = max(15, (int) (get_post_meta($booking_id, 'duration_minutes', true) ?: 30));
-            $end = $start + $duration * MINUTE_IN_SECONDS;
-        }
-
-        return time() >= $end;
+        // Date-only rentals and older appointments with no time remain active
+        // through the end of the scheduled day.
+        $timezone = $schedule ? new DateTimeZone($schedule['timezone']) : wp_timezone();
+        $end = self::local_booking_time($date, '00:00', $timezone);
+        return $end && time() >= $end->modify('+1 day')->getTimestamp();
     }
 
     private static function price_unit($value)
@@ -263,6 +411,18 @@ class C767_Rest_Bookings
             }
         }
         return $best === null ? $base_rate : $best;
+    }
+
+    private static function appointment_amount($date_rate_cents, $price_unit, $duration_minutes)
+    {
+        switch ($price_unit) {
+            case 'minute':
+                return (int) round($date_rate_cents * $duration_minutes);
+            case 'hour':
+                return (int) round($date_rate_cents * ($duration_minutes / 60));
+            default:
+                return $date_rate_cents;
+        }
     }
 
     private static function price_rental($check_in, $days, $rate_unit, $base_rate, $rules)
@@ -338,6 +498,32 @@ class C767_Rest_Bookings
         return $check_out;
     }
 
+    private static function rental_quote($check_in, $check_out, $rate_unit, $base_rate, $rules, DateTimeZone $timezone)
+    {
+        if (!self::valid_date($check_in) || !self::valid_date($check_out)
+            || $check_in < (new DateTimeImmutable('now', $timezone))->format('Y-m-d')) {
+            return new WP_Error('c767_bad_stay_dates', 'Choose valid check-in and check-out dates that are not in the past.', ['status' => 400]);
+        }
+        $check_out = self::checkout_after_flat_rate_selection($check_in, $check_out, $rules);
+        $days = (int) ((strtotime($check_out . ' UTC') - strtotime($check_in . ' UTC')) / DAY_IN_SECONDS);
+        if ($days < 1 || $days > 3650) {
+            return new WP_Error('c767_bad_rental_length', 'The end date must be after the start date, with a maximum rental period of 10 years.', ['status' => 400]);
+        }
+        $schedule = self::build_schedule($check_in, '', 0, $timezone, $check_out);
+        if (!$schedule) {
+            return new WP_Error('c767_bad_stay_dates', 'Choose valid check-in and check-out dates.', ['status' => 400]);
+        }
+        $period_days = $rate_unit === 'week' ? 7 : ($rate_unit === 'month' ? 30 : ($rate_unit === 'year' ? 365 : 1));
+        [$amount, $breakdown] = self::price_rental($check_in, $days, $rate_unit, $base_rate, $rules);
+        return [
+            'schedule' => $schedule,
+            'checkOut' => $check_out,
+            'units' => (int) ceil($days / $period_days),
+            'amount' => $amount,
+            'breakdown' => $breakdown,
+        ];
+    }
+
     private static function rental_conflict($listing_id, $check_in, $check_out, $exclude_booking_id = 0)
     {
         $ids = get_posts([
@@ -357,11 +543,18 @@ class C767_Rest_Bookings
             }
             $status = (string) get_post_meta($id, 'status', true);
             $hold_expires = (int) get_post_meta($id, 'hold_expires', true);
-            if ($status !== 'confirmed' && $hold_expires <= time()) {
+            if ($status !== 'confirmed' && ($status !== 'pending' || $hold_expires <= time())) {
                 continue;
             }
-            $existing_in = (string) get_post_meta($id, 'check_in', true);
-            $existing_out = (string) get_post_meta($id, 'check_out', true);
+            $schedule = self::notification_schedule($id);
+            if ($schedule) {
+                $zone = new DateTimeZone($schedule['timezone']);
+                $existing_in = wp_date('Y-m-d', $schedule['start'], $zone);
+                $existing_out = wp_date('Y-m-d', $schedule['end'], $zone);
+            } else {
+                $existing_in = (string) get_post_meta($id, 'check_in', true);
+                $existing_out = (string) get_post_meta($id, 'check_out', true);
+            }
             // Half-open ranges allow a new guest to check in on the prior
             // guest's check-out date, matching hotel/Airbnb conventions.
             if ($check_in < $existing_out && $check_out > $existing_in) {
@@ -381,6 +574,28 @@ class C767_Rest_Bookings
         $check_out = (string) get_post_meta($booking_id, 'check_out', true);
         if (self::rental_conflict($listing_id, $check_in, $check_out, $booking_id)) {
             return new WP_Error('c767_rental_unavailable', 'Those dates are no longer available. Please choose another stay.', ['status' => 409]);
+        }
+        return true;
+    }
+
+    private static function allow_booking_submission($email)
+    {
+        $key_prefix = 'c767_booking_';
+        $secret = wp_salt('nonce');
+        $limits = [$key_prefix . hash_hmac('sha256', 'email:' . strtolower($email), $secret) => 8];
+        $ip = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP);
+        if ($ip) {
+            $limits[$key_prefix . hash_hmac('sha256', 'ip:' . $ip, $secret)] = 60;
+        }
+        $counts = [];
+        foreach ($limits as $key => $limit) {
+            $counts[$key] = (int) get_transient($key);
+            if ($counts[$key] >= $limit) {
+                return new WP_Error('c767_booking_rate_limited', 'Too many booking attempts. Please try again later.', ['status' => 429]);
+            }
+        }
+        foreach ($counts as $key => $count) {
+            set_transient($key, $count + 1, HOUR_IN_SECONDS);
         }
         return true;
     }
@@ -407,6 +622,7 @@ class C767_Rest_Bookings
         $email = sanitize_email((string) $request->get_param('email'));
         $phone = sanitize_text_field((string) $request->get_param('phone'));
         $booking_type = self::normalize_booking_type(get_post_meta($listing->ID, 'booking_type', true));
+        $timezone = self::booking_timezone($listing->ID);
         $rate_unit = self::rate_unit($booking_type, get_post_meta($listing->ID, 'booking_rate_unit', true));
         $preferred_date = sanitize_text_field((string) $request->get_param('preferredDate'));
         $preferred_time = sanitize_text_field((string) $request->get_param('preferredTime'));
@@ -424,7 +640,7 @@ class C767_Rest_Bookings
             ? $minimum_duration
             : (int) ($request->get_param('durationMinutes') ?: $minimum_duration);
 
-        if ($name === '' || $email === '' || $phone === '' || $notes === '') {
+        if ($name === '' || !is_email($email) || $phone === '' || $notes === '') {
             return new WP_Error(
                 'c767_missing_fields',
                 'Name, email, phone, and booking details are required.',
@@ -434,39 +650,32 @@ class C767_Rest_Bookings
 
         $units = 0;
         if (self::is_rental($booking_type)) {
-            if (!self::valid_date($check_in) || !self::valid_date($check_out) || $check_in < wp_date('Y-m-d')) {
-                return new WP_Error('c767_bad_stay_dates', 'Choose valid check-in and check-out dates that are not in the past.', ['status' => 400]);
+            $quote = self::rental_quote($check_in, $check_out, $rate_unit, $rate_cents, $rate_rules, $timezone);
+            if (is_wp_error($quote)) {
+                return $quote;
             }
-            $check_out = self::checkout_after_flat_rate_selection($check_in, $check_out, $rate_rules);
-            $days = (int) ((strtotime($check_out . ' UTC') - strtotime($check_in . ' UTC')) / DAY_IN_SECONDS);
-            $period_days = $rate_unit === 'week' ? 7 : ($rate_unit === 'month' ? 30 : ($rate_unit === 'year' ? 365 : 1));
-            $units = (int) ceil($days / $period_days);
-            if ($days < 1 || $days > 3650) {
-                return new WP_Error('c767_bad_rental_length', 'The end date must be after the start date, with a maximum rental period of 10 years.', ['status' => 400]);
-            }
+            $check_out = $quote['checkOut'];
             if (self::rental_conflict($listing->ID, $check_in, $check_out)) {
                 return new WP_Error('c767_rental_unavailable', 'Those dates are already booked. Please choose another stay.', ['status' => 409]);
             }
-            [$amount_cents, $rate_breakdown] = self::price_rental($check_in, $days, $rate_unit, $rate_cents, $rate_rules);
+            $amount_cents = $quote['amount'];
+            $rate_breakdown = $quote['breakdown'];
+            $units = $quote['units'];
             $preferred_date = $check_in;
             $preferred_time = '';
+            $schedule = $quote['schedule'];
         } elseif ($preferred_date === '' || $preferred_time === '') {
             return new WP_Error('c767_missing_fields', 'Preferred date and time are required for an appointment.', ['status' => 400]);
         } else {
-            if (!self::valid_date($preferred_date) || $preferred_date < wp_date('Y-m-d')) {
-                return new WP_Error('c767_bad_appointment_date', 'Choose a valid appointment date that is not in the past.', ['status' => 400]);
-            }
             if ($duration_minutes < $minimum_duration || $duration_minutes > $maximum_duration || $duration_minutes % 15 !== 0) {
                 return new WP_Error('c767_bad_meeting_duration', 'Choose an available meeting length in 15-minute increments.', ['status' => 400]);
             }
-            $date_rate_cents = self::rate_for_date($preferred_date, $rate_cents, $rate_rules);
-            if ($price_unit === 'minute') {
-                $amount_cents = (int) round($date_rate_cents * $duration_minutes);
-            } elseif ($price_unit === 'hour') {
-                $amount_cents = (int) round($date_rate_cents * ($duration_minutes / 60));
-            } else {
-                $amount_cents = $date_rate_cents;
+            $schedule = self::build_schedule($preferred_date, $preferred_time, $duration_minutes, $timezone);
+            if (!$schedule || $schedule['start'] <= time()) {
+                return new WP_Error('c767_bad_appointment_date', 'Choose a valid future date and time in the listing’s time zone.', ['status' => 400]);
             }
+            $date_rate_cents = self::rate_for_date($preferred_date, $rate_cents, $rate_rules);
+            $amount_cents = self::appointment_amount($date_rate_cents, $price_unit, $duration_minutes);
             $rate_breakdown = [[
                 'date' => $preferred_date,
                 'priceCents' => $amount_cents,
@@ -510,6 +719,11 @@ class C767_Rest_Bookings
         if (is_wp_error($client_listing_reference)) {
             return $client_listing_reference;
         }
+        $customer = C767_REST_Auth::user_from_request($request);
+        $within_limit = self::allow_booking_submission($email);
+        if (is_wp_error($within_limit)) {
+            return $within_limit;
+        }
 
         $booking_id = wp_insert_post([
             'post_type' => 'booking',
@@ -545,6 +759,7 @@ class C767_Rest_Bookings
             'duration_minutes' => $duration_minutes,
             'price_unit' => $price_unit,
             'payment_status' => $amount_cents > 0 ? 'unpaid' : 'not_required',
+            self::SCHEDULE_META_KEY => $schedule,
             'paid_terms_accepted' => $amount_cents > 0 ? '1' : '0',
             'paid_terms_version' => $amount_cents > 0 ? self::PAID_TERMS_VERSION : '',
             'paid_terms_accepted_at' => $amount_cents > 0 ? current_time('mysql', true) : '',
@@ -561,19 +776,25 @@ class C767_Rest_Bookings
         if ($client_listing_reference !== null) {
             $meta[self::CLIENT_LISTING_META_KEY] = $client_listing_reference;
         }
+        if (!is_wp_error($customer) && strcasecmp($customer->user_email, $email) === 0) {
+            $meta[self::CUSTOMER_META_KEY] = (int) $customer->ID;
+        }
         foreach ($meta as $key => $value) {
             update_post_meta($booking_id, $key, $value);
         }
 
-        // Paid bookings are not announced until the payment processor has
-        // confirmed the charge. This prevents both the customer and listing
-        // owner from receiving a misleading confirmation for an abandoned or
-        // failed checkout. Free requests still notify immediately.
+        if (class_exists('C767_Booking_Notifications')) {
+            C767_Booking_Notifications::save_initial($booking_id, $request->get_param('notificationPreferences'));
+        }
         if ($amount_cents <= 0) {
             do_action('c767_booking_submitted', $booking_id, $listing->ID);
         }
+        do_action('c767_booking_event', $booking_id, 'requested');
+        if ($amount_cents > 0) {
+            do_action('c767_booking_event', $booking_id, 'awaiting_payment');
+        }
 
-        return rest_ensure_response([
+        return rest_ensure_response(array_merge(self::schedule_fields($schedule), [
             'id' => $booking_id,
             'bookingId' => $booking_id,
             'status' => 'pending',
@@ -586,6 +807,7 @@ class C767_Rest_Bookings
             'durationMinutes' => $duration_minutes,
             'priceUnit' => $price_unit,
             'bookingType' => $booking_type,
+            'location' => self::listing_location($listing->ID),
             'rateUnit' => $rate_unit,
             'units' => $units,
             'checkIn' => $check_in,
@@ -595,14 +817,14 @@ class C767_Rest_Bookings
             'message' => $amount_cents > 0
                 ? (self::is_rental($booking_type) ? 'Your rental is reserved pending payment.' : 'Your appointment is reserved pending payment.')
                 : 'Your booking request was sent — the business will reach out to confirm.',
-        ]);
+        ]));
     }
 
     private static function public_booking(WP_REST_Request $request)
     {
         $booking_id = (int) $request->get_param('id');
         $booking = get_post($booking_id);
-        if (!$booking || $booking->post_type !== 'booking') {
+        if (!$booking || $booking->post_type !== 'booking' || $booking->post_status !== 'publish') {
             return new WP_Error('c767_booking_not_found', 'Booking not found.', ['status' => 404]);
         }
         $provided = (string) $request->get_param('accessToken');
@@ -634,6 +856,11 @@ class C767_Rest_Bookings
         return (string) get_post_meta($listing_id, 'booking_meeting_url', true);
     }
 
+    private static function listing_location($listing_id)
+    {
+        return sanitize_text_field((string) get_post_meta($listing_id, 'location_display', true));
+    }
+
     private static function meeting_instructions($booking_id)
     {
         $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
@@ -642,21 +869,56 @@ class C767_Rest_Bookings
 
     private static function mark_paid($booking_id, $processor_reference)
     {
-        $already_paid = get_post_meta($booking_id, 'payment_status', true) === 'paid';
-        update_post_meta($booking_id, 'payment_status', 'paid');
-        update_post_meta($booking_id, 'status', 'confirmed');
-        update_post_meta($booking_id, 'payment_reference', sanitize_text_field($processor_reference));
-        update_post_meta($booking_id, 'owner_payout_status', 'pending');
-        if (!$already_paid) {
-            do_action('c767_booking_confirmed', $booking_id);
+        $previous_payment_status = (string) get_post_meta($booking_id, 'payment_status', true);
+        if ($previous_payment_status !== 'paid' && !update_post_meta($booking_id, 'payment_status', 'paid', $previous_payment_status)) {
+            wp_cache_delete($booking_id, 'post_meta');
+            if (get_post_meta($booking_id, 'payment_status', true) !== 'paid') {
+                return new WP_Error('c767_payment_record_failed', 'The verified payment could not be recorded. Please retry.', ['status' => 503]);
+            }
         }
-        return [
+
+        if ($processor_reference !== '' && get_post_meta($booking_id, 'payment_reference', true) === '') {
+            add_post_meta($booking_id, 'payment_reference', sanitize_text_field($processor_reference), true);
+        }
+        $confirmed = self::booking_status($booking_id) === 'pending'
+            && self::change_booking_status($booking_id, 'pending', 'confirmed');
+        $status = self::booking_status($booking_id);
+        $payout_status = (string) get_post_meta($booking_id, 'owner_payout_status', true);
+        if ($status !== 'pending' && ($payout_status === '' || $payout_status === 'awaiting_payment')) {
+            $payout = in_array($status, ['confirmed', 'completed'], true) ? 'pending' : 'awaiting_review';
+            update_post_meta($booking_id, 'owner_payout_status', $payout, $payout_status);
+        }
+
+        // The queue deduplicates these events. Replaying them after verified
+        // payment repairs a request that stopped between settlement and enqueue.
+        do_action('c767_booking_event', $booking_id, 'payment_received');
+        if ($confirmed) {
+            self::notify_confirmed($booking_id);
+        } elseif ($status === 'confirmed') {
+            do_action('c767_booking_event', $booking_id, 'confirmed');
+        }
+        return self::payment_response($booking_id);
+    }
+
+    private static function payment_response($booking_id)
+    {
+        $status = self::booking_status($booking_id);
+        return array_merge(self::schedule_fields(self::notification_schedule($booking_id)), [
             'status' => 'paid',
-            'bookingStatus' => 'confirmed',
+            'bookingStatus' => $status,
             'bookingId' => $booking_id,
-            'meetingUrl' => self::meeting_url($booking_id),
-            'meetingInstructions' => self::meeting_instructions($booking_id),
-        ];
+            'location' => self::listing_location((int) get_post_meta($booking_id, 'listing_id', true)),
+            'meetingUrl' => $status === 'confirmed' ? self::meeting_url($booking_id) : '',
+            'meetingInstructions' => $status === 'confirmed' ? self::meeting_instructions($booking_id) : '',
+        ]);
+    }
+
+    private static function ensure_booking_payable($booking_id)
+    {
+        if (self::booking_status($booking_id) !== 'pending' || get_post_meta($booking_id, 'payment_status', true) === 'paid') {
+            return new WP_Error('c767_booking_not_payable', 'This booking does not have an active payment request.', ['status' => 409]);
+        }
+        return self::ensure_rental_available($booking_id);
     }
 
     public static function create_checkout(WP_REST_Request $request)
@@ -673,7 +935,7 @@ class C767_Rest_Bookings
         if (is_wp_error($terms)) {
             return $terms;
         }
-        $available = self::ensure_rental_available($booking->ID);
+        $available = self::ensure_booking_payable($booking->ID);
         if (is_wp_error($available)) {
             return $available;
         }
@@ -708,6 +970,9 @@ class C767_Rest_Bookings
         if (is_wp_error($booking)) {
             return $booking;
         }
+        if (get_post_meta($booking->ID, 'payment_status', true) === 'paid') {
+            return rest_ensure_response(self::mark_paid($booking->ID, ''));
+        }
         $intent_id = (string) get_post_meta($booking->ID, 'stripe_payment_intent', true);
         if ($intent_id === '') {
             return new WP_Error('c767_no_payment_intent', 'This booking has no associated payment.', ['status' => 400]);
@@ -736,7 +1001,7 @@ class C767_Rest_Bookings
         if (is_wp_error($terms)) {
             return $terms;
         }
-        $available = self::ensure_rental_available($booking->ID);
+        $available = self::ensure_booking_payable($booking->ID);
         if (is_wp_error($available)) {
             return $available;
         }
@@ -765,6 +1030,9 @@ class C767_Rest_Bookings
         if (is_wp_error($booking)) {
             return $booking;
         }
+        if (get_post_meta($booking->ID, 'payment_status', true) === 'paid') {
+            return rest_ensure_response(self::mark_paid($booking->ID, ''));
+        }
         $paypal_order_id = (string) get_post_meta($booking->ID, 'paypal_order_id', true);
         if ($paypal_order_id === '') {
             return new WP_Error('c767_no_paypal_order', 'This booking has no associated PayPal order.', ['status' => 400]);
@@ -781,6 +1049,223 @@ class C767_Rest_Bookings
             return rest_ensure_response(self::mark_paid($booking->ID, $paypal_order_id));
         }
         return rest_ensure_response(['status' => strtolower($capture['status'] ?? 'unknown'), 'bookingId' => $booking->ID]);
+    }
+
+    private static function booking_status($booking_id)
+    {
+        return (string) (get_post_meta($booking_id, 'status', true) ?: 'pending');
+    }
+
+    private static function change_booking_status($booking_id, $previous, $status)
+    {
+        if (get_post_meta($booking_id, 'status', true) === '' && $previous === 'pending') {
+            return (bool) add_post_meta($booking_id, 'status', $status, true);
+        }
+        if (!update_post_meta($booking_id, 'status', $status, $previous)) {
+            wp_cache_delete($booking_id, 'post_meta');
+            return false;
+        }
+        return true;
+    }
+
+    private static function notify_confirmed($booking_id)
+    {
+        do_action('c767_booking_confirmed', $booking_id);
+        do_action('c767_booking_event', $booking_id, 'confirmed');
+    }
+
+    private static function private_response($payload)
+    {
+        $response = rest_ensure_response($payload);
+        $response->header('Cache-Control', 'no-store');
+        return $response;
+    }
+
+    private static function schedule_fields($schedule)
+    {
+        return [
+            'startUtc' => $schedule ? gmdate('Y-m-d\TH:i:s\Z', $schedule['start']) : null,
+            'endUtc' => $schedule ? gmdate('Y-m-d\TH:i:s\Z', $schedule['end']) : null,
+            'timezone' => $schedule['timezone'] ?? null,
+            'allDay' => $schedule['allDay'] ?? false,
+        ];
+    }
+
+    private static function can_cancel($booking_id, $status, $schedule)
+    {
+        return !self::is_archived($booking_id)
+            && in_array($status, ['pending', 'confirmed'], true)
+            && (!$schedule || $schedule['start'] > time())
+            && (int) get_post_meta($booking_id, 'amount_cents', true) <= 0
+            && get_post_meta($booking_id, 'payment_status', true) !== 'paid';
+    }
+
+    private static function can_reschedule($booking_id, $status, $schedule)
+    {
+        return !self::is_archived($booking_id)
+            && $status === 'confirmed'
+            && $schedule && $schedule['start'] > time();
+    }
+
+    private static function customer_booking_fields($booking)
+    {
+        $id = $booking->ID;
+        $listing_id = (int) get_post_meta($id, 'listing_id', true);
+        $listing = $listing_id ? get_post($listing_id) : null;
+        $schedule = self::notification_schedule($id);
+        $status = self::booking_status($id);
+        $payment_status = (string) (get_post_meta($id, 'payment_status', true) ?: 'not_required');
+        $can_join = $status === 'confirmed' && ((int) get_post_meta($id, 'amount_cents', true) <= 0 || $payment_status === 'paid');
+        return array_merge(self::schedule_fields($schedule), [
+            'id' => $id,
+            'listingId' => $listing_id,
+            'listingTitle' => $listing->post_title ?? '',
+            'listingSlug' => $listing->post_name ?? '',
+            'location' => self::listing_location($listing_id),
+            'status' => $status,
+            'paymentStatus' => $payment_status,
+            'bookingType' => self::normalize_booking_type(get_post_meta($id, 'booking_type', true)),
+            'preferredDate' => (string) get_post_meta($id, 'preferred_date', true),
+            'preferredTime' => (string) get_post_meta($id, 'preferred_time', true),
+            'checkIn' => (string) get_post_meta($id, 'check_in', true),
+            'checkOut' => (string) get_post_meta($id, 'check_out', true),
+            'archived' => self::is_archived($id),
+            'name' => (string) get_post_meta($id, 'name', true),
+            'email' => (string) get_post_meta($id, 'email', true),
+            'emailVerified' => get_post_meta($id, self::EMAIL_VERIFIED_META_KEY, true) === '1',
+            'hasAccount' => (int) get_post_meta($id, self::CUSTOMER_META_KEY, true) > 0,
+            'meetingUrl' => $can_join ? self::meeting_url($id) : '',
+            'meetingInstructions' => $can_join ? self::meeting_instructions($id) : '',
+            'canCancel' => self::can_cancel($id, $status, $schedule),
+        ]);
+    }
+
+    public static function customer_bookings(WP_REST_Request $request)
+    {
+        $user = C767_REST_Auth::user_from_request($request);
+        if (is_wp_error($user)) {
+            return $user;
+        }
+        $bookings = get_posts([
+            'post_type' => 'booking',
+            'post_status' => 'publish',
+            'numberposts' => 100,
+            'orderby' => 'date',
+            'order' => 'DESC',
+            'meta_key' => self::CUSTOMER_META_KEY,
+            'meta_value' => $user->ID,
+        ]);
+        return self::private_response(['bookings' => array_map([__CLASS__, 'customer_booking_fields'], $bookings)]);
+    }
+
+    public static function manage_booking(WP_REST_Request $request)
+    {
+        $booking = self::notification_access($request, 'customer');
+        return is_wp_error($booking) ? $booking : self::private_response(self::customer_booking_fields($booking));
+    }
+
+    public static function cancel_booking(WP_REST_Request $request)
+    {
+        $booking = self::notification_access($request, 'owner');
+        if (is_wp_error($booking)) {
+            $booking = self::notification_access($request, 'customer');
+        }
+        if (is_wp_error($booking)) {
+            return $booking;
+        }
+        $id = $booking->ID;
+        $status = self::booking_status($id);
+        if ($status === 'canceled') {
+            return self::private_response(['id' => $id, 'status' => $status]);
+        }
+        if (!self::can_cancel($id, $status, self::notification_schedule($id))) {
+            return new WP_Error('c767_booking_cannot_cancel', 'This booking cannot be canceled online. Contact Connect767 for help with paid bookings.', ['status' => 409]);
+        }
+        if (!self::change_booking_status($id, $status, 'canceled')) {
+            return new WP_Error('c767_booking_changed', 'The booking changed. Refresh before trying again.', ['status' => 409]);
+        }
+        do_action('c767_booking_event', $id, 'canceled');
+        return self::private_response(['id' => $id, 'status' => 'canceled']);
+    }
+
+    public static function reschedule_booking(WP_REST_Request $request)
+    {
+        $booking = self::notification_access($request, 'owner');
+        if (is_wp_error($booking)) {
+            return $booking;
+        }
+        $id = $booking->ID;
+        $previous_schedule = self::notification_schedule($id);
+        if (!self::can_reschedule($id, self::booking_status($id), $previous_schedule)) {
+            return new WP_Error('c767_booking_cannot_reschedule', 'Only upcoming confirmed bookings can be rescheduled.', ['status' => 409]);
+        }
+
+        $timezone = new DateTimeZone($previous_schedule['timezone']);
+        $listing_id = (int) get_post_meta($id, 'listing_id', true);
+        $base_rate = (int) get_post_meta($id, 'rate_cents', true);
+        $rules = self::rate_rules($listing_id);
+        if ($previous_schedule['allDay']) {
+            $check_in = sanitize_text_field((string) $request->get_param('checkIn'));
+            $check_out = sanitize_text_field((string) $request->get_param('checkOut'));
+            $type = self::normalize_booking_type(get_post_meta($id, 'booking_type', true));
+            $rate_unit = self::rate_unit($type, get_post_meta($id, 'rate_unit', true));
+            $quote = self::rental_quote($check_in, $check_out, $rate_unit, $base_rate, $rules, $timezone);
+            if (is_wp_error($quote)) {
+                return $quote;
+            }
+            $schedule = $quote['schedule'];
+            $amount = $quote['amount'];
+            $breakdown = $quote['breakdown'];
+            $updates = [
+                'preferred_date' => $check_in,
+                'check_in' => $check_in,
+                'check_out' => $quote['checkOut'],
+                'units' => $quote['units'],
+                'nights' => $rate_unit === 'night' ? $quote['units'] : 0,
+            ];
+            if (self::rental_conflict($listing_id, $check_in, $quote['checkOut'], $id)) {
+                return new WP_Error('c767_rental_unavailable', 'Those dates are already booked. Choose another stay.', ['status' => 409]);
+            }
+        } else {
+            $date = sanitize_text_field((string) $request->get_param('preferredDate'));
+            $time = sanitize_text_field((string) $request->get_param('preferredTime'));
+            $duration = (int) (get_post_meta($id, 'duration_minutes', true) ?: 30);
+            $schedule = self::build_schedule($date, $time, $duration, $timezone);
+            if (!$schedule || $schedule['start'] <= time()) {
+                return new WP_Error('c767_bad_appointment_date', 'Choose a valid future date and time in the listing’s time zone.', ['status' => 400]);
+            }
+            $price_unit = self::price_unit(get_post_meta($id, 'price_unit', true));
+            $date_rate = self::rate_for_date($date, $base_rate, $rules);
+            $amount = self::appointment_amount($date_rate, $price_unit, $duration);
+            $breakdown = [[
+                'date' => $date,
+                'priceCents' => $amount,
+                'baseRateCents' => $date_rate,
+                'priceUnit' => $price_unit,
+                'durationMinutes' => $duration,
+            ]];
+            $updates = ['preferred_date' => $date, 'preferred_time' => $time];
+        }
+        if ($schedule === $previous_schedule) {
+            return self::private_response(self::customer_booking_fields($booking));
+        }
+        if ($amount !== (int) get_post_meta($id, 'amount_cents', true)) {
+            return new WP_Error('c767_reschedule_changes_price', 'Choose dates with the same total as the original booking.', ['status' => 409]);
+        }
+
+        $previously_stored = get_post_meta($id, self::SCHEDULE_META_KEY, true);
+        $changed = is_array($previously_stored)
+            ? $previously_stored === $previous_schedule && update_post_meta($id, self::SCHEDULE_META_KEY, $schedule, $previous_schedule)
+            : add_post_meta($id, self::SCHEDULE_META_KEY, $schedule, true);
+        if (!$changed) {
+            return new WP_Error('c767_booking_changed', 'The booking changed. Refresh before trying again.', ['status' => 409]);
+        }
+        $updates['rate_breakdown'] = wp_json_encode($breakdown);
+        foreach ($updates as $key => $value) {
+            update_post_meta($id, $key, $value);
+        }
+        do_action('c767_booking_event', $id, 'rescheduled');
+        return self::private_response(self::customer_booking_fields($booking));
     }
 
     /**
@@ -820,13 +1305,16 @@ class C767_Rest_Bookings
         $results = array_map(function ($post) {
             $listing_id = (int) get_post_meta($post->ID, 'listing_id', true);
             $listing = get_post($listing_id);
-            $status = get_post_meta($post->ID, 'status', true) ?: 'pending';
+            $status = self::booking_status($post->ID);
             $archived = self::is_archived($post->ID);
-            return [
+            $schedule = self::notification_schedule($post->ID);
+            $ended = in_array($status, ['confirmed', 'completed'], true) && self::scheduled_end_has_passed($post->ID);
+            return array_merge(self::schedule_fields($schedule), [
                 'id' => $post->ID,
                 'listingId' => $listing_id,
                 'listingTitle' => $listing ? $listing->post_title : '',
                 'listingSlug' => $listing ? $listing->post_name : '',
+                'location' => self::listing_location($listing_id),
                 'name' => get_post_meta($post->ID, 'name', true),
                 'email' => get_post_meta($post->ID, 'email', true),
                 'phone' => get_post_meta($post->ID, 'phone', true),
@@ -842,7 +1330,10 @@ class C767_Rest_Bookings
                 'rateCents' => (int) get_post_meta($post->ID, 'rate_cents', true),
                 'status' => $status,
                 'archived' => $archived,
-                'canArchive' => !$archived && $status === 'confirmed' && self::scheduled_end_has_passed($post->ID),
+                'canArchive' => !$archived && $ended,
+                'canReschedule' => self::can_reschedule($post->ID, $status, $schedule),
+                'canCancel' => self::can_cancel($post->ID, $status, $schedule),
+                'canComplete' => !$archived && $status === 'confirmed' && $ended,
                 'paymentStatus' => get_post_meta($post->ID, 'payment_status', true) ?: 'not_required',
                 'amountCents' => (int) get_post_meta($post->ID, 'amount_cents', true),
                 'platformFeePercent' => (int) get_post_meta($post->ID, 'platform_fee_percent', true),
@@ -853,7 +1344,7 @@ class C767_Rest_Bookings
                 'meetingUrl' => self::meeting_url($post->ID),
                 'meetingInstructions' => self::meeting_instructions($post->ID),
                 'submittedAt' => $post->post_date,
-            ];
+            ]);
         }, $bookings);
 
         return rest_ensure_response($results);
@@ -884,6 +1375,9 @@ class C767_Rest_Bookings
         }
         if (get_post_meta($booking_id, 'payment_status', true) !== 'paid') {
             return new WP_Error('c767_cashout_unpaid', 'Cash out becomes available after the customer payment succeeds.', ['status' => 409]);
+        }
+        if (!in_array(self::booking_status($booking_id), ['confirmed', 'completed'], true)) {
+            return new WP_Error('c767_cashout_unavailable', 'This payment needs to be reviewed before it can be paid out.', ['status' => 409]);
         }
 
         $payout_amount = (int) get_post_meta($booking_id, 'owner_payout_amount_cents', true);
@@ -920,26 +1414,24 @@ class C767_Rest_Bookings
     /** Owner marks a request confirmed/declined after contacting the customer themselves. */
     public static function set_status(WP_REST_Request $request)
     {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
+        $booking = self::notification_access($request, 'owner');
+        if (is_wp_error($booking)) {
+            return $booking;
         }
-
-        $booking_id = (int) $request->get_param('id');
-        $booking = get_post($booking_id);
-        if (!$booking || $booking->post_type !== 'booking') {
-            return new WP_Error('c767_booking_not_found', 'Booking not found.', ['status' => 404]);
-        }
-
-        $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
-        $listing = get_post($listing_id);
-        if (!$listing || (int) $listing->post_author !== (int) $user->ID) {
-            return new WP_Error('c767_not_owner', 'This booking isn’t on one of your listings.', ['status' => 403]);
-        }
+        $booking_id = $booking->ID;
 
         $status = sanitize_key((string) $request->get_param('status'));
-        if (!in_array($status, ['pending', 'confirmed', 'declined'], true)) {
-            return new WP_Error('c767_bad_status', 'Status must be pending, confirmed, or declined.', ['status' => 400]);
+        if (!in_array($status, ['pending', 'confirmed', 'declined', 'completed'], true)) {
+            return new WP_Error('c767_bad_status', 'Status must be pending, confirmed, declined, or completed.', ['status' => 400]);
+        }
+        $previous = self::booking_status($booking_id);
+        if ($previous !== $status && ($status === 'completed'
+            ? $previous !== 'confirmed' || self::is_archived($booking_id) || !self::scheduled_end_has_passed($booking_id)
+            : $previous !== 'pending')) {
+            return new WP_Error('c767_bad_status_transition', 'That change is unavailable for this booking.', ['status' => 409]);
+        }
+        if ($status === 'declined' && $previous !== $status && (int) get_post_meta($booking_id, 'hold_expires', true) > time()) {
+            return new WP_Error('c767_booking_checkout_active', 'Wait for this customer’s active checkout to finish before declining.', ['status' => 409]);
         }
 
         if (
@@ -957,11 +1449,15 @@ class C767_Rest_Bookings
             }
         }
 
-        $previous = get_post_meta($booking_id, 'status', true) ?: 'pending';
-        update_post_meta($booking_id, 'status', $status);
-
-        if ($status === 'confirmed' && $previous !== 'confirmed') {
-            do_action('c767_booking_confirmed', $booking_id);
+        if ($previous !== $status) {
+            if (!self::change_booking_status($booking_id, $previous, $status)) {
+                return new WP_Error('c767_booking_changed', 'The booking changed. Refresh before trying again.', ['status' => 409]);
+            }
+            if ($status === 'confirmed') {
+                self::notify_confirmed($booking_id);
+            } else {
+                do_action('c767_booking_event', $booking_id, $status === 'declined' ? 'rejected' : 'completed');
+            }
         }
 
         return rest_ensure_response([
@@ -1002,7 +1498,7 @@ class C767_Rest_Bookings
 
         $was_archived = self::is_archived($booking_id);
         $status = get_post_meta($booking_id, 'status', true);
-        $eligible = $status === 'confirmed' && self::scheduled_end_has_passed($booking_id);
+        $eligible = in_array($status, ['confirmed', 'completed'], true) && self::scheduled_end_has_passed($booking_id);
         if ($archived && !$was_archived && !$eligible) {
             return new WP_Error('c767_booking_archive_unavailable', 'Only confirmed bookings whose scheduled time has passed can be archived.', ['status' => 409]);
         }

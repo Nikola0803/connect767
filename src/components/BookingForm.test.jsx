@@ -1,10 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import BookingForm from "./BookingForm";
+import { getBookingNotificationConfig, getCustomerReminderDefaults } from "../data/customerBookings";
 import { getMyListings, submitBooking } from "../data/repository";
 import { useAuth } from "../hooks/useAuth";
 
 vi.mock("../hooks/useAuth", () => ({ useAuth: vi.fn() }));
+vi.mock("../data/customerBookings", async (importOriginal) => ({
+  ...await importOriginal(),
+  getBookingNotificationConfig: vi.fn(),
+  getCustomerReminderDefaults: vi.fn(),
+}));
 
 vi.mock("../data/repository", () => ({
   getCheckoutConfig: vi.fn().mockResolvedValue({ stripeEnabled: true, paypalEnabled: false }),
@@ -37,6 +43,32 @@ describe("BookingForm", () => {
   beforeEach(() => {
     vi.mocked(useAuth).mockReturnValue({ isAuthenticated: false, email: null });
     vi.mocked(getMyListings).mockReset().mockResolvedValue([]);
+    vi.mocked(getBookingNotificationConfig).mockReset().mockResolvedValue(null);
+    vi.mocked(getCustomerReminderDefaults).mockReset().mockResolvedValue(null);
+  });
+
+  it("handles a guest reminder opt-in without enabling account-only channels", async () => {
+    vi.mocked(getBookingNotificationConfig).mockResolvedValue({
+      channels: [{ id: "email", label: "Email" }, { id: "in_app", label: "Connect767 in-app", requiresAccount: true }],
+      intervals: [30, 60, 1440],
+      maxIntervals: 3,
+      defaults: { enabled: false, channels: ["email"], intervals: [60], quietHours: null, timezone: "", events: [] },
+    });
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+    fillFreeAppointment();
+    const summary = await screen.findByText("Booking Notifications & Reminders");
+    summary.parentElement.open = true;
+    fireEvent.click(screen.getByRole("checkbox", { name: "Send optional reminders" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "30 minutes" }));
+    expect(screen.queryByRole("checkbox", { name: "Connect767 in-app" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(getCustomerReminderDefaults).not.toHaveBeenCalled();
+    expect(submitBooking).toHaveBeenLastCalledWith("consultation", expect.objectContaining({
+      notificationPreferences: expect.objectContaining({ enabled: true, channels: ["email"], intervals: [60, 30] }),
+    }));
+    expect(screen.getByText(/use the secure link in your booking email/i)).toBeInTheDocument();
   });
 
   it("shows the server-provided price and appointment duration", () => {

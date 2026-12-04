@@ -9,6 +9,7 @@ import {
   getMyListings,
   submitBooking,
 } from "../data/repository";
+import { bookingNotificationConfigForAccount, getBookingNotificationConfig, getCustomerReminderDefaults } from "../data/customerBookings";
 import { useAuth } from "../hooks/useAuth";
 import { getStripe } from "../lib/stripeClient";
 import {
@@ -21,6 +22,8 @@ import {
 import { bookingPriceForSelection, checkoutAfterFlatRateSelection, checkoutForFlatRateStart, normalizeBookingRateRules } from "../lib/bookingRates";
 import PaypalButton from "./PaypalButton";
 import BookingPriceCalendar from "./booking/BookingPriceCalendar";
+import BookingCalendarActions from "./booking/BookingCalendarActions";
+import BookingReminderPreferences from "./booking/BookingReminderPreferences";
 import BookingTimePicker from "./booking/BookingTimePicker";
 import Button from "./ui/Button";
 import { FormField, Input, Select, Textarea } from "./ui/FormField";
@@ -121,14 +124,38 @@ export default function BookingForm({
   const [booking, setBooking] = useState(null);
   const [paymentConfig, setPaymentConfig] = useState(null);
   const [clientSecret, setClientSecret] = useState("");
-  const [meetingUrl, setMeetingUrl] = useState("");
-  const [meetingInstructions, setMeetingInstructions] = useState("");
+  const [bookingConfirmation, setBookingConfirmation] = useState(null);
+  const [notificationConfig, setNotificationConfig] = useState(null);
+  const [reminderDefaults, setReminderDefaults] = useState(null);
+  const [reminderDraft, setReminderDraft] = useState(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
 
   const { isAuthenticated, email: signedInEmail } = useAuth();
   const profileAccount = isAuthenticated ? signedInEmail : null;
+  const savedForAccount = Boolean(profileAccount && form.email.trim().toLowerCase() === profileAccount.toLowerCase());
+  const availableNotificationConfig = bookingNotificationConfigForAccount(notificationConfig, savedForAccount);
+  const accountPreferences = savedForAccount && reminderDefaults?.account === profileAccount ? reminderDefaults.preferences : null;
+  const selectedPreferences = reminderDraft?.slug === slug && reminderDraft?.account === profileAccount && reminderDraft?.savedForAccount === savedForAccount
+    ? reminderDraft.preferences
+    : null;
+  const reminderPreferences = selectedPreferences || accountPreferences || availableNotificationConfig?.defaults;
+  useEffect(() => {
+    let active = true;
+    getBookingNotificationConfig().then((config) => {
+      if (active) setNotificationConfig(config);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (!profileAccount || !notificationConfig?.channels?.length) return;
+    let active = true;
+    getCustomerReminderDefaults().then((result) => {
+      if (active && result?.preferences) setReminderDefaults({ account: profileAccount, preferences: result.preferences });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [profileAccount, notificationConfig]);
   const [accountListings, setAccountListings] = useState(null);
   const [profileSelection, setProfileSelection] = useState(null);
   useEffect(() => {
@@ -212,6 +239,7 @@ export default function BookingForm({
       const result = await submitBooking(slug, {
         ...form,
         ...(clientListing ? { clientListingId: Number(clientListing.id) } : {}),
+        ...(selectedPreferences ? { notificationPreferences: selectedPreferences } : {}),
         durationMinutes: Number(form.durationMinutes),
         bookingType,
         termsAccepted,
@@ -251,27 +279,48 @@ export default function BookingForm({
   };
 
   const finish = (result) => {
-    setMeetingUrl(result.meetingUrl || "");
-    setMeetingInstructions(result.meetingInstructions || "");
-    setStep("confirmed");
+    setBookingConfirmation(result);
+    setStep(result.bookingStatus && result.bookingStatus !== "confirmed" ? "paid" : "confirmed");
   };
 
-  if (step === "requested" || step === "confirmed") {
+  if (["requested", "paid", "confirmed"].includes(step)) {
     const confirmed = step === "confirmed";
+    const meetingUrl = bookingConfirmation?.meetingUrl;
+    const meetingInstructions = bookingConfirmation?.meetingInstructions;
+    const bookingId = booking?.bookingId || booking?.id;
+    const managementUrl = savedForAccount && bookingId ? "/my-bookings?booking=" + encodeURIComponent(bookingId) : "/my-bookings";
+    const calendarBooking = {
+      id: bookingId,
+      listingTitle: businessName,
+      preferredDate: form.preferredDate,
+      preferredTime: form.preferredTime,
+      checkIn: form.checkIn,
+      checkOut: form.checkOut,
+      durationMinutes: form.durationMinutes,
+      startUtc: bookingConfirmation?.startUtc,
+      endUtc: bookingConfirmation?.endUtc,
+      timezone: bookingConfirmation?.timezone,
+      allDay: bookingConfirmation?.allDay,
+      location: bookingConfirmation?.location,
+      meetingUrl,
+      meetingInstructions,
+    };
     return (
       <div className="rounded-2xl border border-primary-200 bg-primary-50/60 p-6 text-center">
         <div className="w-12 h-12 mx-auto flex items-center justify-center rounded-full bg-primary-100 text-primary-700 mb-3">
           <i className={`${confirmed ? "ri-video-chat-fill" : "ri-check-line"} text-xl`} />
         </div>
         <h3 className="font-heading text-lg font-medium text-foreground-950 mb-1.5">
-          {confirmed ? "Booking confirmed" : "Request sent"}
+          {confirmed ? "Booking confirmed" : step === "paid" ? "Payment received" : "Request sent"}
         </h3>
         <p className="text-sm text-foreground-600 font-label">
           {confirmed
             ? isRental
               ? `Your ${units}-${rateUnit} ${bookingTypeLabel(bookingType).toLowerCase()} booking with ${businessName} is confirmed.`
               : `Your ${formatDuration(form.durationMinutes)} appointment with ${businessName} is confirmed.`
-            : isRental
+            : step === "paid"
+              ? "Your payment was received. Check your booking status for confirmation."
+              : isRental
               ? `${businessName} will review your rental dates and confirm with you directly.`
               : `${businessName} will review your preferred time and confirm with you directly.`}
         </p>
@@ -298,6 +347,12 @@ export default function BookingForm({
           <p className="text-xs text-foreground-500 font-label mt-3">
             The business will send the meeting details separately. A confirmation was emailed to you.
           </p>
+        )}
+        {confirmed && <BookingCalendarActions booking={calendarBooking} managementUrl={managementUrl} className="mx-auto mt-4 w-fit max-w-full" />}
+        {notificationConfig && bookingId && (
+          savedForAccount
+            ? <Button href={managementUrl} variant="outline" className="mt-4">Manage booking</Button>
+            : <p className="mt-4 text-sm text-foreground-600">Use the secure link in your booking email to manage your booking and reminders.</p>
         )}
       </div>
     );
@@ -431,6 +486,20 @@ export default function BookingForm({
                   The host will receive a link to your public profile in their booking confirmation email.
                 </p>
               </FormField>
+            )}
+            {reminderPreferences && availableNotificationConfig?.channels?.length > 0 && (
+              <details className="rounded-lg border border-background-200 px-3.5 py-3">
+                <summary className="cursor-pointer text-sm font-semibold text-foreground-900">Booking Notifications & Reminders</summary>
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-foreground-600">Optional reminders begin once the booking is confirmed. You’ll still receive essential booking emails.</p>
+                  <BookingReminderPreferences
+                    value={reminderPreferences}
+                    onChange={(preferences) => setReminderDraft({ slug, account: profileAccount, savedForAccount, preferences })}
+                    config={availableNotificationConfig}
+                    disabled={sending}
+                  />
+                </div>
+              </details>
             )}
             {isPaid && (
               <label className={`flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-xs font-label cursor-pointer transition-colors ${termsAccepted ? "border-primary-200 bg-primary-50 text-foreground-700" : "border-accent-200 bg-accent-50/40 text-foreground-800"}`}>

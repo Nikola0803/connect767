@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
 import {
@@ -11,6 +11,7 @@ import {
   setBookingArchived,
   setBookingStatus,
 } from "../data/repository";
+import { getBookingNotificationConfig } from "../data/customerBookings";
 import { isLiveApi } from "../lib/config";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
@@ -18,7 +19,10 @@ import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
 import AccountOverview from "../components/dashboard/AccountOverview";
 import AccountOrderHistory from "../components/dashboard/AccountOrderHistory";
-import { bookingCalendarDownload } from "../lib/bookingCalendar";
+import BookingOwnerActions from "../components/dashboard/BookingOwnerActions";
+import BookingOwnerNotifications, { BookingOwnerNotificationDetails } from "../components/dashboard/BookingOwnerNotifications";
+import BookingAlertsInbox from "../components/booking/BookingAlertsInbox";
+import BookingCalendarActions from "../components/booking/BookingCalendarActions";
 import { decodeEntities } from "../lib/mappers";
 import { DASHBOARD_FRAME_ACCENT, DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
 
@@ -50,6 +54,7 @@ const sellerCenterPreviewListing = {
 
 export default function DashboardPage() {
   const { isAuthenticated, email } = useAuth();
+  const { hash: routeHash } = useLocation();
   const [activeHash, setActiveHash] = useState(() => window.location.hash);
   const bookingsSelected = activeHash === "#bookings-rentals";
   const [searchParams] = useSearchParams();
@@ -83,22 +88,32 @@ export default function DashboardPage() {
   const showSellerWorkspace = storefrontListings.length > 0;
   const showScheduling = bookingListings.length > 0;
   const showBookingHistory = showScheduling || bookings.length > 0 || Boolean(bookingsError);
+  const loadNotificationConfig = isAuthenticated && !isDesignPreview && (showScheduling || bookings.length > 0);
+  const { data: notificationConfig } = useAsync(
+    () => loadNotificationConfig ? getBookingNotificationConfig() : Promise.resolve(null),
+    [loadNotificationConfig, email],
+  );
   const productListingId = searchParams.get("products") || "";
   const storefrontListingId = searchParams.get("storefront") || "";
+  const linkedBookingId = searchParams.get("booking") || "";
   const [bookingBusy, setBookingBusy] = useState(null);
   const [bookingError, setBookingError] = useState(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkDeleteBusy, setBulkDeleteBusy] = useState(false);
-  const [showArchivedBookings, setShowArchivedBookings] = useState(false);
-  const [bookingArchiveNotice, setBookingArchiveNotice] = useState("");
+  const [bookingView, setBookingView] = useState("current");
+  const [bookingNotice, setBookingNotice] = useState("");
   const archiveSupported = bookings.some(
     (booking) => typeof booking.archived === "boolean" && typeof booking.canArchive === "boolean",
   );
   const archivedCount = bookings.filter((booking) => booking.archived === true).length;
-  const viewingArchivedBookings = archiveSupported && showArchivedBookings;
-  const visibleBookings = bookings.filter(
-    (booking) => (booking.archived === true) === viewingArchivedBookings,
-  );
+  const viewingArchivedBookings = archiveSupported && bookingView === "archived";
+  const viewingUpcomingBookings = Boolean(notificationConfig) && bookingView === "upcoming";
+  const now = Date.now();
+  const visibleBookings = bookings.filter((booking) => {
+    if ((booking.archived === true) !== viewingArchivedBookings) return false;
+    return !viewingUpcomingBookings || (booking.status === "confirmed" && Date.parse(booking.startUtc) > now);
+  });
+  const linkedBookingVisible = visibleBookings.some(({ id }) => String(id) === linkedBookingId);
   const deletableRejectedBookings = useMemo(
     () => bookings.filter(
       (booking) => booking.archived !== true && booking.status === "declined" && booking.paymentStatus !== "paid",
@@ -115,9 +130,23 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    setActiveHash(routeHash);
+  }, [routeHash]);
+
+  useEffect(() => {
     if (!activeHash) return;
-    document.getElementById(activeHash.slice(1))?.scrollIntoView?.({ block: "start" });
-  }, [activeHash, loading, showBookingHistory, isDesignPreview]);
+    const bookingCard = activeHash === "#bookings-rentals" && linkedBookingVisible
+      ? document.getElementById(`booking-${linkedBookingId}`)
+      : null;
+    (bookingCard || document.getElementById(activeHash.slice(1)))?.scrollIntoView?.({ block: "start" });
+  }, [activeHash, loading, showBookingHistory, isDesignPreview, linkedBookingId, linkedBookingVisible, bookingsLoading]);
+
+  useEffect(() => {
+    if (activeHash === "#bookings-rentals" && /^[1-9]\d{0,17}$/.test(linkedBookingId)) {
+      const linkedBooking = bookings.find(({ id }) => String(id) === linkedBookingId);
+      if (linkedBooking) setBookingView(linkedBooking.archived ? "archived" : "current");
+    }
+  }, [activeHash, linkedBookingId, bookings]);
 
   useEffect(() => {
     if (!productListingId || !listings?.length) return;
@@ -132,6 +161,7 @@ export default function DashboardPage() {
   const changeBookingStatus = async (booking, status) => {
     setBookingBusy(booking.id);
     setBookingError(null);
+    setBookingNotice("");
     try {
       await setBookingStatus(booking.id, status);
       reloadBookings();
@@ -145,11 +175,11 @@ export default function DashboardPage() {
   const updateBookingArchive = async (booking, archived) => {
     setBookingBusy(booking.id);
     setBookingError(null);
-    setBookingArchiveNotice("");
+    setBookingNotice("");
     try {
       await setBookingArchived(booking.id, archived);
       reloadBookings();
-      setBookingArchiveNotice(archived ? "Booking moved to Archived." : "Booking restored to Current bookings.");
+      setBookingNotice(archived ? "Booking moved to Archived." : "Booking restored to Current bookings.");
     } catch (err) {
       setBookingError(err.message || (archived ? "Couldn't archive this booking." : "Couldn't restore this booking."));
     } finally {
@@ -366,25 +396,39 @@ export default function DashboardPage() {
                   </Link>
                 ))}
               </div>}
+              <BookingOwnerNotifications key={email} listings={bookingListings} config={notificationConfig} />
+              {notificationConfig && <div className="mb-5"><BookingAlertsInbox key={email} audience="owner" /></div>}
               <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
-                {archiveSupported && (
-                  <div role="group" aria-label="Booking history" className="mr-auto inline-flex rounded-full border border-background-200 bg-background-50 p-0.5">
+                {(archiveSupported || notificationConfig) && (
+                  <div role="group" aria-label="Booking history" className="mr-auto inline-flex flex-wrap rounded-full border border-background-200 bg-background-50 p-0.5">
                     <button
                       type="button"
-                      aria-pressed={!viewingArchivedBookings}
-                      onClick={() => setShowArchivedBookings(false)}
+                      aria-pressed={!viewingArchivedBookings && !viewingUpcomingBookings}
+                      onClick={() => setBookingView("current")}
                       className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
                     >
                       Current bookings
                     </button>
-                    <button
-                      type="button"
-                      aria-pressed={viewingArchivedBookings}
-                      onClick={() => setShowArchivedBookings(true)}
-                      className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
-                    >
-                      Archived ({archivedCount})
-                    </button>
+                    {notificationConfig && (
+                      <button
+                        type="button"
+                        aria-pressed={viewingUpcomingBookings}
+                        onClick={() => setBookingView("upcoming")}
+                        className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
+                      >
+                        Upcoming confirmed
+                      </button>
+                    )}
+                    {archiveSupported && (
+                      <button
+                        type="button"
+                        aria-pressed={viewingArchivedBookings}
+                        onClick={() => setBookingView("archived")}
+                        className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
+                      >
+                        Archived ({archivedCount})
+                      </button>
+                    )}
                   </div>
                 )}
                 <button
@@ -396,7 +440,7 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              {!bookingsLoading && !bookingsError && !viewingArchivedBookings && deletableRejectedBookings.length > 0 && (
+              {!bookingsLoading && !bookingsError && !viewingArchivedBookings && !viewingUpcomingBookings && deletableRejectedBookings.length > 0 && (
                 <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-background-200 bg-background-100/70 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-foreground-800">
                     <input
@@ -423,8 +467,8 @@ export default function DashboardPage() {
             {bookingError && (
               <p className="mb-4 text-xs text-accent-600 font-label">{bookingError}</p>
             )}
-            {bookingArchiveNotice && (
-              <p role="status" className="mb-4 text-xs text-primary-800 font-label">{bookingArchiveNotice}</p>
+            {bookingNotice && (
+              <p role="status" className="mb-4 text-xs text-primary-800 font-label">{bookingNotice}</p>
             )}
             {bookingsLoading && <CardSkeleton count={2} className="space-y-3" />}
             {bookingsError && (
@@ -434,7 +478,11 @@ export default function DashboardPage() {
               <div className="rounded-2xl border border-dashed border-secondary-300 bg-background-50/70 p-8 text-center">
                 <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary-100 text-primary-700"><i className="ri-calendar-event-line text-xl" /></span>
                 <p className="text-sm text-foreground-600 font-label mt-2">
-                  {viewingArchivedBookings ? "No archived bookings yet." : "No current booking or rental requests."}
+                  {viewingArchivedBookings
+                    ? "No archived bookings yet."
+                    : viewingUpcomingBookings
+                      ? "No upcoming confirmed bookings."
+                      : "No current booking or rental requests."}
                 </p>
               </div>
             )}
@@ -444,11 +492,11 @@ export default function DashboardPage() {
                   const archived = booking.archived === true;
                   const paid = booking.paymentStatus === "paid";
                   const requiresPayment = booking.amountCents > 0;
-                  const calendarDownload = bookingCalendarDownload(booking);
                   return (
                     <div
                       key={booking.id}
-                      className="rounded-xl border border-background-200/70 bg-background-50 p-4 sm:p-5"
+                      id={`booking-${booking.id}`}
+                      className="scroll-mt-24 rounded-xl border border-background-200/70 bg-background-50 p-4 sm:p-5"
                     >
                       <div className="flex flex-col lg:flex-row lg:items-start gap-4">
                         <div className="flex-1 min-w-0">
@@ -481,6 +529,7 @@ export default function DashboardPage() {
                             </> : <>
                               <span><i className="ri-calendar-line mr-1" />{booking.preferredDate || "Date not specified"}</span>
                               <span><i className="ri-time-line mr-1" />{booking.preferredTime || "Time not specified"}</span>
+                              {booking.timezone && <span>{booking.timezone.replaceAll("_", " ")}</span>}
                               <span>{booking.durationMinutes} minutes</span>
                             </>}
                             {booking.email && <a href={`mailto:${booking.email}`} className="hover:text-primary-700">{booking.email}</a>}
@@ -529,14 +578,8 @@ export default function DashboardPage() {
                               </p>
                             </div>
                           )}
-                          {booking.status === "confirmed" && calendarDownload && (
-                            <a
-                              href={calendarDownload.href}
-                              download={calendarDownload.filename}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs font-semibold text-primary-800 transition hover:bg-primary-100"
-                            >
-                              <i className="ri-calendar-2-line" aria-hidden="true" /> Add to calendar
-                            </a>
+                          {booking.status === "confirmed" && (
+                            <BookingCalendarActions booking={booking} managementUrl="/dashboard#bookings-rentals" />
                           )}
                           {(archived || (booking.status === "confirmed" && booking.canArchive === true)) && (
                             <button
@@ -599,6 +642,12 @@ export default function DashboardPage() {
                           )}
                         </div>
                       </div>
+                      <BookingOwnerActions
+                        booking={booking}
+                        onChange={(message) => { setBookingNotice(message); reloadBookings(); }}
+                        disabled={bookingBusy !== null}
+                      />
+                      <BookingOwnerNotificationDetails key={email} booking={booking} config={notificationConfig} />
                     </div>
                   );
                 })}

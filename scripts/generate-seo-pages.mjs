@@ -10,7 +10,7 @@ const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
 const privateRoutes = [
   "/auth/login", "/auth/register", "/auth/forgot-password", "/auth/reset-password",
-  "/checkout", "/checkout/thank-you", "/dashboard", "/messages", "/saved",
+  "/checkout", "/checkout/thank-you", "/dashboard", "/my-bookings", "/messages", "/saved",
   "/shop/customize", "/design-studio",
 ];
 const primaryNavigation = [

@@ -338,6 +338,13 @@ export default function Header({ showQuickNavigation = true }) {
                     Dashboard
                   </Link>
                   <Link
+                    to="/my-bookings"
+                    className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
+                  >
+                    <i className="ri-calendar-check-line" />
+                    My bookings
+                  </Link>
+                  <Link
                     to="/saved"
                     className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
                   >
@@ -481,6 +488,13 @@ export default function Header({ showQuickNavigation = true }) {
                 >
                   <i className="ri-dashboard-line" />
                   Dashboard
+                </Link>
+                <Link
+                  to="/my-bookings"
+                  className="flex items-center gap-2 px-4 py-3 text-sm font-medium rounded-md text-foreground-800 hover:bg-background-100 cursor-pointer"
+                >
+                  <i className="ri-calendar-check-line" />
+                  My bookings
                 </Link>
                 <Link
                   to="/messages"

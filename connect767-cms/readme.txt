@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.0 =
+* Add separate customer and listing-owner booking notification preferences, secure guest booking management, a durable reminder queue, and calendar invitations.
+* Configure a system WP-Cron runner and validate email delivery before enabling booking notifications on a production site.
+
 = 2.13.8 =
 * Prevent a duplicate Connect767 CMS installation from crashing WordPress when activated. Update the existing plugin in place.
 

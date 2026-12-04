@@ -98,10 +98,12 @@ async function performRequestWithRetry(url, options, token, designGuestToken) {
   return null;
 }
 
-async function request(url, options = {}) {
-  const token = getStoredToken();
+async function request(url, { anonymous = false, ...options } = {}) {
+  const token = anonymous ? null : getStoredToken();
   let designGuestToken = "";
-  try { designGuestToken = localStorage.getItem("c767_design_guest_token") || ""; } catch { /* optional design-session context */ }
+  if (!anonymous) {
+    try { designGuestToken = localStorage.getItem("c767_design_guest_token") || ""; } catch { /* optional design-session context */ }
+  }
   const method = String(options.method || "GET").toUpperCase();
   const cacheable = method === "GET" && !token && !designGuestToken && options.cache !== "no-store";
 
@@ -148,8 +150,8 @@ export const customClient = {
       body: body instanceof FormData ? body : JSON.stringify(body),
     });
   },
-  del(path) {
-    return request(`${config.customApiUrl}${path}`, { method: "DELETE" });
+  del(path, options = {}) {
+    return request(`${config.customApiUrl}${path}`, { ...options, method: "DELETE" });
   },
 };
 

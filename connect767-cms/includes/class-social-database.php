@@ -255,7 +255,7 @@ class C767_Social_Database
         if ((int) $user_id <= 0 || (int) $user_id === (int) $actor_user_id) {
             return;
         }
-        $wpdb->insert(self::table('notifications'), [
+        return $wpdb->insert(self::table('notifications'), [
             'user_id' => (int) $user_id,
             'actor_user_id' => (int) $actor_user_id,
             'notification_type' => sanitize_key($type),

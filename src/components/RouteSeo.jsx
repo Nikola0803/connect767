@@ -48,6 +48,11 @@ const PRIVATE_ROUTE_META = {
     description: "Manage your Connect767 listings, bookings, products and account details.",
     label: "Dashboard",
   },
+  "/my-bookings": {
+    title: "My Bookings | Connect767",
+    description: "Review your bookings, notification preferences and scheduled reminders.",
+    label: "My Bookings",
+  },
   "/messages": {
     title: "Messages | Connect767",
     description: "Read and manage messages connected to your Connect767 listings.",
@@ -73,6 +78,7 @@ const NOINDEX_PREFIXES = [
   "/auth",
   "/checkout",
   "/dashboard",
+  "/my-bookings",
   "/messages",
   "/saved",
   "/shop/customize",

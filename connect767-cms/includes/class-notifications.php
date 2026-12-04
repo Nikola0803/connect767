@@ -28,11 +28,6 @@ class C767_Notifications
     /** Per-message sender override used for directory account and listing mail. */
     private static $mail_from_override = '';
 
-    private static function is_rental_booking($type)
-    {
-        return $type !== '' && $type !== 'appointment';
-    }
-
     public static function init()
     {
         // Keep every transactional message on the public Connect767 domain.
@@ -57,8 +52,6 @@ class C767_Notifications
         add_action('transition_post_status', [__CLASS__, 'on_listing_status_changed'], 10, 3);
         add_action('c767_listing_rejected', [__CLASS__, 'on_listing_rejected']);
         add_action('c767_listing_payment_confirmed', [__CLASS__, 'on_listing_payment_confirmed']);
-        add_action('c767_booking_submitted', [__CLASS__, 'on_booking_submitted'], 10, 2);
-        add_action('c767_booking_confirmed', [__CLASS__, 'on_booking_confirmed']);
         add_action('c767_booking_cashout_requested', [__CLASS__, 'on_booking_cashout_requested'], 10, 3);
         add_action('c767_booking_payout_paid', [__CLASS__, 'on_booking_payout_paid']);
         add_action('c767_vendor_order_paid', [__CLASS__, 'on_vendor_order_paid']);
@@ -1050,97 +1043,7 @@ class C767_Notifications
         }
     }
 
-    // ---------- Booking request ----------
-
-    public static function on_booking_submitted($booking_id, $listing_id)
-    {
-        // A paid booking is only confirmed after Stripe or PayPal succeeds.
-        // Keep this guard here as well as at the submission call site so a
-        // third-party action cannot accidentally send a pre-payment email.
-        if ((int) get_post_meta($booking_id, 'amount_cents', true) > 0
-            && get_post_meta($booking_id, 'payment_status', true) !== 'paid') {
-            return;
-        }
-
-        $listing = get_post($listing_id);
-        if (!$listing) {
-            return;
-        }
-        $owner = get_userdata($listing->post_author);
-        $listing_url = self::frontend_url('/listings/' . $listing->post_name);
-
-        $name = get_post_meta($booking_id, 'name', true);
-        $email = get_post_meta($booking_id, 'email', true);
-        $phone = get_post_meta($booking_id, 'phone', true);
-        $preferred_date = get_post_meta($booking_id, 'preferred_date', true);
-        $preferred_time = get_post_meta($booking_id, 'preferred_time', true);
-        $notes = get_post_meta($booking_id, 'notes', true);
-        $amount_cents = (int) get_post_meta($booking_id, 'amount_cents', true);
-        $booking_type = (string) get_post_meta($booking_id, 'booking_type', true) ?: 'appointment';
-        $is_rental = self::is_rental_booking($booking_type);
-        $check_in = get_post_meta($booking_id, 'check_in', true);
-        $check_out = get_post_meta($booking_id, 'check_out', true);
-        $units = (int) (get_post_meta($booking_id, 'units', true) ?: get_post_meta($booking_id, 'nights', true));
-        $rate_unit = (string) get_post_meta($booking_id, 'rate_unit', true) ?: 'night';
-        $schedule = $is_rental
-            ? sprintf("Start: %s\nEnd: %s\nRental: %d %s%s", $check_in, $check_out, $units, $rate_unit, $units === 1 ? '' : 's')
-            : sprintf("Preferred date: %s\nPreferred time: %s", $preferred_date ?: 'Not specified', $preferred_time ?: 'Not specified');
-
-        // Business owner: a customer wants to book them.
-        if ($owner) {
-            $subject = sprintf('New booking request — %s', $listing->post_title);
-            $body = sprintf(
-                "Hi %s,\n\n%s just requested a %s for \"%s\":\n\n%s\nEmail: %s\nPhone: %s\nNotes: %s\nPayment: %s\n\nView the listing:\n%s\n\nTrack and manage this booking from your dashboard:\n%s",
-                $owner->display_name ?: $owner->user_login,
-                $name ?: 'Someone',
-                $is_rental ? 'rental' : 'booking',
-                $listing->post_title,
-                $schedule,
-                $email ?: 'not provided',
-                $phone ?: 'not provided',
-                $notes ?: '—',
-                $amount_cents > 0 ? 'Awaiting online payment of $' . number_format($amount_cents / 100, 2) : 'No payment required',
-                $listing_url,
-                self::frontend_url('/dashboard')
-            );
-            self::send_directory_mail(
-                $owner->user_email,
-                $subject,
-                $body,
-                self::reply_to($email),
-                ['cta_url' => self::frontend_url('/dashboard'), 'cta_label' => 'Manage booking']
-            );
-        }
-
-        // Customer: confirmation their request went through.
-        if ($email && is_email($email)) {
-            $subject = sprintf('Your booking request to %s', $listing->post_title);
-            if ($amount_cents > 0 && $is_rental) {
-                $body = sprintf(
-                    "Hi %s,\n\nYour rental request to \"%s\" was created for %d %s%s. Complete payment on the booking screen to confirm it.\n\nView the listing:\n%s\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $units, $rate_unit, $units === 1 ? '' : 's', $listing_url
-                );
-            } elseif ($amount_cents > 0) {
-                $body = sprintf(
-                    "Hi %s,\n\nYour appointment request to \"%s\" was created. Complete payment on the booking screen to confirm it and receive the meeting link.\n\nView the listing:\n%s\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $listing_url
-                );
-            } else {
-                $next_step = $is_rental
-                    ? "They'll reach out to you directly at this email or the phone number you provided to confirm."
-                    : 'Once the owner approves your request, you will receive a separate confirmation email with any meeting link the owner has provided.';
-                $body = sprintf(
-                    "Hi %s,\n\nYour booking request to \"%s\" was sent. %s\n\nView the listing:\n%s\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $next_step, $listing_url
-                );
-            }
-            self::send_directory_mail($email, $subject, $body, [], [
-                'cta_url' => $listing_url,
-                'cta_label' => 'View listing',
-                'show_brand_label' => false,
-            ]);
-        }
-    }
+    // ---------- Booking confirmation test ----------
 
     private static function send_appointment_confirmation_mail($email, $listing_title, $listing_url, $details, $subject_prefix = '')
     {
@@ -1162,84 +1065,6 @@ class C767_Notifications
             'cta_label' => 'View booking',
             'show_brand_label' => false,
         ]);
-    }
-
-    public static function on_booking_confirmed($booking_id)
-    {
-        $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
-        $listing = get_post($listing_id);
-        if (!$listing) {
-            return;
-        }
-        $listing_url = self::frontend_url('/listings/' . $listing->post_name);
-
-        $name = get_post_meta($booking_id, 'name', true);
-        $email = get_post_meta($booking_id, 'email', true);
-        $date = get_post_meta($booking_id, 'preferred_date', true);
-        $time = get_post_meta($booking_id, 'preferred_time', true);
-        $duration = (int) (get_post_meta($booking_id, 'duration_minutes', true) ?: 30);
-        $booking_type = (string) get_post_meta($booking_id, 'booking_type', true) ?: 'appointment';
-        $is_rental = self::is_rental_booking($booking_type);
-        $check_in = get_post_meta($booking_id, 'check_in', true);
-        $check_out = get_post_meta($booking_id, 'check_out', true);
-        $units = (int) (get_post_meta($booking_id, 'units', true) ?: get_post_meta($booking_id, 'nights', true));
-        $rate_unit = (string) get_post_meta($booking_id, 'rate_unit', true) ?: 'night';
-        $meeting_url = get_post_meta($listing_id, 'booking_meeting_url', true);
-        $meeting_instructions = get_post_meta($listing_id, 'booking_meeting_instructions', true);
-        $owner = get_userdata($listing->post_author);
-
-        if ($email && is_email($email)) {
-            if ($is_rental) {
-                $body = sprintf(
-                    "Hi %s,\n\nYour rental with \"%s\" is confirmed.\n\nStart: %s\nEnd: %s\nRental: %d %s%s\n\nView the listing:\n%s\n\nThe owner will contact you with the remaining details.\n\n__C767_FAVICON__",
-                    $name ?: 'there', $listing->post_title, $check_in, $check_out, $units, $rate_unit, $units === 1 ? '' : 's', $listing_url
-                );
-                self::send_directory_mail($email, sprintf('Booking confirmed — %s', $listing->post_title), $body, [], [
-                    'cta_url' => $listing_url,
-                    'cta_label' => 'View rental',
-                    'show_brand_label' => false,
-                ]);
-            } else {
-                self::send_appointment_confirmation_mail($email, $listing->post_title, $listing_url, [
-                    'name' => $name,
-                    'date' => $date,
-                    'time' => $time,
-                    'duration' => $duration,
-                    'meeting_url' => $meeting_url,
-                    'meeting_instructions' => $meeting_instructions,
-                ]);
-            }
-        }
-
-        if ($owner) {
-            $dashboard_url = self::frontend_url('/dashboard');
-            $requester_name = trim((string) $name);
-            $heading = $requester_name !== '' ? sprintf('Booking confirmed — %s', $requester_name) : 'Booking confirmed';
-            $summary = $is_rental
-                ? sprintf("%s's rental is confirmed from %s to %s.", $name ?: 'A customer', $check_in, $check_out)
-                : sprintf("%s's booking is confirmed for %s at %s.", $name ?: 'A customer', $date ?: 'a date to be arranged', $time ?: 'a time to be arranged');
-            if (!$is_rental && $meeting_url) {
-                $summary .= "\n\nJoin the meeting:\n" . $meeting_url;
-            }
-            $client_listing = C767_REST_Bookings::shared_client_listing($booking_id);
-            if ($client_listing && $client_listing->post_name !== '') {
-                $summary .= "\n\nView the client’s listing profile:\n"
-                    . self::frontend_url('/listings/' . $client_listing->post_name);
-            }
-
-            self::send_directory_mail(
-                $owner->user_email,
-                sprintf('Booking confirmed — %s', $listing->post_title),
-                sprintf("%s\n\nManage it from your dashboard:\n%s", $summary, $dashboard_url),
-                self::reply_to($email),
-                [
-                    'heading' => $heading,
-                    'cta_url' => $dashboard_url,
-                    'cta_label' => 'Manage booking',
-                    'show_brand_label' => false,
-                ]
-            );
-        }
     }
 
     public static function on_booking_cashout_requested($booking_id, $listing_id, $user_id)
