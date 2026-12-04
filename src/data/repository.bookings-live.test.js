@@ -12,7 +12,7 @@ vi.mock("../lib/apiClient", () => ({
   getStoredUser: vi.fn(),
 }));
 
-import { deleteRejectedBooking, deleteRejectedBookings } from "./repository";
+import { deleteRejectedBooking, deleteRejectedBookings, setBookingArchived } from "./repository";
 
 describe("live booking management", () => {
   beforeEach(() => {
@@ -34,5 +34,18 @@ describe("live booking management", () => {
     expect(api.customClient.del).toHaveBeenCalledTimes(2);
     expect(api.customClient.del).toHaveBeenCalledWith("/bookings/42");
     expect(api.customClient.del).toHaveBeenCalledWith("/bookings/43");
+  });
+
+  it("archives and restores a booking through the dedicated authenticated endpoint", async () => {
+    const archived = { id: 42, archived: true, canArchive: false };
+    const restored = { id: 42, archived: false, canArchive: true };
+    api.customClient.post.mockResolvedValueOnce(archived).mockResolvedValueOnce(restored);
+
+    await expect(setBookingArchived(42, true)).resolves.toEqual(archived);
+    await expect(setBookingArchived(42, false)).resolves.toEqual(restored);
+
+    expect(api.customClient.post).toHaveBeenNthCalledWith(1, "/bookings/42/archive", { archived: true });
+    expect(api.customClient.post).toHaveBeenNthCalledWith(2, "/bookings/42/archive", { archived: false });
+    expect(api.customClient.del).not.toHaveBeenCalled();
   });
 });

@@ -1009,6 +1009,11 @@ export async function setBookingStatus(bookingId, status) {
   return customClient.post(`/bookings/${bookingId}/status`, { status });
 }
 
+export async function setBookingArchived(bookingId, archived) {
+  if (!isLiveApi) return { id: bookingId, archived, canArchive: !archived };
+  return customClient.post(`/bookings/${bookingId}/archive`, { archived });
+}
+
 export async function deleteRejectedBooking(bookingId) {
   if (!isLiveApi) return { id: bookingId, deleted: true };
   return customClient.del(`/bookings/${bookingId}`);

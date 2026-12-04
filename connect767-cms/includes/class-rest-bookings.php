@@ -22,6 +22,7 @@ class C767_Rest_Bookings
     const NAMESPACE_ = 'connect767/v1';
     const PAID_TERMS_VERSION = '2026-10-23';
     const PLATFORM_FEE_PERCENT = 10;
+    private const ARCHIVED_META_KEY = '_c767_booking_archived';
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
@@ -51,6 +52,12 @@ class C767_Rest_Bookings
         register_rest_route(self::NAMESPACE_, '/bookings/(?P<id>\d+)/status', [
             'methods' => 'POST',
             'callback' => [__CLASS__, 'set_status'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/bookings/(?P<id>\d+)/archive', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'set_archived'],
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
@@ -116,6 +123,39 @@ class C767_Rest_Bookings
     private static function is_rental($type)
     {
         return in_array($type, self::RENTAL_BOOKING_TYPES, true);
+    }
+
+    private static function is_archived($booking_id)
+    {
+        return (string) get_post_meta($booking_id, self::ARCHIVED_META_KEY, true) === '1';
+    }
+
+    private static function scheduled_end_has_passed($booking_id)
+    {
+        $type = self::normalize_booking_type(get_post_meta($booking_id, 'booking_type', true));
+        $is_rental = self::is_rental($type);
+        $date = (string) get_post_meta($booking_id, $is_rental ? 'check_out' : 'preferred_date', true);
+        if (!self::valid_date($date)) {
+            return false;
+        }
+
+        $start_of_day = DateTimeImmutable::createFromFormat('!Y-m-d', $date, wp_timezone());
+        if (!$start_of_day) {
+            return false;
+        }
+
+        $start_time = (string) get_post_meta($booking_id, 'preferred_time', true);
+        if ($is_rental || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/D', $start_time, $parts)) {
+            // Rentals and legacy bookings without a usable time use the full
+            // scheduled date rather than being archivable during that day.
+            $end = $start_of_day->modify('+1 day')->getTimestamp();
+        } else {
+            $start = $start_of_day->setTime((int) $parts[1], (int) $parts[2])->getTimestamp();
+            $duration = max(15, (int) (get_post_meta($booking_id, 'duration_minutes', true) ?: 30));
+            $end = $start + $duration * MINUTE_IN_SECONDS;
+        }
+
+        return time() >= $end;
     }
 
     private static function price_unit($value)
@@ -710,6 +750,8 @@ class C767_Rest_Bookings
         $results = array_map(function ($post) {
             $listing_id = (int) get_post_meta($post->ID, 'listing_id', true);
             $listing = get_post($listing_id);
+            $status = get_post_meta($post->ID, 'status', true) ?: 'pending';
+            $archived = self::is_archived($post->ID);
             return [
                 'id' => $post->ID,
                 'listingId' => $listing_id,
@@ -728,7 +770,9 @@ class C767_Rest_Bookings
                 'units' => (int) (get_post_meta($post->ID, 'units', true) ?: get_post_meta($post->ID, 'nights', true)),
                 'rateUnit' => (string) (get_post_meta($post->ID, 'rate_unit', true) ?: 'night'),
                 'rateCents' => (int) get_post_meta($post->ID, 'rate_cents', true),
-                'status' => get_post_meta($post->ID, 'status', true) ?: 'pending',
+                'status' => $status,
+                'archived' => $archived,
+                'canArchive' => !$archived && $status === 'confirmed' && self::scheduled_end_has_passed($post->ID),
                 'paymentStatus' => get_post_meta($post->ID, 'payment_status', true) ?: 'not_required',
                 'amountCents' => (int) get_post_meta($post->ID, 'amount_cents', true),
                 'platformFeePercent' => (int) get_post_meta($post->ID, 'platform_fee_percent', true),
@@ -855,6 +899,54 @@ class C767_Rest_Bookings
             'status' => $status,
             'meetingUrl' => $status === 'confirmed' ? self::meeting_url($booking_id) : '',
             'meetingInstructions' => $status === 'confirmed' ? self::meeting_instructions($booking_id) : '',
+        ]);
+    }
+
+    /**
+     * Keep completed bookings in the owner's history without changing their
+     * status or removing details needed for payments and payouts.
+     */
+    public static function set_archived(WP_REST_Request $request)
+    {
+        $user = C767_REST_Auth::user_from_request($request);
+        if (is_wp_error($user)) {
+            return $user;
+        }
+
+        $booking_id = (int) ($request->get_url_params()['id'] ?? 0);
+        $booking = get_post($booking_id);
+        if (!$booking || $booking->post_type !== 'booking' || $booking->post_status !== 'publish') {
+            return new WP_Error('c767_booking_not_found', 'Booking not found.', ['status' => 404]);
+        }
+
+        $listing_id = (int) get_post_meta($booking_id, 'listing_id', true);
+        $listing = $listing_id ? get_post($listing_id) : null;
+        if (!$listing || $listing->post_type !== 'listing' || (int) $listing->post_author !== (int) $user->ID) {
+            return new WP_Error('c767_not_owner', 'This booking isn’t on one of your listings.', ['status' => 403]);
+        }
+
+        $archived = $request->get_json_params()['archived'] ?? null;
+        if (!is_bool($archived)) {
+            return new WP_Error('c767_bad_booking_archive', 'The archived field must be true or false.', ['status' => 400]);
+        }
+
+        $was_archived = self::is_archived($booking_id);
+        $status = get_post_meta($booking_id, 'status', true);
+        $eligible = $status === 'confirmed' && self::scheduled_end_has_passed($booking_id);
+        if ($archived && !$was_archived && !$eligible) {
+            return new WP_Error('c767_booking_archive_unavailable', 'Only confirmed bookings whose scheduled time has passed can be archived.', ['status' => 409]);
+        }
+
+        if ($was_archived !== $archived
+            && !update_post_meta($booking_id, self::ARCHIVED_META_KEY, $archived ? '1' : '0')
+            && self::is_archived($booking_id) !== $archived) {
+            return new WP_Error('c767_booking_archive_failed', 'The booking archive could not be updated. Please try again.', ['status' => 500]);
+        }
+
+        return rest_ensure_response([
+            'id' => $booking_id,
+            'archived' => $archived,
+            'canArchive' => !$archived && $eligible,
         ]);
     }
 

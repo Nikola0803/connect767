@@ -8,6 +8,7 @@ import {
   getMyBookings,
   getMyListings,
   requestBookingCashout,
+  setBookingArchived,
   setBookingStatus,
 } from "../data/repository";
 import { isLiveApi } from "../lib/config";
@@ -81,15 +82,26 @@ export default function DashboardPage() {
   const planListings = listings?.filter((listing) => listing?.slug) || [];
   const showSellerWorkspace = storefrontListings.length > 0;
   const showScheduling = bookingListings.length > 0;
+  const showBookingHistory = showScheduling || bookings.length > 0 || Boolean(bookingsError);
   const productListingId = searchParams.get("products") || "";
   const storefrontListingId = searchParams.get("storefront") || "";
   const [bookingBusy, setBookingBusy] = useState(null);
   const [bookingError, setBookingError] = useState(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState([]);
   const [bulkDeleteBusy, setBulkDeleteBusy] = useState(false);
+  const [showArchivedBookings, setShowArchivedBookings] = useState(false);
+  const [bookingArchiveNotice, setBookingArchiveNotice] = useState("");
+  const archiveSupported = bookings.some(
+    (booking) => typeof booking.archived === "boolean" && typeof booking.canArchive === "boolean",
+  );
+  const archivedCount = bookings.filter((booking) => booking.archived === true).length;
+  const viewingArchivedBookings = archiveSupported && showArchivedBookings;
+  const visibleBookings = bookings.filter(
+    (booking) => (booking.archived === true) === viewingArchivedBookings,
+  );
   const deletableRejectedBookings = useMemo(
-    () => (bookings || []).filter(
-      (booking) => booking.status === "declined" && booking.paymentStatus !== "paid",
+    () => bookings.filter(
+      (booking) => booking.archived !== true && booking.status === "declined" && booking.paymentStatus !== "paid",
     ),
     [bookings],
   );
@@ -105,7 +117,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!activeHash) return;
     document.getElementById(activeHash.slice(1))?.scrollIntoView?.({ block: "start" });
-  }, [activeHash, loading, showScheduling, isDesignPreview]);
+  }, [activeHash, loading, showBookingHistory, isDesignPreview]);
 
   useEffect(() => {
     if (!productListingId || !listings?.length) return;
@@ -125,6 +137,21 @@ export default function DashboardPage() {
       reloadBookings();
     } catch (err) {
       setBookingError(err.message || "Couldn't update this booking.");
+    } finally {
+      setBookingBusy(null);
+    }
+  };
+
+  const updateBookingArchive = async (booking, archived) => {
+    setBookingBusy(booking.id);
+    setBookingError(null);
+    setBookingArchiveNotice("");
+    try {
+      await setBookingArchived(booking.id, archived);
+      reloadBookings();
+      setBookingArchiveNotice(archived ? "Booking moved to Archived." : "Booking restored to Current bookings.");
+    } catch (err) {
+      setBookingError(err.message || (archived ? "Couldn't archive this booking." : "Couldn't restore this booking."));
     } finally {
       setBookingBusy(null);
     }
@@ -297,7 +324,7 @@ export default function DashboardPage() {
           <section id="bookings-rentals" className="scroll-mt-24" aria-labelledby="dashboard-bookings-heading">
             {bookingsSelected && loading && !isDesignPreview && <CardSkeleton count={2} className="space-y-3" />}
             {bookingsSelected && error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
-            {!showScheduling && (isDesignPreview || (!loading && !error)) && (
+            {!showBookingHistory && (isDesignPreview || (!loading && !error)) && (
               <>
               <h2 id="dashboard-bookings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Bookings</h2>
               <p className={`flex items-start gap-3 px-4 py-3 text-sm text-foreground-700 ${DASHBOARD_OVERVIEW_SURFACE}`}>
@@ -307,7 +334,7 @@ export default function DashboardPage() {
               </>
             )}
 
-          {showScheduling && (
+          {showBookingHistory && (
           <>
             <div className="mb-3">
               <h2 id="dashboard-bookings-heading" className={DASHBOARD_OVERVIEW_HEADING}>Bookings &amp; rentals</h2>
@@ -315,7 +342,7 @@ export default function DashboardPage() {
             </div>
 
             <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
-              <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {showScheduling && <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {bookingListings.map((listing) => (
                   <Link
                     key={listing.id || listing.slug}
@@ -338,8 +365,28 @@ export default function DashboardPage() {
                     </span>
                   </Link>
                 ))}
-              </div>
-              <div className="mb-4 flex justify-end">
+              </div>}
+              <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
+                {archiveSupported && (
+                  <div role="group" aria-label="Booking history" className="mr-auto inline-flex rounded-full border border-background-200 bg-background-50 p-0.5">
+                    <button
+                      type="button"
+                      aria-pressed={!viewingArchivedBookings}
+                      onClick={() => setShowArchivedBookings(false)}
+                      className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
+                    >
+                      Current bookings
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={viewingArchivedBookings}
+                      onClick={() => setShowArchivedBookings(true)}
+                      className="min-h-9 rounded-full px-3 text-xs font-semibold text-foreground-700 transition hover:bg-primary-50 aria-pressed:bg-primary-100 aria-pressed:text-primary-800"
+                    >
+                      Archived ({archivedCount})
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={reloadBookings}
@@ -349,7 +396,7 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              {!bookingsLoading && !bookingsError && deletableRejectedBookings.length > 0 && (
+              {!bookingsLoading && !bookingsError && !viewingArchivedBookings && deletableRejectedBookings.length > 0 && (
                 <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-background-200 bg-background-100/70 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-foreground-800">
                     <input
@@ -376,21 +423,25 @@ export default function DashboardPage() {
             {bookingError && (
               <p className="mb-4 text-xs text-accent-600 font-label">{bookingError}</p>
             )}
+            {bookingArchiveNotice && (
+              <p role="status" className="mb-4 text-xs text-primary-800 font-label">{bookingArchiveNotice}</p>
+            )}
             {bookingsLoading && <CardSkeleton count={2} className="space-y-3" />}
             {bookingsError && (
               <ErrorState message="Couldn't load bookings and rentals." onRetry={reloadBookings} />
             )}
-            {!bookingsLoading && !bookingsError && bookings.length === 0 && (
+            {!bookingsLoading && !bookingsError && visibleBookings.length === 0 && (
               <div className="rounded-2xl border border-dashed border-secondary-300 bg-background-50/70 p-8 text-center">
                 <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary-100 text-primary-700"><i className="ri-calendar-event-line text-xl" /></span>
                 <p className="text-sm text-foreground-600 font-label mt-2">
-                  No booking or rental requests yet.
+                  {viewingArchivedBookings ? "No archived bookings yet." : "No current booking or rental requests."}
                 </p>
               </div>
             )}
-            {!bookingsLoading && !bookingsError && bookings.length > 0 && (
+            {!bookingsLoading && !bookingsError && visibleBookings.length > 0 && (
               <div className="space-y-3">
-                {bookings.map((booking) => {
+                {visibleBookings.map((booking) => {
+                  const archived = booking.archived === true;
                   const paid = booking.paymentStatus === "paid";
                   const requiresPayment = booking.amountCents > 0;
                   const calendarDownload = bookingCalendarDownload(booking);
@@ -447,7 +498,7 @@ export default function DashboardPage() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          {booking.status === "declined" && booking.paymentStatus !== "paid" && (
+                          {!archived && booking.status === "declined" && booking.paymentStatus !== "paid" && (
                             <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700">
                               <input
                                 type="checkbox"
@@ -487,7 +538,18 @@ export default function DashboardPage() {
                               <i className="ri-calendar-2-line" aria-hidden="true" /> Add to calendar
                             </a>
                           )}
-                          {booking.status === "pending" && (!requiresPayment || paid) && (
+                          {(archived || (booking.status === "confirmed" && booking.canArchive === true)) && (
+                            <button
+                              type="button"
+                              onClick={() => updateBookingArchive(booking, !archived)}
+                              disabled={bookingBusy !== null}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-3 py-2 text-xs font-semibold text-foreground-700 transition hover:border-primary-200 hover:bg-primary-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <i className={archived ? "ri-arrow-go-back-line" : "ri-archive-line"} aria-hidden="true" />
+                              {archived ? "Restore booking" : "Archive booking"}
+                            </button>
+                          )}
+                          {!archived && booking.status === "pending" && (!requiresPayment || paid) && (
                             <button
                               type="button"
                               onClick={() => changeBookingStatus(booking, "confirmed")}
@@ -497,7 +559,7 @@ export default function DashboardPage() {
                               Confirm
                             </button>
                           )}
-                          {booking.status === "pending" && (
+                          {!archived && booking.status === "pending" && (
                             <button
                               type="button"
                               onClick={() => changeBookingStatus(booking, "declined")}
@@ -507,7 +569,7 @@ export default function DashboardPage() {
                               Decline
                             </button>
                           )}
-                          {booking.status === "declined" && (
+                          {!archived && booking.status === "declined" && (
                             <button
                               type="button"
                               onClick={() => deleteBooking(booking)}

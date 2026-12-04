@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.13.4 =
+* Lets listing owners archive and restore confirmed bookings after the appointment ends or the rental checkout date passes.
+* Includes the saved meeting link in the host's appointment confirmation email.
+
 = 2.13.3 =
 * Removes the small text label above customer booking emails and explains when an appointment meeting link will arrive.
 

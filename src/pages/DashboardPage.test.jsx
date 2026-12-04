@@ -1,10 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getMyBookings, getMyListings, setBookingArchived } from "../data/repository";
+import { useAuth } from "../hooks/useAuth";
 import DashboardPage from "./DashboardPage";
 
 vi.mock("../hooks/useAuth", () => ({
-  useAuth: () => ({ isAuthenticated: false }),
+  useAuth: vi.fn(),
 }));
 
 vi.mock("../components/dashboard/VendorProductsPanel", () => ({
@@ -13,7 +15,10 @@ vi.mock("../components/dashboard/VendorProductsPanel", () => ({
 
 vi.mock("../data/repository", async (importOriginal) => ({
   ...await importOriginal(),
-  getMyListings: vi.fn().mockResolvedValue([]),
+  getMyAccountOrders: vi.fn().mockResolvedValue({ orders: [], hasMore: false }),
+  getMyBookings: vi.fn(),
+  getMyListings: vi.fn(),
+  setBookingArchived: vi.fn(),
 }));
 
 function selectSection(hash) {
@@ -22,6 +27,13 @@ function selectSection(hash) {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
 }
+
+beforeEach(() => {
+  vi.mocked(useAuth).mockReset().mockReturnValue({ isAuthenticated: false });
+  vi.mocked(getMyListings).mockReset().mockResolvedValue([]);
+  vi.mocked(getMyBookings).mockReset().mockResolvedValue([]);
+  vi.mocked(setBookingArchived).mockReset();
+});
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
@@ -56,4 +68,78 @@ it("keeps booking tools visible under every dashboard section and provides a ded
   selectSection("#dashboard-overview");
   expect(bookingHeading()).toBeVisible();
   expect(screen.getByRole("heading", { name: "Shop orders" })).toBeVisible();
+});
+
+it("archives only eligible bookings and keeps paid history and payout actions available until restored", async () => {
+  vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.com" });
+  vi.mocked(getMyListings).mockResolvedValue([
+    { id: 7, slug: "sample-listing", title: "Sample Listing", bookingEnabled: false },
+  ]);
+
+  let bookings = [
+    {
+      id: 41,
+      listingTitle: "Sample Listing",
+      name: "Past customer",
+      status: "confirmed",
+      preferredDate: "2020-08-10",
+      preferredTime: "11:00",
+      durationMinutes: 30,
+      archived: false,
+      canArchive: true,
+      paymentStatus: "paid",
+      amountCents: 5000,
+      ownerPayoutAmountCents: 4500,
+      ownerPayoutStatus: "pending",
+    },
+    {
+      id: 42,
+      listingTitle: "Sample Listing",
+      name: "Future customer",
+      status: "confirmed",
+      preferredDate: "2999-08-10",
+      preferredTime: "11:00",
+      durationMinutes: 30,
+      archived: false,
+      canArchive: false,
+    },
+  ];
+  vi.mocked(getMyBookings).mockImplementation(async () => bookings);
+  vi.mocked(setBookingArchived).mockImplementation(async (id, archived) => {
+    bookings = bookings.map((booking) => booking.id === id
+      ? { ...booking, archived, canArchive: !archived }
+      : booking);
+    return { id, archived, canArchive: !archived };
+  });
+
+  selectSection("#bookings-rentals");
+  render(
+    <MemoryRouter initialEntries={["/dashboard#bookings-rentals"]}>
+      <DashboardPage />
+    </MemoryRouter>,
+  );
+
+  const history = await screen.findByRole("group", { name: "Booking history" });
+  expect(within(history).getByRole("button", { name: "Current bookings" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: /future customer/i })).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Archive booking" })).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Archive booking" }));
+  const archived = await within(history).findByRole("button", { name: "Archived (1)" });
+  expect(vi.mocked(setBookingArchived)).toHaveBeenNthCalledWith(1, 41, true);
+  expect(screen.queryByRole("heading", { name: /past customer/i })).not.toBeInTheDocument();
+
+  fireEvent.click(archived);
+  expect(archived).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: /past customer/i })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cash out $45.00" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: /future customer/i })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Restore booking" }));
+  expect(await within(history).findByRole("button", { name: "Archived (0)" })).toBeVisible();
+  expect(vi.mocked(setBookingArchived)).toHaveBeenNthCalledWith(2, 41, false);
+
+  fireEvent.click(within(history).getByRole("button", { name: "Current bookings" }));
+  expect(await screen.findByRole("heading", { name: /past customer/i })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Archive booking" })).toBeVisible();
 });

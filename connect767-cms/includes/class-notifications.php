@@ -1212,14 +1212,20 @@ class C767_Notifications
         }
 
         if ($owner) {
+            $dashboard_url = self::frontend_url('/dashboard');
+            $summary = $is_rental
+                ? sprintf("%s's rental is confirmed from %s to %s.", $name ?: 'A customer', $check_in, $check_out)
+                : sprintf("%s's booking is confirmed for %s at %s.", $name ?: 'A customer', $date ?: 'a date to be arranged', $time ?: 'a time to be arranged');
+            if (!$is_rental && $meeting_url) {
+                $summary .= "\n\nJoin the meeting:\n" . $meeting_url;
+            }
+
             self::send_directory_mail(
                 $owner->user_email,
                 sprintf('Booking confirmed — %s', $listing->post_title),
-                ($is_rental
-                    ? sprintf("%s's rental is confirmed from %s to %s.\n\nView the listing:\n%s\n\nManage it from your dashboard:\n%s", $name ?: 'A customer', $check_in, $check_out, $listing_url, self::frontend_url('/dashboard'))
-                    : sprintf("%s's booking is confirmed for %s at %s.\n\nView the listing:\n%s\n\nManage it from your dashboard:\n%s", $name ?: 'A customer', $date ?: 'a date to be arranged', $time ?: 'a time to be arranged', $listing_url, self::frontend_url('/dashboard'))),
+                sprintf("%s\n\nView the listing:\n%s\n\nManage it from your dashboard:\n%s", $summary, $listing_url, $dashboard_url),
                 self::reply_to($email),
-                ['cta_url' => self::frontend_url('/dashboard'), 'cta_label' => 'Manage booking']
+                ['cta_url' => $dashboard_url, 'cta_label' => 'Manage booking']
             );
         }
     }
