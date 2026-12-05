@@ -6,12 +6,32 @@ const twoDigits = (number) => String(number).padStart(2, "0");
 const hours = Array.from({ length: 12 }, (_, index) => index + 1);
 const minutes = Array.from({ length: 60 }, (_, index) => twoDigits(index));
 
+function parseTime(text) {
+  const match = /^(\d{1,2}):([0-5]\d)\s*(am|pm)?$/i.exec(text.trim());
+  if (!match) return "";
+  const [, hour, minute, period] = match;
+  const hourNumber = Number(hour);
+  if (period && (hourNumber < 1 || hourNumber > 12)) return "";
+  if (hourNumber > 23) return "";
+  const hour24 = period ? hourNumber % 12 + (period.toLowerCase() === "pm" ? 12 : 0) : hourNumber;
+  return `${twoDigits(hour24)}:${minute}`;
+}
+
+function displayTime(value) {
+  if (!value) return "";
+  const [hour, minute] = value.split(":");
+  const hour24 = Number(hour);
+  return `${twoDigits(hour24 % 12 || 12)}:${minute} ${hour24 < 12 ? "AM" : "PM"}`;
+}
+
 export default function BookingTimePicker({ id, value, onChange, "aria-invalid": ariaInvalid, "aria-describedby": ariaDescribedBy }) {
   const [draft, setDraft] = useState(null);
+  const [typedTime, setTypedTime] = useState(null);
   const picker = useRef(null);
   const toggle = useRef(null);
   const isOpen = draft !== null;
   const panelId = `${id}-picker`;
+  const formatHintId = `${id}-format`;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -35,6 +55,7 @@ export default function BookingTimePicker({ id, value, onChange, "aria-invalid":
 
   const apply = () => {
     const hour24 = (draft.hour % 12) + (draft.period === "PM" ? 12 : 0);
+    setTypedTime(null);
     onChange(`${twoDigits(hour24)}:${draft.minute}`);
     close();
   };
@@ -56,14 +77,23 @@ export default function BookingTimePicker({ id, value, onChange, "aria-invalid":
       <div className={`flex min-h-11 items-center gap-1 rounded-lg border bg-background-50 py-1 pl-2.5 pr-1.5 focus-within:ring-2 ${ariaInvalid ? "border-red-500 ring-4 ring-red-100 focus-within:border-red-500 focus-within:ring-red-100" : "border-background-300 focus-within:border-primary-400 focus-within:ring-primary-100"}`}>
         <input
           id={id}
-          type="time"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
+          type="text"
+          placeholder="9:00 AM"
+          value={typedTime ?? displayTime(value)}
+          onChange={(event) => {
+            const text = event.target.value;
+            setTypedTime(text);
+            onChange(parseTime(text));
+          }}
+          onBlur={() => {
+            if (typedTime && parseTime(typedTime)) setTypedTime(null);
+          }}
           aria-invalid={ariaInvalid || undefined}
-          aria-describedby={ariaDescribedBy}
+          aria-describedby={[ariaDescribedBy, formatHintId].filter(Boolean).join(" ")}
           required
-          className="min-w-0 flex-1 bg-transparent text-sm font-label tabular-nums text-foreground-950 outline-none [&::-webkit-calendar-picker-indicator]:hidden"
+          className="min-w-0 flex-1 bg-transparent text-sm font-label tabular-nums text-foreground-950 outline-none"
         />
+        <span id={formatHintId} className="sr-only">Type a time such as 9:00 AM or 14:00, or use the clock picker.</span>
         <button
           ref={toggle}
           type="button"

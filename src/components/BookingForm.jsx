@@ -149,7 +149,7 @@ export default function BookingForm({
     : null;
   const reminderPreferences = selectedPreferences || accountPreferences || availableNotificationConfig?.defaults;
   const configuredTimezone = timezone || notificationConfig?.siteTimezone;
-  const hostTimezone = configuredTimezone || "UTC";
+  const hostTimezone = !configuredTimezone || /^[+-]00:00$/.test(configuredTimezone) ? "UTC" : configuredTimezone;
   const appointmentTimezone = selectedTimezone || hostTimezone;
   useEffect(() => {
     let active = true;
@@ -567,7 +567,8 @@ export default function BookingForm({
                   <BookingTimezoneSelect
                     id="booking-timezone"
                     label="Booking time zone"
-                    defaultLabel="Host time"
+                    defaultLabel={bookingTimeZoneLabel(hostTimezone, appointment?.instant)}
+                    defaultTimezone={hostTimezone}
                     value={selectedTimezone}
                     onChange={changeAppointmentTimezone}
                     disabled={sending || (isLiveApi && !configuredTimezone)}

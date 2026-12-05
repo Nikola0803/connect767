@@ -57,7 +57,7 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue("Host time");
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue(/America\/Dominica/i);
     expect(screen.getByLabelText("Booking time zone")).toHaveAccessibleDescription(/dates and times use America\/Dominica/i);
     fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
 
@@ -84,22 +84,26 @@ describe("BookingForm", () => {
     render(<BookingForm slug="consultation" businessName="Island Consulting" />);
 
     expect(await screen.findByText(/dates and times use America\/Dominica/i)).toBeInTheDocument();
-    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue("Host time");
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue(/America\/Dominica/i);
   });
 
   it("keeps the same appointment when switching zones after entering a date and time", () => {
     render(<BookingForm slug="consultation" businessName="Island Consulting" timezone="+00:00" />);
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue("UTC");
+    expect(screen.getAllByRole("option", { name: "UTC", exact: true })).toHaveLength(1);
     fillFreeAppointment();
-    fireEvent.change(screen.getByLabelText(/preferred time/i), { target: { value: "02:00" } });
+    const time = screen.getByLabelText(/preferred time/i);
+    fireEvent.change(time, { target: { value: "02:00" } });
+    fireEvent.blur(time);
     fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "America/Dominica" } });
 
     expect(screen.getByLabelText(/preferred date/i)).toHaveValue("2030-06-11");
-    expect(screen.getByLabelText(/preferred time/i)).toHaveValue("22:00");
+    expect(time).toHaveValue("10:00 PM");
     expect(screen.getByText(/host time · 2030-06-12 at 02:00 · UTC/i)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Booking time zone"), { target: { value: "" } });
     expect(screen.getByLabelText(/preferred date/i)).toHaveValue("2030-06-12");
-    expect(screen.getByLabelText(/preferred time/i)).toHaveValue("02:00");
+    expect(time).toHaveValue("02:00 AM");
   });
 
   it("uses the host's next-day rate when the customer's appointment crosses midnight", async () => {
@@ -302,10 +306,29 @@ describe("BookingForm", () => {
     fireEvent.click(screen.getByRole("button", { name: period }));
     fireEvent.click(screen.getByRole("button", { name: "Set time" }));
 
-    expect(screen.getByLabelText(/preferred time/i)).toHaveValue(preferredTime);
+    expect(screen.getByLabelText(/preferred time/i)).toHaveValue(`12:03 ${period}`);
     fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
     expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
     expect(submitBooking).toHaveBeenLastCalledWith("consultation", expect.objectContaining({ preferredTime }));
+  });
+
+  it("allows manual time entry without a browser picker", async () => {
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+    fillFreeAppointment();
+    const time = screen.getByLabelText(/preferred time/i);
+    expect(time).toHaveAttribute("type", "text");
+    fireEvent.change(time, { target: { value: "9:65 AM" } });
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+    expect(time).toHaveAttribute("aria-invalid", "true");
+    expect(submitBooking).not.toHaveBeenCalled();
+
+    fireEvent.change(time, { target: { value: "9:05 pm" } });
+    fireEvent.blur(time);
+    expect(time).toHaveValue("09:05 PM");
+    fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(submitBooking).toHaveBeenCalledWith("consultation", expect.objectContaining({ preferredTime: "21:05" }));
   });
 
   it("discards changes when cancelling or pressing Escape and returns focus to the clock", () => {
