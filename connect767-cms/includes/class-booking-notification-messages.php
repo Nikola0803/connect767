@@ -67,7 +67,6 @@ final class C767_Booking_Notification_Messages
         $paid = !$paid_booking || $payment === 'paid';
         $private_details = $status === 'confirmed' && $paid && in_array($event, ['confirmed', 'reminder', 'rescheduled'], true);
         $listing_title = wp_strip_all_tags($listing->post_title);
-        $listing_url = c767_frontend_url('/listings/' . rawurlencode($listing->post_name));
         $location = sanitize_text_field((string) get_post_meta($listing_id, 'location_display', true));
         $heading = self::label($event);
         $subject = $heading . ' — ' . ($owner && $name ? $name : $listing_title);
@@ -121,10 +120,8 @@ final class C767_Booking_Notification_Messages
                 $lines[] = 'Meeting instructions: ' . $instructions;
             }
         }
-        if ($owner && $event === 'confirmed') {
-            $lines[] = ['label' => 'View listing', 'url' => $listing_url];
-        } elseif (!$owner) {
-            $lines[] = 'View listing: ' . $listing_url;
+        if (!$owner) {
+            $lines[] = 'View listing: ' . c767_frontend_url('/listings/' . rawurlencode($listing->post_name));
         }
         if ($owner_profile_email) {
             $client_listing = C767_REST_Bookings::shared_client_listing($id);

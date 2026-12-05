@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.5 =
+* Show the shared customer profile as the only profile link in listing-owner booking emails.
+
 = 2.14.4 =
 * Include the customer’s shared public profile in the listing owner’s booking request email and confirmation.
 

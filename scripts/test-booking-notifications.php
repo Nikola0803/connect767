@@ -70,6 +70,7 @@ $has_inline_link = static function ($html, $label, $url) {
         && html_entity_decode($match[1]) === $url
         && html_entity_decode(trim($match[2])) === $url;
 };
+$has_host_listing = static fn ($html) => str_contains($html, '/listings/queue-test-host') || str_contains($html, 'View listing:');
 update_post_meta($listing, 'booking_enabled', '1');
 update_post_meta($listing, '_c767_booking_timezone', 'America/Dominica');
 $meeting_url = 'https://meet.example.test/room?room=fixture&key=sample';
@@ -115,9 +116,11 @@ $check(count($mail) === 2 && !empty($host_request['html']) && !empty($guest_requ
     && !str_contains($host_request['html'] . $guest_request['html'], 'Sign in before joining.'),
     'both request emails use local mail handoff and omit the private room and instructions');
 $check($has_inline_link($host_request['html'] ?? '', 'View customer profile', $profile_url)
+    && !$has_host_listing($host_request['html'] ?? '')
+    && $has_inline_link($guest_request['html'] ?? '', 'View listing', $listing_url)
     && !str_contains($guest_request['html'] ?? '', '/listings/queue-test-customer')
     && !str_contains($guest_request['html'] ?? '', 'View customer profile:'),
-    'the opted-in customer profile is linked only in the owner request email');
+    'the owner request links the shared customer profile and the customer request links the host listing');
 $request('GET', $path . '/manage', 404, [], $owner);
 $request('POST', $path . '/status', 404, ['status' => 'confirmed'], $customer);
 
@@ -143,15 +146,17 @@ $ical = $host['calendar'][0] ?? '';
 $check(count($confirmation) === 2 && str_contains($host['subject'] ?? '', 'Booking confirmed — Fixture Customer')
     && preg_match('~<h1\b[^>]*>\s*Booking confirmed\s*</h1>~i', $host['html'] ?? '') === 1
     && $has_inline_link($host['html'] ?? '', 'View customer profile', $profile_url)
-    && $has_inline_link($host['html'] ?? '', 'View listing', $listing_url)
+    && !$has_host_listing($host['html'] ?? '')
     && $has_inline_link($host['html'] ?? '', 'Join meeting', $meeting_url)
     && str_contains($host['html'] ?? '', 'Sign in before joining.')
     && str_contains($ical, 'UID:connect767-booking-' . $booking_id . '@connect767.com')
     && !str_contains($ical, 'token=')
     && str_contains($host['html'] ?? '', '>Add to Google Calendar</a>')
     && str_contains($host['html'] ?? '', '>Add to Outlook</a>'), 'both confirmation emails hand off, and the owner receives their meeting, customer profile and labeled, token-free calendar');
-$check(!empty($guest['html']) && !str_contains($guest['html'], '/listings/queue-test-customer'),
-    'customer confirmation omits the shared customer profile');
+$check($has_inline_link($guest['html'] ?? '', 'View listing', $listing_url)
+    && !str_contains($guest['html'] ?? '', '/listings/queue-test-customer')
+    && !str_contains($guest['html'] ?? '', 'View customer profile:'),
+    'customer confirmation links the host listing and omits the shared customer profile');
 $check((bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'email', 'status' => 'sent'])
     && (bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'in_app', 'status' => 'delivered']),
     'email handoff is sent and the separate in-app store records delivery');
@@ -227,8 +232,8 @@ $unshared_request = array_values(array_filter($mail, static function ($message) 
         && str_contains($message['subject'], 'Booking request received — Fixture Customer Without Profile Sharing');
 }))[0]['html'] ?? '';
 $check($unshared_request !== '' && !str_contains($unshared_request, '/listings/queue-test-customer')
-    && !str_contains($unshared_request, 'View customer profile:'),
-    'owner request omits the customer profile when the customer did not share it');
+    && !str_contains($unshared_request, 'View customer profile:') && !$has_host_listing($unshared_request),
+    'owner request omits both listing links when the customer did not share a profile');
 $request('POST', '/bookings/' . $unshared_booking['id'] . '/status', 200, ['status' => 'confirmed'], $owner);
 C767_Booking_Notification_Queue::run();
 $unshared_confirmation = array_values(array_filter($mail, static function ($message) {
@@ -237,5 +242,5 @@ $unshared_confirmation = array_values(array_filter($mail, static function ($mess
 }))[0]['html'] ?? '';
 $check($has_inline_link($unshared_confirmation, 'Join meeting', $meeting_url)
     && !str_contains($unshared_confirmation, '/listings/queue-test-customer')
-    && !str_contains($unshared_confirmation, 'View customer profile:'),
-    'owner receives the meeting link but no customer profile link when the customer did not share it');
+    && !str_contains($unshared_confirmation, 'View customer profile:') && !$has_host_listing($unshared_confirmation),
+    'owner receives the meeting link and no listing links when the customer did not share a profile');
