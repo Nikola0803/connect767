@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.4 =
+* Include the customer’s shared public profile in the listing owner’s booking request email and confirmation.
+
+= 2.14.3 =
+* Restore the listing owner's booking confirmation layout with inline meeting, listing, and shared customer profile links.
+
 = 2.14.2 =
 * Always provide the WordPress site time zone to the public booking form as a safe fallback when a listing-specific zone is unavailable.
 * Prevent the booking card from displaying a generic time-zone placeholder.

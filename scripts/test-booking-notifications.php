@@ -62,9 +62,18 @@ $make_listing = static function ($slug, $owner, $title) {
 };
 $listing = $make_listing('queue-test-host', $owner, 'Fixture Appointment');
 $profile = $make_listing('queue-test-customer', $customer, 'Fixture Customer Profile');
+$profile_url = c767_frontend_url('/listings/queue-test-customer');
+$listing_url = c767_frontend_url('/listings/queue-test-host');
+$has_inline_link = static function ($html, $label, $url) {
+    $pattern = '~' . preg_quote($label . ':', '~') . '\s*<a\b[^>]*\bhref="([^"]+)"[^>]*>([^<]+)</a>~i';
+    return preg_match($pattern, $html, $match) === 1
+        && html_entity_decode($match[1]) === $url
+        && html_entity_decode(trim($match[2])) === $url;
+};
 update_post_meta($listing, 'booking_enabled', '1');
 update_post_meta($listing, '_c767_booking_timezone', 'America/Dominica');
-update_post_meta($listing, 'booking_meeting_url', 'https://meet.example.test/room');
+$meeting_url = 'https://meet.example.test/room?room=fixture&key=sample';
+update_post_meta($listing, 'booking_meeting_url', $meeting_url);
 update_post_meta($listing, 'booking_meeting_instructions', 'Sign in before joining.');
 update_post_meta($listing, 'location_display', 'Roseau, Dominica');
 $request('POST', '/listings/' . $listing . '/booking-notifications', 200, ['preferences' => [
@@ -99,7 +108,16 @@ $pick = static function ($rows, $criteria) {
 
 $check(count($pick($jobs(), ['event' => 'requested'])) >= 2 && !$pick($jobs(), ['event' => 'reminder']), 'only request messages are queued while approval is pending');
 C767_Booking_Notification_Queue::run();
-$check(count($mail) === 2 && !str_contains($mail[1]['html'], 'meet.example.test'), 'request emails use local mail handoff and omit the private room');
+$host_request = array_values(array_filter($mail, static fn ($message) => in_array('owner@example.test', (array) $message['to'], true)))[0] ?? [];
+$guest_request = array_values(array_filter($mail, static fn ($message) => in_array('customer@example.test', (array) $message['to'], true)))[0] ?? [];
+$check(count($mail) === 2 && !empty($host_request['html']) && !empty($guest_request['html'])
+    && !str_contains($host_request['html'] . $guest_request['html'], 'meet.example.test')
+    && !str_contains($host_request['html'] . $guest_request['html'], 'Sign in before joining.'),
+    'both request emails use local mail handoff and omit the private room and instructions');
+$check($has_inline_link($host_request['html'] ?? '', 'View customer profile', $profile_url)
+    && !str_contains($guest_request['html'] ?? '', '/listings/queue-test-customer')
+    && !str_contains($guest_request['html'] ?? '', 'View customer profile:'),
+    'the opted-in customer profile is linked only in the owner request email');
 $request('GET', $path . '/manage', 404, [], $owner);
 $request('POST', $path . '/status', 404, ['status' => 'confirmed'], $customer);
 
@@ -120,15 +138,20 @@ $check(count($pick($customer_jobs, ['event' => 'reminder', 'channel' => 'email',
 C767_Booking_Notification_Queue::run();
 $confirmation = array_values(array_filter($mail, static fn ($message) => str_contains($message['subject'], 'Booking confirmed')));
 $host = array_values(array_filter($confirmation, static fn ($message) => in_array('owner@example.test', (array) $message['to'], true)))[0] ?? [];
+$guest = array_values(array_filter($confirmation, static fn ($message) => in_array('customer@example.test', (array) $message['to'], true)))[0] ?? [];
 $ical = $host['calendar'][0] ?? '';
-$check(count($confirmation) === 2 && str_contains($host['html'] ?? '', 'Booking confirmed — Fixture Customer')
-    && str_contains($host['html'] ?? '', '/listings/queue-test-customer')
-    && str_contains($host['html'] ?? '', 'https://meet.example.test/room')
+$check(count($confirmation) === 2 && str_contains($host['subject'] ?? '', 'Booking confirmed — Fixture Customer')
+    && preg_match('~<h1\b[^>]*>\s*Booking confirmed\s*</h1>~i', $host['html'] ?? '') === 1
+    && $has_inline_link($host['html'] ?? '', 'View customer profile', $profile_url)
+    && $has_inline_link($host['html'] ?? '', 'View listing', $listing_url)
+    && $has_inline_link($host['html'] ?? '', 'Join meeting', $meeting_url)
     && str_contains($host['html'] ?? '', 'Sign in before joining.')
     && str_contains($ical, 'UID:connect767-booking-' . $booking_id . '@connect767.com')
     && !str_contains($ical, 'token=')
     && str_contains($host['html'] ?? '', '>Add to Google Calendar</a>')
     && str_contains($host['html'] ?? '', '>Add to Outlook</a>'), 'both confirmation emails hand off, and the owner receives their meeting, customer profile and labeled, token-free calendar');
+$check(!empty($guest['html']) && !str_contains($guest['html'], '/listings/queue-test-customer'),
+    'customer confirmation omits the shared customer profile');
 $check((bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'email', 'status' => 'sent'])
     && (bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'in_app', 'status' => 'delivered']),
     'email handoff is sent and the separate in-app store records delivery');
@@ -192,3 +215,27 @@ $request('POST', $first_path . '/reschedule', 409, $dates(18), $owner);
 $moved = $request('POST', $first_path . '/reschedule', 200, $dates(22), $owner);
 $check($moved['allDay'] && $moved['checkIn'] === $dates(22)['checkIn'] && $moved['checkOut'] === $dates(22)['checkOut']
     && $moved['startUtc'] !== $first['startUtc'], 'rental reschedule rejects occupied and changed-price dates and updates the same-price date-only stay');
+
+$without_profile = $submission;
+unset($without_profile['clientListingId']);
+$without_profile['name'] = 'Fixture Customer Without Profile Sharing';
+$without_profile['preferredDate'] = $local->modify('+3 days')->format('Y-m-d');
+$unshared_booking = $request('POST', '/listings/queue-test-host/bookings', 200, $without_profile, $customer);
+C767_Booking_Notification_Queue::run();
+$unshared_request = array_values(array_filter($mail, static function ($message) {
+    return in_array('owner@example.test', (array) $message['to'], true)
+        && str_contains($message['subject'], 'Booking request received — Fixture Customer Without Profile Sharing');
+}))[0]['html'] ?? '';
+$check($unshared_request !== '' && !str_contains($unshared_request, '/listings/queue-test-customer')
+    && !str_contains($unshared_request, 'View customer profile:'),
+    'owner request omits the customer profile when the customer did not share it');
+$request('POST', '/bookings/' . $unshared_booking['id'] . '/status', 200, ['status' => 'confirmed'], $owner);
+C767_Booking_Notification_Queue::run();
+$unshared_confirmation = array_values(array_filter($mail, static function ($message) {
+    return in_array('owner@example.test', (array) $message['to'], true)
+        && str_contains($message['subject'], 'Booking confirmed — Fixture Customer Without Profile Sharing');
+}))[0]['html'] ?? '';
+$check($has_inline_link($unshared_confirmation, 'Join meeting', $meeting_url)
+    && !str_contains($unshared_confirmation, '/listings/queue-test-customer')
+    && !str_contains($unshared_confirmation, 'View customer profile:'),
+    'owner receives the meeting link but no customer profile link when the customer did not share it');

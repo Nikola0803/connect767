@@ -58,6 +58,7 @@ final class C767_Booking_Notification_Messages
             return 'recipient_unavailable';
         }
         $name = (string) get_post_meta($id, 'name', true);
+        $owner_profile_email = $owner && in_array($event, ['requested', 'awaiting_payment', 'confirmed'], true);
         $owner_user = get_userdata((int) $listing->post_author);
         $recipient_name = $owner ? ($owner_user->display_name ?? 'there') : ($name ?: 'there');
         $status = get_post_meta($id, 'status', true);
@@ -112,19 +113,27 @@ final class C767_Booking_Notification_Messages
             $meeting = esc_url_raw((string) get_post_meta($listing_id, 'booking_meeting_url', true), ['https']);
             $instructions = sanitize_textarea_field((string) get_post_meta($listing_id, 'booking_meeting_instructions', true));
             if ($meeting) {
-                $lines[] = 'Join meeting: ' . $meeting;
+                $lines[] = $owner_profile_email
+                    ? ['label' => 'Join meeting', 'url' => $meeting]
+                    : 'Join meeting: ' . $meeting;
             }
             if ($instructions) {
                 $lines[] = 'Meeting instructions: ' . $instructions;
             }
         }
         if ($owner && $event === 'confirmed') {
-            $client_listing = C767_REST_Bookings::shared_client_listing($id);
-            if ($client_listing && $client_listing->post_name !== '') {
-                $lines[] = 'View customer listing: ' . c767_frontend_url('/listings/' . rawurlencode($client_listing->post_name));
-            }
+            $lines[] = ['label' => 'View listing', 'url' => $listing_url];
         } elseif (!$owner) {
             $lines[] = 'View listing: ' . $listing_url;
+        }
+        if ($owner_profile_email) {
+            $client_listing = C767_REST_Bookings::shared_client_listing($id);
+            if ($client_listing) {
+                $lines[] = [
+                    'label' => 'View customer profile',
+                    'url' => c767_frontend_url('/listings/' . rawurlencode($client_listing->post_name)),
+                ];
+            }
         }
         if ($event === 'reminder') {
             $lines[] = '';
@@ -147,27 +156,50 @@ final class C767_Booking_Notification_Messages
             }
         }
         $args = [
-            'heading' => $owner && $name && $event === 'confirmed' ? 'Booking confirmed — ' . $name : $heading,
+            'heading' => $heading,
             'cta_url' => $manage, 'cta_label' => 'Manage booking',
             'attachments' => $ics ? [$ics] : [],
             'show_brand_label' => false,
             'secondary_links' => $calendar_links,
+            'html' => $owner_profile_email,
         ];
         $footer = (string) get_option('c767_booking_notification_email_footer', '');
         if ($footer !== '') {
             $lines[] = '';
             $lines[] = $footer;
         }
-        $lines[] = '';
-        $lines[] = '__C767_FAVICON__';
         try {
-            return C767_Notifications::send_branded_mail($email, $subject, implode("\n", $lines), [], $args) ? 'sent' : 'retry';
+            if ($owner_profile_email) {
+                $body = self::owner_booking_email_body($lines);
+            } else {
+                $lines[] = '';
+                $lines[] = '__C767_FAVICON__';
+                $body = implode("\n", $lines);
+            }
+            return C767_Notifications::send_branded_mail($email, $subject, $body, [], $args) ? 'sent' : 'retry';
         } finally {
             if ($ics) {
                 wp_delete_file($ics);
                 rmdir(dirname($ics));
             }
         }
+    }
+
+    private static function owner_booking_email_body($lines)
+    {
+        $html = [];
+        foreach ($lines as $line) {
+            if (is_string($line)) {
+                $html[] = make_clickable(esc_html($line));
+                continue;
+            }
+            $href = esc_url($line['url'], ['http', 'https']);
+            if ($href) {
+                $html[] = esc_html($line['label']) . ': <a href="' . $href . '" style="word-break:break-word;">'
+                    . esc_html($line['url']) . '</a>';
+            }
+        }
+        return nl2br(implode("\n", $html));
     }
 
     private static function intro($event, $owner, $name, $listing)
