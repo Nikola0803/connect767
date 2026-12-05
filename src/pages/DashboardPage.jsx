@@ -498,8 +498,8 @@ export default function DashboardPage() {
                       id={`booking-${booking.id}`}
                       className="scroll-mt-24 rounded-xl border border-background-200/70 bg-background-50 p-4 sm:p-5"
                     >
-                      <div className="flex flex-col lg:flex-row lg:items-start gap-4">
-                        <div className="flex-1 min-w-0">
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-4">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
                           <div className="flex flex-wrap items-center gap-2 mb-2">
                             <h3 className="font-heading text-base font-medium text-foreground-950">
                               {booking.name} · {booking.listingTitle}
@@ -546,7 +546,7 @@ export default function DashboardPage() {
                             </div>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
                           {!archived && booking.status === "declined" && booking.paymentStatus !== "paid" && (
                             <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700">
                               <input
@@ -573,7 +573,7 @@ export default function DashboardPage() {
                           {booking.status === "confirmed" && booking.meetingInstructions && (
                             <div className="w-full rounded-lg border border-primary-100 bg-primary-50/70 px-3 py-2.5">
                               <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-primary-800">Meeting instructions</p>
-                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-foreground-700 font-label">
+                              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-foreground-700 font-label [overflow-wrap:anywhere]">
                                 {booking.meetingInstructions}
                               </p>
                             </div>

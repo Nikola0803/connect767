@@ -96,3 +96,45 @@ test("an owner manages listing reminders and reschedules a booking across respon
   await expect(page.getByText("2099-08-12", { exact: true })).toBeVisible();
   await expectReflow(page, "booking after reschedule");
 });
+
+test("expanded calendar actions leave room for booking details on wide and narrow screens", async ({ page }) => {
+  const user = { id: 42, name: "Booking Owner", email: "owner@example.test" };
+  const meetingUrl = `https://example.test/meet/${"a".repeat(180)}`;
+  const booking = {
+    id: 61, name: "Test Attendee", listingTitle: "Meeting Studio", status: "confirmed",
+    preferredDate: "2099-08-11", preferredTime: "10:00", timezone: "America/Dominica",
+    startUtc: "2099-08-11T14:00:00Z", endUtc: "2099-08-11T14:30:00Z",
+    durationMinutes: 30, canCancel: true, canReschedule: true,
+    notes: "A quick chat about the upcoming appointment.",
+    meetingUrl, meetingInstructions: `Join at this link:\n${meetingUrl}`,
+  };
+  await page.addInitScript((account) => {
+    if (location.hostname !== "127.0.0.1") return;
+    localStorage.setItem("c767_auth_token", "owner-browser-fixture-token");
+    localStorage.setItem("c767_auth_user", JSON.stringify(account));
+  }, user);
+  await mockCms(page, {
+    "GET /connect767/v1/auth/me": { user },
+    "GET /connect767/v1/account/state": {},
+    "GET /connect767/v1/listings/mine": [],
+    "GET /connect767/v1/bookings/mine": [booking],
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openRoute(page, mockCmsUrl + "/dashboard#bookings-rentals", /Bookings & rentals/i);
+  const card = page.locator("#booking-61");
+  const heading = card.getByRole("heading", { name: "Test Attendee · Meeting Studio" });
+  await card.getByText("Add to calendar", { exact: true }).click();
+
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(heading).toBeVisible();
+    await expect(card.getByText(booking.notes)).toBeVisible();
+    await expect(card.getByRole("link", { name: "Google Calendar", exact: true })).toBeVisible();
+    await expect(card.getByRole("link", { name: "Outlook", exact: true })).toBeVisible();
+    await expect(card.getByRole("link", { name: "Apple Calendar / Download ICS", exact: true })).toBeVisible();
+    expect((await heading.boundingBox()).width).toBeGreaterThan(120);
+    expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await expectReflow(page, `expanded calendar at ${width}px`);
+  }
+});
