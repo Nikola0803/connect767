@@ -57,7 +57,8 @@ describe("BookingForm", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue(/host time · America\/Dominica/i);
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue("Host time");
+    expect(screen.getByLabelText("Booking time zone")).toHaveAccessibleDescription(/dates and times use America\/Dominica/i);
     fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
 
     expect(screen.getByText(/review the highlighted fields/i)).toBeInTheDocument();
@@ -82,8 +83,8 @@ describe("BookingForm", () => {
 
     render(<BookingForm slug="consultation" businessName="Island Consulting" />);
 
-    const hostOption = await screen.findByRole("option", { name: /host time · America\/Dominica/i });
-    expect(hostOption.selected).toBe(true);
+    expect(await screen.findByText(/dates and times use America\/Dominica/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Booking time zone")).toHaveDisplayValue("Host time");
   });
 
   it("keeps the same appointment when switching zones after entering a date and time", () => {

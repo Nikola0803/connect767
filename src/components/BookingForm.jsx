@@ -488,28 +488,6 @@ export default function BookingForm({
                 <Input id="booking-phone" name="phone" type="tel" autoComplete="tel" value={form.phone} onChange={update("phone")} placeholder="+1 (767) 555-0100" required />
               </FormField>
             </div>
-            {!isRental && (
-              <div className="rounded-lg bg-primary-50 px-3.5 py-3">
-                <BookingTimezoneSelect
-                  id="booking-timezone"
-                  label="Booking time zone"
-                  defaultLabel={`Host time · ${bookingTimeZoneLabel(hostTimezone)}`}
-                  value={selectedTimezone}
-                  onChange={changeAppointmentTimezone}
-                  disabled={sending || (isLiveApi && !configuredTimezone)}
-                  describedBy="booking-timezone-note"
-                />
-                <p id="booking-timezone-note" className="mt-2 text-xs text-foreground-700">
-                  Dates and times below use this time zone.
-                  {usesOtherTimezone && variablePricing && " Your rate follows the host’s date."}
-                </p>
-                {usesOtherTimezone && appointment?.status === "valid" && (
-                  <p className="mt-1 text-xs font-semibold text-primary-900" aria-live="polite">
-                    Host time · {appointment.date} at {appointment.time} · {bookingTimeZoneLabel(hostTimezone, appointment.instant)}
-                  </p>
-                )}
-              </div>
-            )}
             <BookingPriceCalendar
               basePriceCents={priceCents}
               rules={normalizedRules}
@@ -562,27 +540,53 @@ export default function BookingForm({
                   required
                 />
               </FormField>
-            </div> : <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
-              <FormField label="Preferred date" htmlFor="booking-date" required error={fieldErrors.preferredDate}>
-                <Input id="booking-date" type="date" min={bookingToday} value={form.preferredDate} onChange={update("preferredDate")} aria-describedby="booking-timezone-note" required />
-              </FormField>
-              <FormField label="Preferred time" htmlFor="booking-time" required error={fieldErrors.preferredTime}>
-                <BookingTimePicker
-                  id="booking-time"
-                  value={form.preferredTime}
-                  onChange={(preferredTime) => setFieldValue("preferredTime", preferredTime)}
-                  aria-describedby="booking-timezone-note"
-                />
-              </FormField>
-              <FormField label="Meeting length" htmlFor="booking-duration" required>
-                <Select id="booking-duration" value={form.durationMinutes} onChange={update("durationMinutes")} required>
-                  {Array.from(
-                    { length: Math.floor((Math.max(Number(durationMinutes), Number(maxDurationMinutes)) - Number(durationMinutes)) / 15) + 1 },
-                    (_, index) => Number(durationMinutes) + index * 15,
-                  ).map((minutes) => <option key={minutes} value={minutes}>{formatDuration(minutes)}</option>)}
-                </Select>
-              </FormField>
-            </div>}
+            </div> : (
+              <>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
+                  <FormField label="Preferred date" htmlFor="booking-date" required error={fieldErrors.preferredDate}>
+                    <Input id="booking-date" type="date" min={bookingToday} value={form.preferredDate} onChange={update("preferredDate")} aria-describedby="booking-timezone-note" required />
+                  </FormField>
+                  <FormField label="Preferred time" htmlFor="booking-time" required error={fieldErrors.preferredTime}>
+                    <BookingTimePicker
+                      id="booking-time"
+                      value={form.preferredTime}
+                      onChange={(preferredTime) => setFieldValue("preferredTime", preferredTime)}
+                      aria-describedby="booking-timezone-note"
+                    />
+                  </FormField>
+                </div>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
+                  <FormField label="Meeting length" htmlFor="booking-duration" required>
+                    <Select id="booking-duration" value={form.durationMinutes} onChange={update("durationMinutes")} required>
+                      {Array.from(
+                        { length: Math.floor((Math.max(Number(durationMinutes), Number(maxDurationMinutes)) - Number(durationMinutes)) / 15) + 1 },
+                        (_, index) => Number(durationMinutes) + index * 15,
+                      ).map((minutes) => <option key={minutes} value={minutes}>{formatDuration(minutes)}</option>)}
+                    </Select>
+                  </FormField>
+                  <BookingTimezoneSelect
+                    id="booking-timezone"
+                    label="Booking time zone"
+                    defaultLabel="Host time"
+                    value={selectedTimezone}
+                    onChange={changeAppointmentTimezone}
+                    disabled={sending || (isLiveApi && !configuredTimezone)}
+                    describedBy="booking-timezone-note"
+                  />
+                </div>
+                <div className="space-y-1 rounded-lg bg-primary-50 px-3 py-2 text-xs [overflow-wrap:anywhere]" aria-live="polite">
+                  <p id="booking-timezone-note" className="text-foreground-700">
+                    Dates and times use {bookingTimeZoneLabel(appointmentTimezone, appointment?.instant)}.
+                    {usesOtherTimezone && variablePricing && " Your rate follows the host’s date."}
+                  </p>
+                  {usesOtherTimezone && appointment?.status === "valid" && (
+                    <p className="font-semibold text-primary-900">
+                      Host time · {appointment.date} at {appointment.time} · {bookingTimeZoneLabel(hostTimezone, appointment.instant)}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
             {isRental && units > 0 && (
               <div className="flex items-center justify-between rounded-lg bg-primary-50 px-4 py-3 text-sm font-label">
                 <span>{formatStayRange(form.checkIn, form.checkOut)} · {units} {unitLabel} · rates shown on calendar</span>

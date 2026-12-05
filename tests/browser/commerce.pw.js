@@ -18,6 +18,14 @@ const product = {
   ],
 };
 const address = { address1: "100 Test Street", address2: "", city: "Test City", state: "NY", postcode: "10001", country: "US" };
+const bookingListing = {
+  id: 200,
+  slug: "mobile-audit-booking",
+  title: { rendered: "Mobile Audit Booking" },
+  content: { rendered: "Synthetic booking profile" },
+  booking_timezone: "+00:00",
+  meta: { booking_enabled: true, booking_type: "appointment" },
+};
 
 test("a product variation reaches the cart, address verification, coupon and local-order screens", async ({ page }, testInfo) => {
   let order;
@@ -92,16 +100,9 @@ test("a product variation reaches the cart, address verification, coupon and loc
 });
 
 test("the booking clock sends an exact afternoon time through the normal form", async ({ page }) => {
-  const listing = {
-    id: 200,
-    slug: "mobile-audit-booking",
-    title: { rendered: "Mobile Audit Booking" },
-    content: { rendered: "Synthetic booking profile" },
-    meta: { booking_enabled: true, booking_type: "appointment" },
-  };
   let booking;
   await mockCms(page, {
-    "GET /wp/v2/listing": [listing],
+    "GET /wp/v2/listing": [bookingListing],
     "POST /connect767/v1/listings/mobile-audit-booking/bookings": (request) => {
       booking = request.postDataJSON();
       return { bookingId: 450, paymentRequired: false };
@@ -121,4 +122,32 @@ test("the booking clock sends an exact afternoon time through the normal form", 
   await page.getByRole("button", { name: /Send booking request/i }).click();
   await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
   expect(booking).toMatchObject({ preferredTime: "15:03", preferredDate: "2030-06-12" });
+});
+
+test("the booking time zone and meeting length share a row and reflow on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockCms(page, { "GET /wp/v2/listing": [bookingListing] });
+  await openRoute(page, mockCmsUrl + "/listings/mobile-audit-booking", /Mobile Audit Booking/);
+
+  const length = page.getByRole("combobox", { name: "Meeting length" });
+  const zone = page.getByRole("combobox", { name: "Booking time zone" });
+  await expect(length).toBeVisible();
+  await expect(zone).toBeVisible();
+
+  const wideLength = await length.boundingBox();
+  const wideZone = await zone.boundingBox();
+  expect(Math.abs(wideLength.y - wideZone.y)).toBeLessThanOrEqual(1);
+  expect(wideZone.x).toBeGreaterThan(wideLength.x + wideLength.width);
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  const narrowLength = await length.boundingBox();
+  const narrowZone = await zone.boundingBox();
+  expect(narrowZone.y).toBeGreaterThan(narrowLength.y + narrowLength.height);
+
+  await length.selectOption("45");
+  await zone.selectOption("America/Dominica");
+  await expect(length).toHaveValue("45");
+  await expect(zone).toHaveValue("America/Dominica");
+  await expect(page.getByText(/Dates and times use America\/Dominica/)).toBeVisible();
+  await expectReflow(page, "appointment controls on a narrow viewport");
 });
