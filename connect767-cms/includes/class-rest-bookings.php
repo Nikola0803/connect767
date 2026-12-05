@@ -798,6 +798,7 @@ class C767_Rest_Bookings
             'id' => $booking_id,
             'bookingId' => $booking_id,
             'status' => 'pending',
+            'customerProfileShared' => $client_listing_reference !== null && self::shared_client_listing($booking_id) !== null,
             'paymentRequired' => $amount_cents > 0,
             'amountCents' => $amount_cents,
             'platformFeePercent' => $amount_cents > 0 ? self::PLATFORM_FEE_PERCENT : 0,

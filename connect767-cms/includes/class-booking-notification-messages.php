@@ -58,7 +58,6 @@ final class C767_Booking_Notification_Messages
             return 'recipient_unavailable';
         }
         $name = (string) get_post_meta($id, 'name', true);
-        $owner_profile_email = $owner && in_array($event, ['requested', 'awaiting_payment', 'confirmed'], true);
         $owner_user = get_userdata((int) $listing->post_author);
         $recipient_name = $owner ? ($owner_user->display_name ?? 'there') : ($name ?: 'there');
         $status = get_post_meta($id, 'status', true);
@@ -112,7 +111,7 @@ final class C767_Booking_Notification_Messages
             $meeting = esc_url_raw((string) get_post_meta($listing_id, 'booking_meeting_url', true), ['https']);
             $instructions = sanitize_textarea_field((string) get_post_meta($listing_id, 'booking_meeting_instructions', true));
             if ($meeting) {
-                $lines[] = $owner_profile_email
+                $lines[] = $owner
                     ? ['label' => 'Join meeting', 'url' => $meeting]
                     : 'Join meeting: ' . $meeting;
             }
@@ -122,14 +121,15 @@ final class C767_Booking_Notification_Messages
         }
         if (!$owner) {
             $lines[] = 'View listing: ' . c767_frontend_url('/listings/' . rawurlencode($listing->post_name));
-        }
-        if ($owner_profile_email) {
+        } else {
             $client_listing = C767_REST_Bookings::shared_client_listing($id);
             if ($client_listing) {
                 $lines[] = [
                     'label' => 'View customer profile',
                     'url' => c767_frontend_url('/listings/' . rawurlencode($client_listing->post_name)),
                 ];
+            } else {
+                $lines[] = 'Customer profile: No shared public listing is available.';
             }
         }
         if ($event === 'reminder') {
@@ -158,7 +158,7 @@ final class C767_Booking_Notification_Messages
             'attachments' => $ics ? [$ics] : [],
             'show_brand_label' => false,
             'secondary_links' => $calendar_links,
-            'html' => $owner_profile_email,
+            'html' => $owner,
         ];
         $footer = (string) get_option('c767_booking_notification_email_footer', '');
         if ($footer !== '') {
@@ -166,7 +166,7 @@ final class C767_Booking_Notification_Messages
             $lines[] = $footer;
         }
         try {
-            if ($owner_profile_email) {
+            if ($owner) {
                 $body = self::owner_booking_email_body($lines);
             } else {
                 $lines[] = '';

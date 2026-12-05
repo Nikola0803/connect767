@@ -71,6 +71,7 @@ $has_inline_link = static function ($html, $label, $url) {
         && html_entity_decode(trim($match[2])) === $url;
 };
 $has_host_listing = static fn ($html) => str_contains($html, '/listings/queue-test-host') || str_contains($html, 'View listing:');
+$unshared_profile_notice = 'Customer profile: No shared public listing is available.';
 update_post_meta($listing, 'booking_enabled', '1');
 update_post_meta($listing, '_c767_booking_timezone', 'America/Dominica');
 $meeting_url = 'https://meet.example.test/room?room=fixture&key=sample';
@@ -88,6 +89,7 @@ $submission = [
     'notificationPreferences' => ['enabled' => true, 'intervals' => [10080, 37, 15], 'channels' => ['email', 'in_app']],
 ];
 $result = $request('POST', '/listings/queue-test-host/bookings', 200, $submission, $customer);
+$check(($result['customerProfileShared'] ?? null) === true, 'booking submission confirms that the opted-in public profile was shared');
 $booking_id = $result['id'];
 $path = '/bookings/' . $booking_id;
 $jobs = static function ($audience = '') use ($wpdb, $table, $booking_id) {
@@ -119,7 +121,8 @@ $check($has_inline_link($host_request['html'] ?? '', 'View customer profile', $p
     && !$has_host_listing($host_request['html'] ?? '')
     && $has_inline_link($guest_request['html'] ?? '', 'View listing', $listing_url)
     && !str_contains($guest_request['html'] ?? '', '/listings/queue-test-customer')
-    && !str_contains($guest_request['html'] ?? '', 'View customer profile:'),
+    && !str_contains($guest_request['html'] ?? '', 'View customer profile:')
+    && !str_contains($guest_request['html'] ?? '', $unshared_profile_notice),
     'the owner request links the shared customer profile and the customer request links the host listing');
 $request('GET', $path . '/manage', 404, [], $owner);
 $request('POST', $path . '/status', 404, ['status' => 'confirmed'], $customer);
@@ -155,11 +158,43 @@ $check(count($confirmation) === 2 && str_contains($host['subject'] ?? '', 'Booki
     && str_contains($host['html'] ?? '', '>Add to Outlook</a>'), 'both confirmation emails hand off, and the owner receives their meeting, customer profile and labeled, token-free calendar');
 $check($has_inline_link($guest['html'] ?? '', 'View listing', $listing_url)
     && !str_contains($guest['html'] ?? '', '/listings/queue-test-customer')
-    && !str_contains($guest['html'] ?? '', 'View customer profile:'),
+    && !str_contains($guest['html'] ?? '', 'View customer profile:')
+    && !str_contains($guest['html'] ?? '', $unshared_profile_notice),
     'customer confirmation links the host listing and omits the shared customer profile');
 $check((bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'email', 'status' => 'sent'])
     && (bool) $pick($jobs(), ['event' => 'confirmed', 'channel' => 'in_app', 'status' => 'delivered']),
     'email handoff is sent and the separate in-app store records delivery');
+
+$followup_schedule = C767_REST_Bookings::notification_schedule($booking_id);
+$render_followup = static function ($event, $audience) use (&$mail, $booking_id, $followup_schedule) {
+    $index = count($mail);
+    $recipient = $audience === 'owner' ? 'owner@example.test' : 'customer@example.test';
+    $state = C767_Booking_Notification_Messages::send([
+        'booking_id' => $booking_id, 'event' => $event, 'audience' => $audience,
+        'channel' => 'email', 'due_at' => time(),
+    ], $recipient, $followup_schedule, null);
+    return $state === 'sent' && count($mail) === $index + 1 ? $mail[$index]['html'] : '';
+};
+foreach (['reminder', 'rescheduled', 'payment_received'] as $event) {
+    $owner_followup = $render_followup($event, 'owner');
+    $customer_followup = $render_followup($event, 'customer');
+    $check($has_inline_link($owner_followup, 'View customer profile', $profile_url)
+        && !$has_host_listing($owner_followup)
+        && !str_contains($owner_followup, $unshared_profile_notice)
+        && $has_inline_link($customer_followup, 'View listing', $listing_url)
+        && !str_contains($customer_followup, '/listings/queue-test-customer')
+        && !str_contains($customer_followup, 'View customer profile:')
+        && !str_contains($customer_followup, $unshared_profile_notice),
+        $event . ' links the shared profile to the owner and the host listing to the customer');
+}
+$protected_profile = wp_update_post(['ID' => $profile, 'post_password' => 'fixture-only'], true);
+$protected_followup = $render_followup('reminder', 'owner');
+$restored_profile = wp_update_post(['ID' => $profile, 'post_password' => ''], true);
+$check(!is_wp_error($protected_profile) && !is_wp_error($restored_profile)
+    && (int) $protected_profile === (int) $profile && (int) $restored_profile === (int) $profile
+    && str_contains($protected_followup, $unshared_profile_notice)
+    && !str_contains($protected_followup, '/listings/queue-test-customer'),
+    'owner reminder explains that the saved profile is unavailable once it is password protected');
 
 $reminder = $pick($jobs('customer'), ['event' => 'reminder', 'channel' => 'email', 'interval_minutes' => 37])[0];
 $reminder_path = $path . '/notifications/' . $reminder['id'];
@@ -226,14 +261,15 @@ unset($without_profile['clientListingId']);
 $without_profile['name'] = 'Fixture Customer Without Profile Sharing';
 $without_profile['preferredDate'] = $local->modify('+3 days')->format('Y-m-d');
 $unshared_booking = $request('POST', '/listings/queue-test-host/bookings', 200, $without_profile, $customer);
+$check(($unshared_booking['customerProfileShared'] ?? null) === false, 'booking submission confirms that no public profile was shared');
 C767_Booking_Notification_Queue::run();
 $unshared_request = array_values(array_filter($mail, static function ($message) {
     return in_array('owner@example.test', (array) $message['to'], true)
         && str_contains($message['subject'], 'Booking request received — Fixture Customer Without Profile Sharing');
 }))[0]['html'] ?? '';
-$check($unshared_request !== '' && !str_contains($unshared_request, '/listings/queue-test-customer')
+$check(str_contains($unshared_request, $unshared_profile_notice) && !str_contains($unshared_request, '/listings/queue-test-customer')
     && !str_contains($unshared_request, 'View customer profile:') && !$has_host_listing($unshared_request),
-    'owner request omits both listing links when the customer did not share a profile');
+    'owner request explains that no customer profile was shared and omits both listing links');
 $request('POST', '/bookings/' . $unshared_booking['id'] . '/status', 200, ['status' => 'confirmed'], $owner);
 C767_Booking_Notification_Queue::run();
 $unshared_confirmation = array_values(array_filter($mail, static function ($message) {
@@ -241,6 +277,7 @@ $unshared_confirmation = array_values(array_filter($mail, static function ($mess
         && str_contains($message['subject'], 'Booking confirmed — Fixture Customer Without Profile Sharing');
 }))[0]['html'] ?? '';
 $check($has_inline_link($unshared_confirmation, 'Join meeting', $meeting_url)
+    && str_contains($unshared_confirmation, $unshared_profile_notice)
     && !str_contains($unshared_confirmation, '/listings/queue-test-customer')
     && !str_contains($unshared_confirmation, 'View customer profile:') && !$has_host_listing($unshared_confirmation),
-    'owner receives the meeting link and no listing links when the customer did not share a profile');
+    'owner confirmation includes the meeting link and explains when no customer profile was shared');

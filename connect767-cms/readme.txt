@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.6 =
+* Include the customer's shared public profile in all listing-owner booking emails, including reminder and reschedule notices.
+* Indicate when an owner email has no shared profile and report successful attachment to the booking form.
+
 = 2.14.5 =
 * Show the shared customer profile as the only profile link in listing-owner booking emails.
 

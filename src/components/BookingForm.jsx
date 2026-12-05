@@ -176,17 +176,24 @@ export default function BookingForm({
     let active = true;
     getMyListings()
       .then((listings) => {
-        if (active && Array.isArray(listings)) setAccountListings({ account: profileAccount, listings });
+        if (active) {
+          setAccountListings({
+            account: profileAccount,
+            listings: Array.isArray(listings) ? listings : [],
+            unavailable: !Array.isArray(listings),
+          });
+        }
       })
       .catch(() => {
-        // Sharing a profile is optional, so a lookup failure never blocks booking.
+        if (active) setAccountListings({ account: profileAccount, listings: [], unavailable: true });
       });
     return () => { active = false; };
   }, [profileAccount]);
   useEffect(() => setProfileSelection(null), [slug]);
 
-  const clientListings = profileAccount && accountListings?.account === profileAccount
-    ? accountListings.listings.filter((listing) =>
+  const profileLookup = profileAccount && accountListings?.account === profileAccount ? accountListings : null;
+  const clientListings = profileLookup
+    ? profileLookup.listings.filter((listing) =>
         listing.status === "publish" && listing.slug && listing.slug !== slug,
       )
     : [];
@@ -421,6 +428,12 @@ export default function BookingForm({
               : `${businessName} will review your preferred time and confirm with you directly.`}
         </p>
         {appointmentSummary && <p className="mt-2 text-sm font-semibold text-primary-900">{appointmentSummary}</p>}
+        {booking?.customerProfileShared === true && (
+          <p className="mt-3 text-xs font-semibold text-primary-800">Your public listing profile was attached to this booking.</p>
+        )}
+        {booking?.customerProfileShared === false && clientListing && (
+          <p className="mt-3 text-xs text-foreground-700">The selected public profile could not be attached to this booking.</p>
+        )}
         {confirmed && !isRental && meetingUrl && (
           <a
             href={meetingUrl}
@@ -477,6 +490,36 @@ export default function BookingForm({
       {step === "details" && (
         <form onSubmit={handleSubmit} noValidate>
           <div className="space-y-3">
+            <div className="rounded-lg border border-background-200 px-3.5 py-3">
+              {clientListings.length > 0 ? (
+                <FormField label="Share your listing profile (optional)" htmlFor="booking-client-listing">
+                  <Select
+                    id="booking-client-listing"
+                    aria-describedby="booking-client-listing-hint"
+                    value={clientListing ? String(clientListing.id) : ""}
+                    onChange={(event) => setProfileSelection({ id: event.target.value, account: profileAccount, hostSlug: slug })}
+                  >
+                    <option value="">No profile shared</option>
+                    {clientListings.map((listing) => (
+                      <option key={listing.id} value={listing.id}>{listing.title}</option>
+                    ))}
+                  </Select>
+                  <p id="booking-client-listing-hint" className="mt-1.5 text-xs text-foreground-600 font-label">
+                    Choose a listing to include a link to your public profile in the host’s booking emails.
+                  </p>
+                </FormField>
+              ) : (
+                <p className="text-xs text-foreground-600 font-label">
+                  {!profileAccount ? (
+                    <><a href={`/auth/login?redirect=${encodeURIComponent(`/listings/${slug}`)}`} className="font-semibold text-primary-800 underline underline-offset-2">Sign in</a> to share your public listing profile with the host.</>
+                  ) : !profileLookup ? (
+                    "Checking for public listings you can share…"
+                  ) : profileLookup.unavailable ? (
+                    "Your listings couldn’t be loaded. Refresh to try sharing your public profile again."
+                  ) : "There aren’t any other published listings on this account to share."}
+                </p>
+              )}
+            </div>
             <FormField label="Your name" htmlFor="booking-name" required error={fieldErrors.name}>
               <Input id="booking-name" name="name" autoComplete="name" value={form.name} onChange={update("name")} placeholder="Full name" required />
             </FormField>
@@ -603,24 +646,6 @@ export default function BookingForm({
             <FormField label="Notes & Preferences" htmlFor="booking-notes" required error={fieldErrors.notes}>
               <Textarea id="booking-notes" rows={3} value={form.notes} onChange={update("notes")} placeholder="What do you need, how many people, or anything that helps them prepare…" required />
             </FormField>
-            {clientListings.length > 0 && (
-              <FormField label="Share your listing profile (optional)" htmlFor="booking-client-listing">
-                <Select
-                  id="booking-client-listing"
-                  aria-describedby="booking-client-listing-hint"
-                  value={clientListing ? String(clientListing.id) : ""}
-                  onChange={(event) => setProfileSelection({ id: event.target.value, account: profileAccount, hostSlug: slug })}
-                >
-                  <option value="">Choose a listing</option>
-                  {clientListings.map((listing) => (
-                    <option key={listing.id} value={listing.id}>{listing.title}</option>
-                  ))}
-                </Select>
-                <p id="booking-client-listing-hint" className="mt-1.5 text-xs text-foreground-600 font-label">
-                  The host will receive a link to your public profile in their booking confirmation email.
-                </p>
-              </FormField>
-            )}
             {reminderPreferences && availableNotificationConfig?.channels?.length > 0 && (
               <details className="rounded-lg border border-background-200 px-3.5 py-3">
                 <summary className="cursor-pointer text-sm font-semibold text-foreground-900">Booking Notifications & Reminders</summary>

@@ -232,20 +232,21 @@ describe("BookingForm", () => {
       { id: 45, slug: "pending-studio", title: "Pending Studio", status: "pending" },
       { id: 46, slug: "consultation", title: "The host listing", status: "publish" },
     ]);
-    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false, customerProfileShared: true });
     render(<BookingForm slug="consultation" businessName="Island Consulting" />);
 
     const picker = await screen.findByLabelText(/share your listing profile/i);
     expect(picker).toHaveValue("");
     expect(picker).toHaveAccessibleDescription(/link to your public profile/i);
     expect(Array.from(picker.options, (option) => option.text)).toEqual([
-      "Choose a listing", "Sample Studio", "Sample Portfolio",
+      "No profile shared", "Sample Studio", "Sample Portfolio",
     ]);
     fireEvent.change(picker, { target: { value: "43" } });
     fillFreeAppointment();
     fireEvent.click(screen.getByRole("button", { name: /send booking request/i }));
 
     expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(screen.getByText("Your public listing profile was attached to this booking.")).toBeInTheDocument();
     expect(submitBooking).toHaveBeenLastCalledWith(
       "consultation",
       expect.objectContaining({ clientListingId: 43 }),
@@ -271,6 +272,15 @@ describe("BookingForm", () => {
 
     expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
     expect(vi.mocked(submitBooking).mock.lastCall[1]).not.toHaveProperty("clientListingId");
+  });
+
+  it("explains when the listing lookup fails while keeping booking available", async () => {
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "sample@example.com" });
+    vi.mocked(getMyListings).mockRejectedValueOnce(new Error("Listing lookup failed"));
+    render(<BookingForm slug="consultation" businessName="Island Consulting" />);
+
+    expect(await screen.findByText(/your listings couldn’t be loaded/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: /send booking request/i })).toBeEnabled();
   });
 
   it("marks every appointment field as required", () => {
