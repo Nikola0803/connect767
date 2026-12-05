@@ -168,6 +168,7 @@ export default function BookingForm({
   }, [profileAccount, notificationConfig]);
   const [accountListings, setAccountListings] = useState(null);
   const [profileSelection, setProfileSelection] = useState(null);
+  const [profileLookupAttempt, setProfileLookupAttempt] = useState(0);
   useEffect(() => {
     setAccountListings(null);
     setProfileSelection(null);
@@ -188,18 +189,21 @@ export default function BookingForm({
         if (active) setAccountListings({ account: profileAccount, listings: [], unavailable: true });
       });
     return () => { active = false; };
-  }, [profileAccount]);
+  }, [profileAccount, profileLookupAttempt]);
   useEffect(() => setProfileSelection(null), [slug]);
 
   const profileLookup = profileAccount && accountListings?.account === profileAccount ? accountListings : null;
   const clientListings = profileLookup
     ? profileLookup.listings.filter((listing) =>
-        listing.status === "publish" && listing.slug && listing.slug !== slug,
+        listing.status === "publish" && listing.slug && listing.slug !== slug && listing.bookingProfileShareable !== false,
       )
     : [];
-  const clientListing = profileSelection && profileSelection.hostSlug === slug && profileSelection.account === profileAccount
+  const needsProfileChoice = clientListings.length > 1;
+  const profileLookupBlocked = Boolean(profileAccount && (!profileLookup || profileLookup.unavailable));
+  const selectedProfile = profileSelection && profileSelection.hostSlug === slug && profileSelection.account === profileAccount
     ? clientListings.find((listing) => String(listing.id) === profileSelection.id)
     : null;
+  const clientListing = clientListings.length === 1 ? clientListings[0] : selectedProfile;
 
   const setFieldValue = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -281,11 +285,13 @@ export default function BookingForm({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (profileLookupBlocked) return;
     if (isPaid && !termsAccepted) {
       setError("You must accept the Paid Booking Terms before continuing to payment.");
       return;
     }
     const errors = {};
+    if (needsProfileChoice && !clientListing) errors.clientListing = "Choose a public listing profile to share.";
     if (!form.name.trim()) errors.name = "Enter your name.";
     if (!form.email.trim()) errors.email = "Enter your email address.";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = "Enter a valid email address.";
@@ -313,9 +319,9 @@ export default function BookingForm({
     if (!valid || Object.keys(errors).length) {
       setFieldErrors(errors);
       setError("Review the highlighted fields before sending your booking request.");
-      const firstField = ["name", "email", "phone", "checkIn", "checkOut", "preferredDate", "preferredTime", "notes"]
+      const firstField = ["clientListing", "name", "email", "phone", "checkIn", "checkOut", "preferredDate", "preferredTime", "notes"]
         .find((field) => errors[field]);
-      const ids = { name: "booking-name", email: "booking-email", phone: "booking-phone", checkIn: "booking-check-in", checkOut: "booking-check-out", preferredDate: "booking-date", preferredTime: "booking-time", notes: "booking-notes" };
+      const ids = { clientListing: "booking-client-listing", name: "booking-name", email: "booking-email", phone: "booking-phone", checkIn: "booking-check-in", checkOut: "booking-check-out", preferredDate: "booking-date", preferredTime: "booking-time", notes: "booking-notes" };
       if (firstField) document.getElementById(ids[firstField])?.focus();
       return;
     }
@@ -490,32 +496,55 @@ export default function BookingForm({
       {step === "details" && (
         <form onSubmit={handleSubmit} noValidate>
           <div className="space-y-3">
-            <div className="rounded-lg border border-background-200 px-3.5 py-3">
-              {clientListings.length > 0 ? (
-                <FormField label="Share your listing profile (optional)" htmlFor="booking-client-listing">
-                  <Select
-                    id="booking-client-listing"
-                    aria-describedby="booking-client-listing-hint"
-                    value={clientListing ? String(clientListing.id) : ""}
-                    onChange={(event) => setProfileSelection({ id: event.target.value, account: profileAccount, hostSlug: slug })}
-                  >
-                    <option value="">No profile shared</option>
-                    {clientListings.map((listing) => (
-                      <option key={listing.id} value={listing.id}>{listing.title}</option>
-                    ))}
-                  </Select>
+            <div className={`rounded-lg border px-3.5 py-3 ${needsProfileChoice && !clientListing ? "border-accent-300 bg-accent-50/50" : "border-background-200"}`}>
+              {needsProfileChoice ? (
+                <>
+                  <FormField label="Share your listing profile" htmlFor="booking-client-listing" required error={fieldErrors.clientListing}>
+                    <Select
+                      id="booking-client-listing"
+                      className={!clientListing && !fieldErrors.clientListing ? "border-accent-400!" : ""}
+                      aria-describedby="booking-client-listing-hint"
+                      value={clientListing ? String(clientListing.id) : ""}
+                      onChange={(event) => {
+                        setProfileSelection({ id: event.target.value, account: profileAccount, hostSlug: slug });
+                        clearFieldErrors("clientListing");
+                      }}
+                      required
+                    >
+                      <option value="" disabled>Select a profile</option>
+                      {clientListings.map((listing) => (
+                        <option key={listing.id} value={listing.id}>{listing.title}</option>
+                      ))}
+                    </Select>
+                  </FormField>
                   <p id="booking-client-listing-hint" className="mt-1.5 text-xs text-foreground-600 font-label">
-                    Choose a listing to include a link to your public profile in the host’s booking emails.
+                    Choose one profile to continue. The host will receive a link to your public profile in their booking emails.
                   </p>
-                </FormField>
+                </>
+              ) : clientListing ? (
+                <p className="text-xs text-foreground-700 font-label [overflow-wrap:anywhere]">
+                  Your public listing <strong className="text-primary-900">{clientListing.title}</strong> will be shared with the host.
+                </p>
+              ) : profileLookup?.unavailable ? (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600 font-label">
+                  <p>Your listings couldn’t be loaded.</p>
+                  <button
+                    type="button"
+                    className="font-semibold text-primary-800 underline underline-offset-2"
+                    onClick={() => {
+                      setAccountListings(null);
+                      setProfileLookupAttempt((current) => current + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
               ) : (
                 <p className="text-xs text-foreground-600 font-label">
                   {!profileAccount ? (
-                    <><a href={`/auth/login?redirect=${encodeURIComponent(`/listings/${slug}`)}`} className="font-semibold text-primary-800 underline underline-offset-2">Sign in</a> to share your public listing profile with the host.</>
+                    <><a href={`/auth/login?redirect=${encodeURIComponent(`/listings/${slug}`)}`} className="font-semibold text-primary-800 underline underline-offset-2">Sign in</a> to book with your public listing profile.</>
                   ) : !profileLookup ? (
                     "Checking for public listings you can share…"
-                  ) : profileLookup.unavailable ? (
-                    "Your listings couldn’t be loaded. Refresh to try sharing your public profile again."
                   ) : "There aren’t any other published listings on this account to share."}
                 </p>
               )}
@@ -687,7 +716,7 @@ export default function BookingForm({
             )}
           </div>
           {error && <p className="text-xs text-accent-600 font-label mt-3">{error}</p>}
-          <Button type="submit" variant="primary" icon="ri-calendar-check-line" iconPosition="left" disabled={sending || (isPaid && !termsAccepted)} className="w-full mt-4">
+          <Button type="submit" variant="primary" icon="ri-calendar-check-line" iconPosition="left" disabled={sending || profileLookupBlocked || (isPaid && !termsAccepted)} className="w-full mt-4">
             {sending ? "Starting…" : isPaid && isRental && units === 0 ? "Select rental dates" : isPaid ? `Continue to payment${usesOtherTimezone && !hasDateSelection ? "" : ` · ${formatPrice(totalCents)}`}` : "Send booking request"}
           </Button>
         </form>

@@ -124,44 +124,76 @@ test("the booking clock sends an exact afternoon time through the normal form", 
   expect(booking).toMatchObject({ preferredTime: "15:03", preferredDate: "2030-06-12" });
 });
 
-test("a signed-in customer can share a public listing profile while booking", async ({ page }) => {
-  const user = { id: 42, name: "Booking Customer", email: "booking-customer@example.test" };
-  const publicListing = { id: 82, slug: "customer-public-listing", title: "Customer Public Listing", status: "publish" };
-  const draftListing = { id: 83, slug: "customer-draft-listing", title: "Customer Draft Listing", status: "draft" };
-  let booking;
-  await page.addInitScript((account) => {
-    if (location.hostname !== "127.0.0.1") return;
-    localStorage.setItem("c767_auth_token", "local-browser-test-token");
-    localStorage.setItem("c767_auth_user", JSON.stringify(account));
-  }, user);
-  await mockCms(page, {
-    "GET /connect767/v1/auth/me": { user },
-    "GET /connect767/v1/account/state": {},
-    "GET /connect767/v1/listings/mine": [publicListing, draftListing],
-    "GET /wp/v2/listing": [bookingListing],
-    "POST /connect767/v1/listings/mobile-audit-booking/bookings": (request) => {
-      booking = request.postDataJSON();
-      return { bookingId: 450, paymentRequired: false, customerProfileShared: true };
-    },
+for (const mustChooseProfile of [false, true]) {
+  const scenario = mustChooseProfile ? "requires a choice among public listings" : "automatically shares the only public listing";
+  test(`booking profile sharing ${scenario}`, async ({ page }) => {
+    const user = { id: 42, name: "Booking Customer", email: "booking-customer@example.test" };
+    const publicListing = {
+      id: 82, slug: "customer-public-listing", title: "Customer Public Listing", status: "publish", bookingProfileShareable: true,
+    };
+    const otherPublicListing = {
+      id: 84, slug: "other-public-listing", title: "Other Public Listing", status: "publish", bookingProfileShareable: true,
+    };
+    const draftListing = {
+      id: 83, slug: "customer-draft-listing", title: "Customer Draft Listing", status: "draft", bookingProfileShareable: false,
+    };
+    const privateListing = {
+      id: 85, slug: "protected-listing", title: "Protected Listing", status: "publish", bookingProfileShareable: false,
+    };
+    const eligibleListings = mustChooseProfile ? [publicListing, otherPublicListing] : [publicListing];
+    let booking;
+    await page.addInitScript((account) => {
+      if (location.hostname !== "127.0.0.1") return;
+      localStorage.setItem("c767_auth_token", "local-browser-test-token");
+      localStorage.setItem("c767_auth_user", JSON.stringify(account));
+    }, user);
+    await mockCms(page, {
+      "GET /connect767/v1/auth/me": { user },
+      "GET /connect767/v1/account/state": {},
+      "GET /connect767/v1/listings/mine": [...eligibleListings, draftListing, privateListing],
+      "GET /wp/v2/listing": [bookingListing],
+      "POST /connect767/v1/listings/mobile-audit-booking/bookings": (request) => {
+        booking = request.postDataJSON();
+        return { bookingId: 450, paymentRequired: false, customerProfileShared: true };
+      },
+    });
+    await openRoute(page, mockCmsUrl + "/listings/mobile-audit-booking", /Mobile Audit Booking/);
+
+    const sharing = page.getByRole("combobox", { name: "Share your listing profile", exact: true });
+    if (mustChooseProfile) {
+      await expect(sharing).toHaveValue("");
+      await expect(sharing.getByRole("option", { name: "Select a profile", exact: true })).toHaveCount(1);
+      await expect(sharing.getByRole("option", { name: draftListing.title })).toHaveCount(0);
+      await expect(sharing.getByRole("option", { name: privateListing.title })).toHaveCount(0);
+    } else {
+      await expect(page.getByText(publicListing.title, { exact: true })).toBeVisible();
+      await expect(sharing).toHaveCount(0);
+    }
+    await page.locator("#booking-name").fill(user.name);
+    await page.locator("#booking-email").fill(user.email);
+    await page.locator("#booking-phone").fill("5550100");
+    await page.locator("#booking-date").fill("2030-06-12");
+    await page.locator("#booking-time").fill("15:03");
+    await page.locator("#booking-notes").fill("Browser profile sharing test");
+    const submit = page.getByRole("button", { name: /Send booking request/i });
+
+    if (mustChooseProfile) {
+      await submit.click();
+      await expect(page.getByText("Choose a public listing profile to share.", { exact: true })).toBeVisible();
+      await expect(sharing).toHaveAttribute("aria-invalid", "true");
+      await expect(sharing).toBeFocused();
+      expect(booking).toBeUndefined();
+      await sharing.selectOption(String(otherPublicListing.id));
+    }
+    await submit.click();
+
+    await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
+    await expect(page.getByText("Your public listing profile was attached to this booking.", { exact: true })).toBeVisible();
+    expect(booking).toMatchObject({
+      clientListingId: mustChooseProfile ? otherPublicListing.id : publicListing.id,
+    });
   });
-  await openRoute(page, mockCmsUrl + "/listings/mobile-audit-booking", /Mobile Audit Booking/);
-
-  const sharing = page.getByLabel("Share your listing profile (optional)");
-  await expect(sharing).toHaveValue("");
-  await expect(sharing.getByRole("option", { name: draftListing.title })).toHaveCount(0);
-  await sharing.selectOption(String(publicListing.id));
-  await page.locator("#booking-name").fill(user.name);
-  await page.locator("#booking-email").fill(user.email);
-  await page.locator("#booking-phone").fill("5550100");
-  await page.locator("#booking-date").fill("2030-06-12");
-  await page.locator("#booking-time").fill("15:03");
-  await page.locator("#booking-notes").fill("Browser profile sharing test");
-  await page.getByRole("button", { name: /Send booking request/i }).click();
-
-  await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
-  await expect(page.getByText("Your public listing profile was attached to this booking.", { exact: true })).toBeVisible();
-  expect(booking).toMatchObject({ clientListingId: publicListing.id });
-});
+}
 
 test("the booking time zone and meeting length share a row and reflow on narrow screens", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

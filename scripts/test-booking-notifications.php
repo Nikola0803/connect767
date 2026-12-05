@@ -57,11 +57,28 @@ $customer = wp_create_user('booking-lab-customer', wp_generate_password(24), 'cu
 $owner = wp_create_user('booking-lab-owner', wp_generate_password(24), 'owner@example.test');
 $check(!is_wp_error($customer) && !is_wp_error($owner), 'created synthetic accounts');
 
-$make_listing = static function ($slug, $owner, $title) {
-    return wp_insert_post(['post_type' => 'listing', 'post_status' => 'publish', 'post_author' => $owner, 'post_name' => $slug, 'post_title' => $title]);
+$make_listing = static function ($slug, $owner, $title, $status = 'publish', $password = '') {
+    return wp_insert_post([
+        'post_type' => 'listing', 'post_status' => $status, 'post_author' => $owner,
+        'post_name' => $slug, 'post_title' => $title, 'post_password' => $password,
+    ]);
 };
 $listing = $make_listing('queue-test-host', $owner, 'Fixture Appointment');
+$other_owner_profile = $make_listing('queue-test-owner-profile', $owner, 'Fixture Owner Profile');
 $profile = $make_listing('queue-test-customer', $customer, 'Fixture Customer Profile');
+$protected = $make_listing('queue-test-protected', $customer, 'Fixture Protected Profile', 'publish', 'fixture-only');
+$draft_profile = $make_listing('queue-test-draft', $customer, 'Fixture Draft Profile', 'draft');
+$slugless_profile = $make_listing('queue-test-slugless', $customer, 'Fixture Slugless Profile');
+// WordPress normally generates a slug on publication. Model a legacy listing without one.
+$wpdb->update($wpdb->posts, ['post_name' => ''], ['ID' => $slugless_profile]);
+clean_post_cache($slugless_profile);
+$booking_profile_flags = array_column($request('GET', '/listings/mine', 200, [], $customer), 'bookingProfileShareable', 'id');
+$check(($booking_profile_flags[$profile] ?? null) === true
+    && ($booking_profile_flags[$protected] ?? null) === false
+    && ($booking_profile_flags[$draft_profile] ?? null) === false
+    && ($booking_profile_flags[$slugless_profile] ?? null) === false
+    && !array_key_exists($other_owner_profile, $booking_profile_flags),
+    'the account lists only owned profiles and identifies public, published listings with a slug as shareable');
 $profile_url = c767_frontend_url('/listings/queue-test-customer');
 $listing_url = c767_frontend_url('/listings/queue-test-host');
 $has_inline_link = static function ($html, $label, $url) {
@@ -88,6 +105,13 @@ $submission = [
     'preferredDate' => $local->format('Y-m-d'), 'preferredTime' => $local->format('H:i'), 'clientListingId' => $profile,
     'notificationPreferences' => ['enabled' => true, 'intervals' => [10080, 37, 15], 'channels' => ['email', 'in_app']],
 ];
+$invalid_profile_codes = [];
+foreach ([$protected, $draft_profile, $slugless_profile, $listing, $other_owner_profile] as $ineligible_profile) {
+    $invalid_profile = $request('POST', '/listings/queue-test-host/bookings', 400, array_replace($submission, ['clientListingId' => $ineligible_profile]), $customer);
+    $invalid_profile_codes[] = $invalid_profile['code'] ?? '';
+}
+$check(array_unique($invalid_profile_codes) === ['c767_client_listing_unavailable'],
+    'booking submission still rejects protected, unpublished, slugless, host and other people’s profiles');
 $result = $request('POST', '/listings/queue-test-host/bookings', 200, $submission, $customer);
 $check(($result['customerProfileShared'] ?? null) === true, 'booking submission confirms that the opted-in public profile was shared');
 $booking_id = $result['id'];

@@ -634,6 +634,8 @@ class C767_REST_Listings
                 'slug' => $post->post_name,
                 'title' => $post->post_title,
                 'status' => $post->post_status,
+                'bookingProfileShareable' => $post->post_status === 'publish'
+                    && (string) $post->post_password === '' && (string) $post->post_name !== '',
                 'logo' => esc_url_raw((string) get_post_meta($post->ID, 'logo', true)),
                 'coverPhoto' => esc_url_raw((string) get_the_post_thumbnail_url($post->ID, 'large')),
                 'category' => $category_names,

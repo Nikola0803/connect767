@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.14.7 =
+* Identify which owned listings are eligible to share as public booking profiles.
+
 = 2.14.6 =
 * Include the customer's shared public profile in all listing-owner booking emails, including reminder and reschedule notices.
 * Indicate when an owner email has no shared profile and report successful attachment to the booking form.
