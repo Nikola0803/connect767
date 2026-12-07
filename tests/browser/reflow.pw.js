@@ -22,6 +22,7 @@ const routeCases = [
   ["/auth/reset-password", "/auth/reset-password", /Reset|Invalid/i],
   ["/dashboard", "/dashboard", /Sign in/i],
   ["/messages", "/messages", /Sign in/i],
+  ["/my-bookings", "/my-bookings", "My bookings"],
   ["/blog", "/blog", /Insights, Ideas & Opportunities/i],
   ["/blog/:slug", "/blog/spotlight-kalinago-tours", /Kalinago Tours/i],
   ["/uniforms", "/uniforms", /Design Your Kit/i],
