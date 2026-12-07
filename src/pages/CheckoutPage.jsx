@@ -138,6 +138,7 @@ export default function CheckoutPage() {
   const [requestedCheckoutStep, setCheckoutStep] = useState(() => (
     new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster"
   ));
+  const [guestCheckoutSelected, setGuestCheckoutSelected] = useState(false);
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
   const firstNameRef = useRef(null);
   const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
@@ -155,6 +156,8 @@ export default function CheckoutPage() {
   const readyMadeItemKeys = items.filter((item) => item.readyMade).map((item) => item.key).sort().join("|");
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
   const artworkError = readyMadeArtworkIssue(readyMadeArtwork, items.filter((item) => item.readyMade));
+  const isGuestShopCheckout = !isAuthenticated && !hasReadyMadeDesigns;
+  const showGuestChoice = isGuestShopCheckout && !guestCheckoutSelected;
   const uniformAccountToken = hasReadyMadeDesigns && isAuthenticated ? getStoredToken() : null;
   const accountRequired = hasReadyMadeDesigns && !uniformAccountToken;
   const activeCardCheckout = !accountRequired && cardCheckout?.uniformAccountToken === uniformAccountToken
@@ -268,13 +271,17 @@ export default function CheckoutPage() {
     setConfirmedDeliveryAddress((previous) => previous === deliveryAddressKey ? previous : "");
   }, [deliveryAddressKey]);
 
-  const continueAsGuest = () => {
-    if (shippingAddressOpen) {
-      firstNameRef.current?.focus();
-      return;
+  useEffect(() => {
+    const firstName = firstNameRef.current;
+    if (guestCheckoutSelected && firstName) {
+      firstName.focus({ preventScroll: true });
+      firstName.scrollIntoView({ block: "center" });
     }
+  }, [guestCheckoutSelected]);
+
+  const continueAsGuest = () => {
     setShippingAddressOpen(true);
-    requestAnimationFrame(() => firstNameRef.current?.focus());
+    setGuestCheckoutSelected(true);
   };
 
   const requireShipping = ({ delivery = false, confirmation = false } = {}) => {
@@ -499,13 +506,25 @@ export default function CheckoutPage() {
               <Button to={authRedirectHref("register", checkoutReturnPath)} variant="secondary">Create Account</Button>
             </div>
           </div>
-        ) : !isAuthenticated && !activeCardCheckout && (
+        ) : isGuestShopCheckout && !activeCardCheckout && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm">
-            <p className="font-semibold text-foreground-950">Guest checkout</p>
-            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-              <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={continueAsGuest} disabled={orderStarting}>Continue as Guest</Button>
-              <Button to={signInHref} variant="outline" className="min-h-11">Sign In</Button>
-            </div>
+            {showGuestChoice ? (
+              <>
+                <p className="font-semibold text-foreground-950">Guest checkout</p>
+                <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                  <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={continueAsGuest} disabled={orderStarting}>Continue as Guest</Button>
+                  <Button to={signInHref} variant="outline" className="min-h-11">Sign In</Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p role="status" className="flex items-center gap-2 font-semibold text-primary-800">
+                  <i className="ri-check-line" aria-hidden="true" />
+                  Checking out as a guest
+                </p>
+                <Button to={signInHref} variant="ghost" className="min-h-11">Sign In</Button>
+              </>
+            )}
           </div>
         )}
 
@@ -623,7 +642,7 @@ export default function CheckoutPage() {
           </p>
         )}
 
-        {(!hasReadyMadeDesigns || checkoutStep === "review") && (!activeCardCheckout ? (
+        {!showGuestChoice && (!hasReadyMadeDesigns || checkoutStep === "review") && (!activeCardCheckout ? (
           <>
             <div className="rounded-xl border border-background-200/70 bg-background-50 mb-6">
               <button

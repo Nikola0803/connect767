@@ -47,7 +47,7 @@ async function fillRecipient(page, country) {
   await page.locator("#checkout-email").fill(account.email);
 }
 
-test("Continue as Guest opens Shop checkout details and focuses the first name", async ({ page }, testInfo) => {
+test("Continue as Guest reveals Shop checkout details and focuses the first name", async ({ page }, testInfo) => {
   const main = await openCheckout(page, {
     signedIn: false,
     config: { stripeEnabled: true, paypalEnabled: false, deliveryAddressConfirmation: true },
@@ -56,20 +56,30 @@ test("Continue as Guest opens Shop checkout details and focuses the first name",
   const signIn = main.getByRole("link", { name: "Sign In", exact: true });
   const details = main.getByRole("button", { name: "Shipping Address", exact: true });
   const firstName = main.locator("#shipping-first-name");
+  const payment = main.getByRole("button", { name: "Continue to payment" });
+  const status = main.getByRole("status").getByText("Checking out as a guest", { exact: true });
 
   await expect(guest).toBeVisible();
   await expect(signIn).toHaveAttribute("href", "/auth/login?redirect=%2Fcheckout");
-  await details.click();
-  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(main.getByText("Order Total", { exact: true })).toBeVisible();
+  await expect(details).toBeHidden();
   await expect(firstName).toBeHidden();
+  await expect(payment).toBeHidden();
+  await expect(status).toBeHidden();
   await expectReflow(page, "Shop checkout options");
-  await guest.scrollIntoViewIfNeeded();
   await capture(page, testInfo, "checkout-guest-options");
 
   await guest.click();
   await expect(page).toHaveURL(`${mockCmsUrl}/checkout`);
+  await expect(guest).toBeHidden();
+  await expect(status).toBeVisible();
+  await expect(signIn).toHaveAttribute("href", "/auth/login?redirect=%2Fcheckout");
   await expect(details).toHaveAttribute("aria-expanded", "true");
   await expect(firstName).toBeFocused();
+  await expect(payment).toBeVisible();
+  await expect(payment).toBeDisabled();
+  await expect(firstName).toBeInViewport({ ratio: 1 });
+  await capture(page, testInfo, "checkout-guest-details");
 });
 
 test("guest Shop checkout confirms a Dominica delivery without a postal code before starting card payment", async ({ page }, testInfo) => {
@@ -89,6 +99,7 @@ test("guest Shop checkout confirms a Dominica delivery without a postal code bef
   await expect(main.getByText("Guest checkout", { exact: true })).toBeVisible();
   await expect(main.getByRole("link", { name: "Sign In", exact: true })).toHaveAttribute("href", "/auth/login?redirect=%2Fcheckout");
   await expect(main.getByText("Account required", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: "Continue as Guest", exact: true }).click();
   await fillRecipient(page, "DM");
   const street = "12 Market Lane & Test Square";
   await page.locator("#shipping-address-1").fill(street);
@@ -186,6 +197,7 @@ test("a guest U.S. Shop order keeps ZIP and address verification before hosted c
   });
 
   await expect(main.getByText("Guest checkout", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Continue as Guest", exact: true }).click();
   await fillRecipient(page, "US");
   await page.locator("#shipping-address-1").fill(address.address1);
   await page.locator("#shipping-city").fill(address.city);
@@ -216,6 +228,7 @@ test("a digital order does not ask the customer to confirm a delivery address", 
     signedIn: false,
     config: { stripeEnabled: true, paypalEnabled: false, deliveryAddressConfirmation: true },
   });
+  await main.getByRole("button", { name: "Continue as Guest", exact: true }).click();
   await fillRecipient(page, "US");
   await expect(main.getByRole("button", { name: "Continue to payment" })).toBeEnabled();
   await expect(main.getByRole("heading", { name: "Review delivery address" })).toHaveCount(0);
