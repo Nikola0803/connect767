@@ -47,6 +47,31 @@ async function fillRecipient(page, country) {
   await page.locator("#checkout-email").fill(account.email);
 }
 
+test("Continue as Guest opens Shop checkout details and focuses the first name", async ({ page }, testInfo) => {
+  const main = await openCheckout(page, {
+    signedIn: false,
+    config: { stripeEnabled: true, paypalEnabled: false, deliveryAddressConfirmation: true },
+  });
+  const guest = main.getByRole("button", { name: "Continue as Guest", exact: true });
+  const signIn = main.getByRole("link", { name: "Sign In", exact: true });
+  const details = main.getByRole("button", { name: "Shipping Address", exact: true });
+  const firstName = main.locator("#shipping-first-name");
+
+  await expect(guest).toBeVisible();
+  await expect(signIn).toHaveAttribute("href", "/auth/login?redirect=%2Fcheckout");
+  await details.click();
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(firstName).toBeHidden();
+  await expectReflow(page, "Shop checkout options");
+  await guest.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "checkout-guest-options");
+
+  await guest.click();
+  await expect(page).toHaveURL(`${mockCmsUrl}/checkout`);
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  await expect(firstName).toBeFocused();
+});
+
 test("guest Shop checkout confirms a Dominica delivery without a postal code before starting card payment", async ({ page }, testInfo) => {
   const cardRequests = [];
   const main = await openCheckout(page, {
@@ -243,6 +268,7 @@ for (const [cartType, items] of [
     await expect(accountNotice.getByRole("link", { name: "Sign In", exact: true })).toHaveAttribute("href", `/auth/login${returnQuery}`);
     await expect(accountNotice.getByRole("link", { name: "Create Account", exact: true })).toHaveAttribute("href", `/auth/register${returnQuery}`);
     await expect(main.getByText("Guest checkout", { exact: true })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Continue as Guest", exact: true })).toHaveCount(0);
 
     await fillRecipient(page, "DM");
     await page.locator("#shipping-address-1").fill("12 Test Street");

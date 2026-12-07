@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -139,6 +139,7 @@ export default function CheckoutPage() {
     new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster"
   ));
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
+  const firstNameRef = useRef(null);
   const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
   const [deliveryValidationAttempted, setDeliveryValidationAttempted] = useState(false);
   const [confirmedDeliveryAddress, setConfirmedDeliveryAddress] = useState("");
@@ -266,6 +267,15 @@ export default function CheckoutPage() {
     // Verification, suggestions and manual edits can all update the address.
     setConfirmedDeliveryAddress((previous) => previous === deliveryAddressKey ? previous : "");
   }, [deliveryAddressKey]);
+
+  const continueAsGuest = () => {
+    if (shippingAddressOpen) {
+      firstNameRef.current?.focus();
+      return;
+    }
+    setShippingAddressOpen(true);
+    requestAnimationFrame(() => firstNameRef.current?.focus());
+  };
 
   const requireShipping = ({ delivery = false, confirmation = false } = {}) => {
     if (accountRequired) {
@@ -489,10 +499,13 @@ export default function CheckoutPage() {
               <Button to={authRedirectHref("register", checkoutReturnPath)} variant="secondary">Create Account</Button>
             </div>
           </div>
-        ) : !isAuthenticated && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm">
+        ) : !isAuthenticated && !activeCardCheckout && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm">
             <p className="font-semibold text-foreground-950">Guest checkout</p>
-            <Button to={signInHref} variant="ghost" size="sm">Sign In</Button>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              <Button type="button" className="min-h-11 flex-1 sm:flex-none" onClick={continueAsGuest} disabled={orderStarting}>Continue as Guest</Button>
+              <Button to={signInHref} variant="outline" className="min-h-11">Sign In</Button>
+            </div>
           </div>
         )}
 
@@ -633,7 +646,7 @@ export default function CheckoutPage() {
               {shippingAddressOpen && <fieldset id="checkout-shipping-address" disabled={orderStarting} className="min-w-0 border-t border-background-200/70 px-4 pb-5 pt-4 sm:px-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="First name" htmlFor="shipping-first-name" required error={shippingValidationAttempted ? shippingFieldErrors.firstName : ""}>
-                  <Input id="shipping-first-name" name="shipping-first-name" autoComplete="shipping given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
+                  <Input ref={firstNameRef} id="shipping-first-name" name="shipping-first-name" autoComplete="shipping given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
                 </FormField>
                 <FormField label="Last name" htmlFor="shipping-last-name" required error={shippingValidationAttempted ? shippingFieldErrors.lastName : ""}>
                   <Input id="shipping-last-name" name="shipping-last-name" autoComplete="shipping family-name" value={shipping.lastName} onChange={updateShipping("lastName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.lastName)} />
