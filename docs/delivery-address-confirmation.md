@@ -1,0 +1,13 @@
+# Delivery address confirmation
+
+Customers review the delivery address and contact details before starting payment in Connect767 checkout. They confirm again after editing those details. A town or community and a descriptive street address are accepted for Dominica without a postal code. Landmark and delivery instructions are optional. Existing carrier requirements still apply where relevant. The storefront enables the review step after the WordPress plugin reports that it can save the confirmation and notes.
+
+WooCommerce order details show **Customer confirmed** when the current address matches the address the customer confirmed. Staff see **Needs review** if confirmation is missing or the order address has changed. Staff can open the shipping address in Google Maps for manual review. The link carries the street-level address. Phone numbers, unit numbers, landmarks, and delivery instructions stay in Connect767.
+
+## Google Maps and billing
+
+The checkout generates a standard Google Maps Search URL with the encoded address. Creating the link makes zero Google Maps Platform API calls. A Google result or a missing result has no effect on order acceptance. [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
+
+Automatic Google address validation is disabled. If it is added later, keep it off by default and use it only within the current free allowance for the selected SKU and billing account. Google requires billing and restricted credentials for its Address Validation API. Check current country coverage before enabling it. Dominica was absent from Google's published coverage when this feature was prepared. [Address Validation billing](https://developers.google.com/maps/documentation/address-validation/usage-and-billing) · [Country coverage](https://developers.google.com/maps/documentation/address-validation/coverage)
+
+Before enabling any automatic validation, enforce a server-side monthly cap below the verified free allowance. Reserve each billable event atomically before issuing a request, including retries, and default to zero calls when the cap or billing status is unknown. Set Google Cloud quotas as a second limit, monitor account-wide SKU usage, and stop calls when the cap is reached. Keep manual confirmation available for unsupported countries, exhausted quotas, and provider errors. Recheck pricing and coverage before rollout and when they change. [Pay-as-you-go pricing](https://developers.google.com/maps/billing-and-pricing/pay-as-you-go) · [Cost controls](https://developers.google.com/maps/billing-and-pricing/manage-costs)

@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.15.0 =
+* Record customer delivery address confirmation, landmark and delivery instructions on WooCommerce orders. Show the current review status and a street-level Google Maps link in the order admin.
+
 = 2.14.7 =
 * Identify which owned listings are eligible to share as public booking profiles.
 

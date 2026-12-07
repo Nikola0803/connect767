@@ -1136,6 +1136,7 @@ class C767_WooCommerce
             $order->delete(true);
             return $address;
         }
+        $reviewed_address = $address;
         $evidence = [];
         if ($needs_shipping && C767_US_Shipping_Address::requires_verification($address)) {
             $review = sanitize_text_field((string) ($shipping['addressReviewToken'] ?? ''));
@@ -1332,6 +1333,9 @@ class C767_WooCommerce
             $order->add_item($shipping_item);
         }
 
+        if ($needs_shipping) {
+            C767_Delivery_Address::record_order_review($order, $shipping, $reviewed_address);
+        }
         $order->calculate_totals();
         $order->set_status('pending');
         $order->save();

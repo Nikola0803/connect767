@@ -20,6 +20,7 @@ import Button from "../components/ui/Button";
 import { FormField, Input, Select, Textarea } from "../components/ui/FormField";
 import { Spinner } from "../components/ui/States";
 import PaypalButton from "../components/PaypalButton";
+import DeliveryAddressReview from "../components/DeliveryAddressReview";
 import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "../components/UsShippingAddress";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
 import { getStoredUser } from "../lib/apiClient";
@@ -31,6 +32,7 @@ import { UNIFORM_SHIPPING_COUNTRIES, uniformShippingRate } from "../lib/uniformS
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
+import { deliveryAddressSnapshot, deliveryAddressUsesPostalCode, deliveryPhoneValid } from "../lib/deliveryAddress";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -44,6 +46,8 @@ const emptyShipping = {
   postcode: "",
   country: "US",
   phone: "",
+  landmark: "",
+  deliveryInstructions: "",
 };
 const emptyOrderContact = { name: "", email: "", phone: "", club: "", notes: "" };
 
@@ -120,6 +124,8 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [fallingBack, setFallingBack] = useState(false);
+  const [startingEmbeddedCheckout, setStartingEmbeddedCheckout] = useState(false);
+  const [startingPaypalCheckout, setStartingPaypalCheckout] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
@@ -134,6 +140,8 @@ export default function CheckoutPage() {
   ));
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
   const [shippingValidationAttempted, setShippingValidationAttempted] = useState(false);
+  const [deliveryValidationAttempted, setDeliveryValidationAttempted] = useState(false);
+  const [confirmedDeliveryAddress, setConfirmedDeliveryAddress] = useState("");
   const [showReadyMadeQuote, setShowReadyMadeQuote] = useState(false);
   const [emailingReadyMadeQuote, setEmailingReadyMadeQuote] = useState(false);
   const [readyMadeQuoteEmailStatus, setReadyMadeQuoteEmailStatus] = useState(null);
@@ -171,8 +179,11 @@ export default function CheckoutPage() {
   } : {};
   const checkoutOrderContext = { ...orderContext, couponCode };
   const supportedUsRegions = config?.usAddressVerification?.required ? config.usAddressVerification.regions : undefined;
+  const deliveryAddressReviewEnabled = needsShipping && config?.deliveryAddressConfirmation === true;
   const readyMadeAddressValidation = validateUniformShippingAddress(shipping, supportedUsRegions);
   const addressRegions = uniformAddressRegions(shipping.country, supportedUsRegions);
+  const postalCodeVisible = !deliveryAddressReviewEnabled || deliveryAddressUsesPostalCode(shipping.country);
+  const deliveryContactValid = deliveryPhoneValid(shipping.phone);
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
   const shippingFieldErrors = {
     firstName: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.firstName : (!shipping.firstName.trim() ? "Enter the recipient’s first name." : ""),
@@ -181,6 +192,7 @@ export default function CheckoutPage() {
     city: hasReadyMadeDesigns ? readyMadeAddressValidation.errors.city : (!shipping.city.trim() ? "Enter the city." : ""),
     state: addressRegions.length ? (hasReadyMadeDesigns ? readyMadeAddressValidation.errors.state : (!shipping.state.trim() ? "Choose a region." : "")) : "",
     postcode: addressRegions.length ? (hasReadyMadeDesigns ? readyMadeAddressValidation.errors.postcode : (!shipping.postcode.trim() ? "Enter the postal code." : "")) : "",
+    phone: deliveryAddressReviewEnabled && !deliveryContactValid ? "Enter a valid phone number for delivery." : "",
     email: emailValid ? "" : "Enter a valid email address.",
   };
   const recipientComplete = Boolean(shipping.firstName.trim() && shipping.lastName.trim());
@@ -198,6 +210,18 @@ export default function CheckoutPage() {
     storageKey: "shop",
   });
   const shippingComplete = shippingDetailsComplete && addressVerification.canShip;
+  const deliveryAddress = deliveryAddressSnapshot(shipping, email);
+  const deliveryAddressKey = JSON.stringify(deliveryAddress);
+  const deliveryAddressComplete = shippingComplete && deliveryContactValid;
+  const deliveryAddressConfirmed = deliveryAddressComplete && confirmedDeliveryAddress === deliveryAddressKey;
+  const deliveryConfirmationRequired = deliveryAddressReviewEnabled && !deliveryAddressConfirmed;
+  const { email: deliveryEmail, ...deliveryShipping } = deliveryAddress;
+  const { landmark, deliveryInstructions, ...standardShipping } = shipping;
+  const checkoutEmail = deliveryAddressReviewEnabled ? deliveryEmail : email;
+  const checkoutShipping = deliveryAddressReviewEnabled
+    ? { ...deliveryShipping, addressConfirmed: deliveryAddressConfirmed }
+    : standardShipping;
+  const orderStarting = startingEmbeddedCheckout || startingPaypalCheckout || fallingBack || placingLocalOrder || requestingQuote;
   const readyMadeQuoteReference = useMemo(() => `C767-RM-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(items[0]?.slug || items[0]?.key || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "DRAFT"}`, [readyMadeItemKeys]);
   const readyMadeQuoteData = buildReadyMadeQuoteData({
     items: items.filter((item) => item.readyMade),
@@ -232,7 +256,12 @@ export default function CheckoutPage() {
     if (needsRosterReview && !loading) setCheckoutStep("roster");
   }, [needsRosterReview, loading]);
 
-  const requireShipping = () => {
+  useEffect(() => {
+    // Verification, suggestions and manual edits can all update the address.
+    setConfirmedDeliveryAddress((previous) => previous === deliveryAddressKey ? previous : "");
+  }, [deliveryAddressKey]);
+
+  const requireShipping = ({ delivery = false, confirmation = false } = {}) => {
     if (accountRequired) {
       setError("Sign in before requesting a quote or placing an order.");
       return false;
@@ -249,10 +278,17 @@ export default function CheckoutPage() {
       setError("Checkout is not ready to accept artwork yet. Your files are kept in this tab; please try again shortly.");
       return false;
     }
-    if (shippingComplete) return true;
+    if (shippingComplete && (!delivery || deliveryContactValid)) {
+      if (!confirmation || deliveryAddressConfirmed) return true;
+      setError("Confirm the delivery address before continuing.");
+      return false;
+    }
     setShippingValidationAttempted(true);
+    if (delivery) setDeliveryValidationAttempted(true);
     setShippingAddressOpen(true);
-    if (shippingDetailsComplete) {
+    if (shippingComplete && delivery && !deliveryContactValid) {
+      setError(shippingFieldErrors.phone);
+    } else if (shippingDetailsComplete) {
       setError("Complete U.S. shipping address verification before continuing.");
     } else if (!needsShipping) {
       setError("Enter your name and a valid email address.");
@@ -260,6 +296,14 @@ export default function CheckoutPage() {
       setError(useDifferentOrderContact && !orderContactValid ? "Enter the order contact name and a valid email address." : "Enter your email and complete every required shipping-address field.");
     }
     return false;
+  };
+
+  const requireCheckoutShipping = () => requireShipping({ delivery: deliveryAddressReviewEnabled, confirmation: deliveryAddressReviewEnabled });
+
+  const confirmDeliveryAddress = () => {
+    if (!requireShipping({ delivery: true })) return;
+    setConfirmedDeliveryAddress(deliveryAddressKey);
+    setError(null);
   };
 
   const openReadyMadeQuote = () => {
@@ -342,24 +386,27 @@ export default function CheckoutPage() {
   };
 
   const startEmbeddedCheckout = async () => {
-    if (!requireShipping()) return;
+    if (orderStarting || !requireCheckoutShipping()) return;
+    setStartingEmbeddedCheckout(true);
     setError(null);
     try {
-      const result = await createPaymentIntent(items, email, shipping, checkoutOrderContext);
+      const result = await createPaymentIntent(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
       setClientSecret(result.clientSecret);
       setOrderId(result.orderId);
       setOrderAccessToken(result.accessToken);
     } catch (err) {
       setError(err.message || "Couldn't start checkout. Please try again.");
+    } finally {
+      setStartingEmbeddedCheckout(false);
     }
   };
 
   const useWooCommerceFallback = async () => {
-    if (!requireShipping()) return;
+    if (orderStarting || !requireCheckoutShipping()) return;
     setFallingBack(true);
     setError(null);
     try {
-      const result = await checkout(items, email, shipping, checkoutOrderContext);
+      const result = await checkout(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
       clearCart();
       window.location.href = result.checkoutUrl;
     } catch (err) {
@@ -369,11 +416,11 @@ export default function CheckoutPage() {
   };
 
   const placeLocalDominicaOrder = async () => {
-    if (!requireShipping() || shipping.country !== "DM") return;
+    if (orderStarting || !requireShipping() || shipping.country !== "DM") return;
     setPlacingLocalOrder(true);
     setError(null);
     try {
-      const result = await createCartLocalDominicaOrder(items, email, shipping, checkoutOrderContext);
+      const result = await createCartLocalDominicaOrder(items, email, standardShipping, checkoutOrderContext);
       clearCart();
       navigate(`/checkout/thank-you?order=${result.orderId}&payment=local-dominica`);
     } catch (err) {
@@ -383,12 +430,11 @@ export default function CheckoutPage() {
   };
 
   const requestQuote = async () => {
-    if (!canRequestQuote) return;
-    if (!requireShipping()) return;
+    if (orderStarting || !canRequestQuote || !requireCheckoutShipping()) return;
     setRequestingQuote(true);
     setError(null);
     try {
-      const result = await createCartQuoteRequest(items, email, shipping, checkoutOrderContext);
+      const result = await createCartQuoteRequest(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
       clearCart();
       navigate(`/checkout/thank-you?order=${result.orderId}&payment=quote`);
     } catch (err) {
@@ -572,7 +618,7 @@ export default function CheckoutPage() {
                 <i className={`${shippingAddressOpen ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} shrink-0 text-xl text-primary-700`} aria-hidden="true" />
               </button>
 
-              {shippingAddressOpen && <div id="checkout-shipping-address" className="border-t border-background-200/70 px-5 pb-5 pt-4">
+              {shippingAddressOpen && <fieldset id="checkout-shipping-address" disabled={orderStarting} className="min-w-0 border-t border-background-200/70 px-4 pb-5 pt-4 sm:px-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <FormField label="First name" htmlFor="shipping-first-name" required error={shippingValidationAttempted ? shippingFieldErrors.firstName : ""}>
                   <Input id="shipping-first-name" name="shipping-first-name" autoComplete="shipping given-name" value={shipping.firstName} onChange={updateShipping("firstName")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.firstName)} />
@@ -596,18 +642,30 @@ export default function CheckoutPage() {
                       <Input id="shipping-address-2" name="shipping-address-2" autoComplete="shipping address-line2" value={shipping.address2} onChange={updateShipping("address2")} />
                     </FormField>
                   </div>
-                  <FormField label="City" htmlFor="shipping-city" required error={shippingValidationAttempted ? shippingFieldErrors.city : ""}>
+                  <FormField label={deliveryAddressReviewEnabled && shipping.country === "DM" ? "Town / community" : "City"} htmlFor="shipping-city" required error={shippingValidationAttempted ? shippingFieldErrors.city : ""}>
                     <Input id="shipping-city" name="shipping-city" autoComplete="shipping address-level2" value={shipping.city} onChange={updateShipping("city")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.city)} />
                   </FormField>
                   <FormField label={shipping.country === "CA" ? "Province / territory" : addressRegions.length ? "State" : "Region / parish"} htmlFor="shipping-state" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.state : ""}>
                     {addressRegions.length ? <Select id="shipping-state" name="shipping-state" autoComplete="shipping address-level1" value={shipping.state} onChange={updateShipping("state")} required error={shippingValidationAttempted && Boolean(shippingFieldErrors.state)}><option value="">Choose a region</option>{addressRegions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</Select> : <Input id="shipping-state" name="shipping-state" autoComplete="shipping address-level1" value={shipping.state} onChange={updateShipping("state")} />}
                   </FormField>
-                  <FormField label={shipping.country === "US" ? "ZIP code" : "Postal code"} htmlFor="shipping-postcode" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.postcode : ""}>
+                  {postalCodeVisible && <FormField label={shipping.country === "US" ? "ZIP code" : "Postal code"} htmlFor="shipping-postcode" hint={addressRegions.length ? undefined : "Optional"} required={addressRegions.length > 0} error={shippingValidationAttempted ? shippingFieldErrors.postcode : ""}>
                     <Input id="shipping-postcode" name="shipping-postcode" autoComplete="shipping postal-code" value={shipping.postcode} onChange={updateShipping("postcode")} required={addressRegions.length > 0} error={shippingValidationAttempted && Boolean(shippingFieldErrors.postcode)} />
-                  </FormField>
+                  </FormField>}
+                  {deliveryAddressReviewEnabled && <>
+                    <div className="sm:col-span-2">
+                      <FormField label="Nearby landmark" htmlFor="shipping-landmark" hint="Optional">
+                        <Input id="shipping-landmark" name="shipping-landmark" value={landmark} onChange={updateShipping("landmark")} maxLength={150} />
+                      </FormField>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <FormField label="Delivery instructions" htmlFor="shipping-delivery-instructions" hint="Optional">
+                        <Textarea id="shipping-delivery-instructions" name="shipping-delivery-instructions" rows={2} value={deliveryInstructions} onChange={updateShipping("deliveryInstructions")} maxLength={500} />
+                      </FormField>
+                    </div>
+                  </>}
                 </>}
-                <FormField label="Phone" htmlFor="shipping-phone" hint="Optional">
-                  <Input id="shipping-phone" name="shipping-phone" type="tel" autoComplete="shipping tel" value={shipping.phone} onChange={updateShipping("phone")} />
+                <FormField label="Phone" htmlFor="shipping-phone" hint={deliveryAddressReviewEnabled ? "Required for delivery" : "Optional"} required={deliveryAddressReviewEnabled} error={deliveryValidationAttempted ? shippingFieldErrors.phone : ""}>
+                  <Input id="shipping-phone" name="shipping-phone" type="tel" autoComplete="shipping tel" value={shipping.phone} onChange={updateShipping("phone")} maxLength={deliveryAddressReviewEnabled ? 40 : undefined} required={deliveryAddressReviewEnabled} />
                 </FormField>
                 <div className="sm:col-span-2">
                   <FormField label={needsShipping ? "Country" : "Billing country"} htmlFor="shipping-country" required>
@@ -653,12 +711,20 @@ export default function CheckoutPage() {
                 </div>}
               </>}
               {readyMadeShippingRate && <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-xs text-primary-900"><strong>{readyMadeShippingRate.zoneLabel}:</strong> ${readyMadeShippingRate.amount.toFixed(2)} shipping for {readyMadeShippingRate.rangeLabel || (readyMadeShippingUnits >= 50 ? "50+ units" : "under 50 units")}.</div>}
-              </div>}
+              </fieldset>}
             </div>
 
+            {deliveryAddressReviewEnabled && <DeliveryAddressReview
+              address={deliveryAddress}
+              complete={deliveryAddressComplete}
+              confirmed={deliveryAddressConfirmed}
+              onConfirm={confirmDeliveryAddress}
+              disabled={orderStarting}
+            />}
+
             {config?.stripeEnabled && (
-              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={!isLiveApi}>
-                Continue to payment
+              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}>
+                {startingEmbeddedCheckout ? "Preparing payment…" : "Continue to payment"}
               </Button>
             )}
 
@@ -673,15 +739,22 @@ export default function CheckoutPage() {
             {config?.paypalEnabled && (
               <PaypalButton
                 clientId={config.paypalClientId}
-                disabled={!isLiveApi || !addressVerification.canShip}
+                disabled={!isLiveApi || orderStarting || !addressVerification.canShip || deliveryConfirmationRequired}
                 createOrder={async () => {
-                  if (!requireShipping()) throw new Error("Complete the shipping address first.");
-                  const result = await createCartPaypalOrder(items, email, shipping, checkoutOrderContext);
-                  return {
-                    orderId: result.orderId,
-                    paypalOrderId: result.paypalOrderId,
-                    accessToken: result.accessToken,
-                  };
+                  if (orderStarting || !requireCheckoutShipping()) {
+                    throw new Error(deliveryAddressReviewEnabled ? "Complete and confirm the delivery address first." : "Complete the shipping address first.");
+                  }
+                  setStartingPaypalCheckout(true);
+                  try {
+                    const result = await createCartPaypalOrder(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
+                    return {
+                      orderId: result.orderId,
+                      paypalOrderId: result.paypalOrderId,
+                      accessToken: result.accessToken,
+                    };
+                  } finally {
+                    setStartingPaypalCheckout(false);
+                  }
                 }}
                 captureOrder={(id, accessToken) => captureCartPaypalOrder(id, accessToken)}
                 onSuccess={(id) => {
@@ -712,7 +785,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full whitespace-normal! border-primary-500 bg-primary-50 text-center text-primary-800 hover:bg-primary-100"
                   onClick={placeLocalDominicaOrder}
-                  disabled={!isLiveApi || placingLocalOrder}
+                  disabled={!isLiveApi || orderStarting}
                 >
                   {placingLocalOrder ? "Reserving Order…" : "Choose Local Pickup & Pay in Dominica"}
                 </Button>
@@ -729,7 +802,7 @@ export default function CheckoutPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-primary-700"><i className="ri-file-list-3-line" aria-hidden="true" /></span>
                   <span><strong className="block text-sm text-primary-950">Need approval before paying?</strong><span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Submit the complete order details for a formal quote. Payment and production will not begin yet.</span></span>
                 </div>
-                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || requestingQuote}>
+                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}>
                   {requestingQuote ? "Submitting Quote Request…" : "Request Quote"}
                 </Button>
               </div>
@@ -746,7 +819,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full"
                   onClick={useWooCommerceFallback}
-                  disabled={!isLiveApi || fallingBack}
+                  disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}
                 >
                   {fallingBack ? "Redirecting…" : "Continue to payment"}
                 </Button>

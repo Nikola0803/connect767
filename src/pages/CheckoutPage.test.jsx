@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -29,7 +29,7 @@ describe("ready-made review restoration", () => {
   it("returns an incomplete roster to its first missing field and waits for Continue", async () => {
     renderRestoredCheckout([]);
     const name = await screen.findByRole("textbox", { name: "Player or team name" });
-    expect(name).toHaveFocus();
+    await waitFor(() => expect(name).toHaveFocus());
     expect(name).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(name, { target: { value: "Paul" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Quantity" }), { target: { value: "22" } });

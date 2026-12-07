@@ -138,6 +138,7 @@ class C767_Stripe_Checkout
         return rest_ensure_response([
             'stripeEnabled' => (bool) $key,
             'usAddressVerification' => C767_US_Shipping_Address::checkout_config(),
+            'deliveryAddressConfirmation' => class_exists('WooCommerce') && class_exists('C767_Delivery_Address'),
             'readyMadeArtwork' => class_exists('WooCommerce') && class_exists('C767_Ready_Made_Artwork'),
             'stripePublishableKey' => $key,
             'paypalEnabled' => class_exists('C767_PayPal_Checkout') && C767_PayPal_Checkout::is_enabled(),

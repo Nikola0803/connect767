@@ -319,6 +319,7 @@ class C767_Uniform_Checkout
             return $address_check;
         }
 
+        $reviewed_address = $shipping;
         $evidence = [];
         if (C767_US_Shipping_Address::requires_verification($shipping)) {
             $review = sanitize_text_field((string) ($raw_shipping['addressReviewToken'] ?? ''));
@@ -375,6 +376,9 @@ class C767_Uniform_Checkout
         $billing['email'] = $email;
         $order->set_address($billing, 'billing');
         $order->set_address($shipping, 'shipping');
+        if (!$temporary && $fulfillment_method === 'shipping') {
+            C767_Delivery_Address::record_order_review($order, $raw_shipping, $reviewed_address);
+        }
         if ($evidence) {
             $evidence['carrier'] = 'Uniform zone service';
             C767_US_Address_Admin::record_order_verification($order, $evidence);

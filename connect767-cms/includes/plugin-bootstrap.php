@@ -100,6 +100,7 @@ function c767_require_includes()
         'includes/class-ready-made-artwork.php',
         'includes/class-us-shipping-address.php',
         'includes/class-us-address-admin.php',
+        'includes/class-delivery-address.php',
         'includes/class-woocommerce.php',
         'includes/class-checkout-branding.php',
         'includes/class-stripe-checkout.php',
@@ -155,6 +156,7 @@ function c767_init_plugin()
     C767_REST_Product_Quotes::init();
     C767_US_Shipping_Address::init();
     C767_US_Address_Admin::init();
+    C767_Delivery_Address::init();
     C767_WooCommerce::init();
     C767_Checkout_Branding::init();
     C767_Stripe_Checkout::init();
