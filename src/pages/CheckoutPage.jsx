@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
+import { useAuth } from "../hooks/useAuth";
 import { useCart } from "../hooks/useCart";
 import {
   getCheckoutConfig,
@@ -23,7 +24,7 @@ import PaypalButton from "../components/PaypalButton";
 import DeliveryAddressReview from "../components/DeliveryAddressReview";
 import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "../components/UsShippingAddress";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
-import { getStoredUser } from "../lib/apiClient";
+import { getStoredToken } from "../lib/apiClient";
 import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus, readyMadeRosterStatus } from "../components/ReadyMadeCheckoutRoster";
 import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
 import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
@@ -113,14 +114,13 @@ export default function CheckoutPage() {
     readyMadeExtras,
     setReadyMadeExtras,
   } = useCart();
+  const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [config, setConfig] = useState(null);
   const [email, setEmail] = useState("");
   const [shipping, setShipping] = useState(emptyShipping);
-  const [clientSecret, setClientSecret] = useState(null);
-  const [orderId, setOrderId] = useState(null);
-  const [orderAccessToken, setOrderAccessToken] = useState(null);
+  const [cardCheckout, setCardCheckout] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [fallingBack, setFallingBack] = useState(false);
@@ -154,13 +154,18 @@ export default function CheckoutPage() {
   const readyMadeItemKeys = items.filter((item) => item.readyMade).map((item) => item.key).sort().join("|");
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
   const artworkError = readyMadeArtworkIssue(readyMadeArtwork, items.filter((item) => item.readyMade));
-  const accountRequired = !getStoredUser();
+  const uniformAccountToken = hasReadyMadeDesigns && isAuthenticated ? getStoredToken() : null;
+  const accountRequired = hasReadyMadeDesigns && !uniformAccountToken;
+  const activeCardCheckout = !accountRequired && cardCheckout?.uniformAccountToken === uniformAccountToken
+    ? cardCheckout
+    : null;
   const extrasStatus = readyMadeExtrasStatus(items, readyMadeExtras, readyMadeRoster);
   const rosterValid = readyMadeRosterStatus(items, readyMadeRoster).valid;
   const needsRosterReview = hasReadyMadeDesigns && requestedCheckoutStep === "review"
     && (!rosterValid || !extrasStatus.fitValid || !extrasStatus.socksValid || !extrasStatus.insideCollarValid);
   const checkoutStep = needsRosterReview ? "roster" : requestedCheckoutStep;
-  const signInHref = authRedirectHref("login", returnPathFor(location, { step: checkoutStep }));
+  const checkoutReturnPath = returnPathFor(location, hasReadyMadeDesigns ? { step: checkoutStep } : {});
+  const signInHref = authRedirectHref("login", checkoutReturnPath);
   const extrasTotal = extrasStatus.supporterTotal + extrasStatus.extraSocksTotal + extrasStatus.productionTotal;
   const total = productTotal + extrasTotal;
   const readyMadeShippingUnits = items.filter((item) => item.readyMade).reduce((sum, item) => sum + Math.max(0, Number(item.qty) || 0), 0) + extrasStatus.supporterQuantity;
@@ -222,6 +227,7 @@ export default function CheckoutPage() {
     ? { ...deliveryShipping, addressConfirmed: deliveryAddressConfirmed }
     : standardShipping;
   const orderStarting = startingEmbeddedCheckout || startingPaypalCheckout || fallingBack || placingLocalOrder || requestingQuote;
+  const orderActionsDisabled = accountRequired || !isLiveApi || orderStarting;
   const readyMadeQuoteReference = useMemo(() => `C767-RM-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(items[0]?.slug || items[0]?.key || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "DRAFT"}`, [readyMadeItemKeys]);
   const readyMadeQuoteData = buildReadyMadeQuoteData({
     items: items.filter((item) => item.readyMade),
@@ -263,7 +269,7 @@ export default function CheckoutPage() {
 
   const requireShipping = ({ delivery = false, confirmation = false } = {}) => {
     if (accountRequired) {
-      setError("Sign in before requesting a quote or placing an order.");
+      setError("Sign in or create an account to continue with your uniform order.");
       return false;
     }
     if (minimumIssues.length) {
@@ -391,9 +397,7 @@ export default function CheckoutPage() {
     setError(null);
     try {
       const result = await createPaymentIntent(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
-      setClientSecret(result.clientSecret);
-      setOrderId(result.orderId);
-      setOrderAccessToken(result.accessToken);
+      if (result.clientSecret) setCardCheckout({ ...result, uniformAccountToken });
     } catch (err) {
       setError(err.message || "Couldn't start checkout. Please try again.");
     } finally {
@@ -476,11 +480,19 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        {accountRequired && (
+        {accountRequired ? (
           <div role="alert" className="mb-6 rounded-xl border border-accent-300 bg-accent-50 p-4 text-sm text-accent-950">
             <p className="font-bold">Account required</p>
-            <p className="mt-1 text-xs leading-relaxed">Sign in to protect your order, payment record and ready-made design purchase.</p>
-            <Button to={signInHref} variant="primary" className="mt-4 max-w-full whitespace-normal! text-center">Sign In &amp; Return to Checkout</Button>
+            <p className="mt-1 text-xs leading-relaxed">Sign in or create an account to save and track your uniform order.</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button to={signInHref} variant="primary">Sign In</Button>
+              <Button to={authRedirectHref("register", checkoutReturnPath)} variant="secondary">Create Account</Button>
+            </div>
+          </div>
+        ) : !isAuthenticated && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm">
+            <p className="font-semibold text-foreground-950">Guest checkout</p>
+            <Button to={signInHref} variant="ghost" size="sm">Sign In</Button>
           </div>
         )}
 
@@ -559,7 +571,7 @@ export default function CheckoutPage() {
             <span>{formatUsd(discountedOrderTotal)}</span>
           </div>
           {hasReadyMadeDesigns && (
-            <button type="button" onClick={openReadyMadeQuote} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50">
+            <button type="button" onClick={openReadyMadeQuote} disabled={accountRequired} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50 disabled:opacity-50">
               <i className="ri-printer-line" aria-hidden="true" />
               Generate Official Quote
             </button>
@@ -598,7 +610,7 @@ export default function CheckoutPage() {
           </p>
         )}
 
-        {(!hasReadyMadeDesigns || checkoutStep === "review") && (!clientSecret ? (
+        {(!hasReadyMadeDesigns || checkoutStep === "review") && (!activeCardCheckout ? (
           <>
             <div className="rounded-xl border border-background-200/70 bg-background-50 mb-6">
               <button
@@ -719,11 +731,11 @@ export default function CheckoutPage() {
               complete={deliveryAddressComplete}
               confirmed={deliveryAddressConfirmed}
               onConfirm={confirmDeliveryAddress}
-              disabled={orderStarting}
+              disabled={orderStarting || accountRequired}
             />}
 
             {config?.stripeEnabled && (
-              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}>
+              <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={orderActionsDisabled || deliveryConfirmationRequired}>
                 {startingEmbeddedCheckout ? "Preparing payment…" : "Continue to payment"}
               </Button>
             )}
@@ -739,7 +751,7 @@ export default function CheckoutPage() {
             {config?.paypalEnabled && (
               <PaypalButton
                 clientId={config.paypalClientId}
-                disabled={!isLiveApi || orderStarting || !addressVerification.canShip || deliveryConfirmationRequired}
+                disabled={orderActionsDisabled || !addressVerification.canShip || deliveryConfirmationRequired}
                 createOrder={async () => {
                   if (orderStarting || !requireCheckoutShipping()) {
                     throw new Error(deliveryAddressReviewEnabled ? "Complete and confirm the delivery address first." : "Complete the shipping address first.");
@@ -785,7 +797,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full whitespace-normal! border-primary-500 bg-primary-50 text-center text-primary-800 hover:bg-primary-100"
                   onClick={placeLocalDominicaOrder}
-                  disabled={!isLiveApi || orderStarting}
+                  disabled={orderActionsDisabled}
                 >
                   {placingLocalOrder ? "Reserving Order…" : "Choose Local Pickup & Pay in Dominica"}
                 </Button>
@@ -802,7 +814,7 @@ export default function CheckoutPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg text-primary-700"><i className="ri-file-list-3-line" aria-hidden="true" /></span>
                   <span><strong className="block text-sm text-primary-950">Need approval before paying?</strong><span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Submit the complete order details for a formal quote. Payment and production will not begin yet.</span></span>
                 </div>
-                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}>
+                <Button type="button" variant="secondary" size="lg" className="w-full" onClick={requestQuote} disabled={orderActionsDisabled || deliveryConfirmationRequired}>
                   {requestingQuote ? "Submitting Quote Request…" : "Request Quote"}
                 </Button>
               </div>
@@ -819,7 +831,7 @@ export default function CheckoutPage() {
                   size="lg"
                   className="w-full"
                   onClick={useWooCommerceFallback}
-                  disabled={!isLiveApi || orderStarting || deliveryConfirmationRequired}
+                  disabled={orderActionsDisabled || deliveryConfirmationRequired}
                 >
                   {fallingBack ? "Redirecting…" : "Continue to payment"}
                 </Button>
@@ -827,11 +839,11 @@ export default function CheckoutPage() {
             )}
           </>
         ) : (
-          <Elements stripe={getStripe(config.stripePublishableKey)} options={{ clientSecret }}>
+          <Elements stripe={getStripe(config.stripePublishableKey)} options={{ clientSecret: activeCardCheckout.clientSecret }}>
             <StripePaymentForm
-              orderId={orderId}
-              accessToken={orderAccessToken}
-              onSuccess={() => navigate(`/checkout/thank-you?order=${orderId}`)}
+              orderId={activeCardCheckout.orderId}
+              accessToken={activeCardCheckout.accessToken}
+              onSuccess={() => navigate(`/checkout/thank-you?order=${activeCardCheckout.orderId}`)}
             />
           </Elements>
         ))}

@@ -566,7 +566,7 @@ class C767_WooCommerce
 
     public static function checkout_customer_id(WP_REST_Request $request)
     {
-        if (!C767_JWT::bearer_token_from_request($request)) return 0;
+        if (!C767_JWT::bearer_token_from_request($request)) return get_current_user_id();
         $user = C767_REST_Auth::user_from_request($request);
         return is_wp_error($user) ? 0 : (int) $user->ID;
     }
@@ -1070,7 +1070,7 @@ class C767_WooCommerce
      * Stripe, PayPal, and the hosted WooCommerce fallback all call this method
      * so customer addresses, shipping lines, taxes, and totals stay identical.
      */
-    public static function build_pending_order(array $items, $email, array $shipping, $allow_local_arrangement = false, array $order_context = [], $customer_id = 0)
+    public static function build_pending_order(array $items, $email, array $shipping, $allow_local_arrangement = false, array $order_context = [], $customer_id = 0, $hosted_payment = false)
     {
         if (empty($items)) {
             return new WP_Error('c767_empty_cart', 'Cart is empty.', ['status' => 400]);
@@ -1082,50 +1082,47 @@ class C767_WooCommerce
         }
 
         $address = self::sanitize_shipping_address($shipping, false);
-        $order = wc_create_order(['customer_id' => (int) $customer_id]);
-        if (is_wp_error($order)) {
-            return new WP_Error('c767_order_failed', $order->get_error_message(), ['status' => 400]);
-        }
-
+        $cart_products = [];
         foreach ($items as $item) {
             $slug = sanitize_title((string) ($item['slug'] ?? ''));
             $qty = max(1, (int) ($item['qty'] ?? 1));
             $variation_id = (int) ($item['variationId'] ?? 0);
-
-            if ($variation_id) {
-                $variation = wc_get_product($variation_id);
-                if ($variation && $variation->is_type('variation') && $variation->is_purchasable()) {
-                    if (!self::product_is_available_in_market($variation, $address['country'])) {
-                        $order->delete(true);
-                        return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $variation->get_name()), ['status' => 409]);
-                    }
-                    $stock_check = self::validate_requested_stock($variation, $qty);
-                    if (is_wp_error($stock_check)) {
-                        $order->delete(true);
-                        return $stock_check;
-                    }
-                    $order->add_product($variation, $qty);
-                    continue;
-                }
+            $product = $variation_id ? wc_get_product($variation_id) : null;
+            if (!$product || !$product->is_type('variation') || !$product->is_purchasable()) {
+                $product_id = self::product_id_from_slug($slug);
+                $product = $product_id ? wc_get_product($product_id) : null;
             }
+            if (!$product || !$product->is_purchasable()) {
+                continue;
+            }
+            if (!$customer_id && self::is_ready_made_product($product)) {
+                return self::ready_made_account_error();
+            }
+            $cart_products[] = [$product, $qty];
+        }
 
-            $product_id = self::product_id_from_slug($slug);
-            $product = $product_id ? wc_get_product($product_id) : null;
-            if ($product && $product->is_purchasable()) {
-                if (!self::product_is_available_in_market($product, $address['country'])) {
-                    $order->delete(true);
-                    return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $product->get_name()), ['status' => 409]);
-                }
-                $stock_check = self::validate_requested_stock($product, $qty);
-                if (is_wp_error($stock_check)) {
-                    $order->delete(true);
-                    return $stock_check;
-                }
-                $order->add_product($product, $qty);
+        if (!$cart_products) {
+            return new WP_Error('c767_no_valid_items', 'None of the cart items matched a real product.', ['status' => 400]);
+        }
+        foreach ($cart_products as [$product, $qty]) {
+            if (!self::product_is_available_in_market($product, $address['country'])) {
+                return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $product->get_name()), ['status' => 409]);
+            }
+            $stock_check = self::validate_requested_stock($product, $qty);
+            if (is_wp_error($stock_check)) {
+                return $stock_check;
             }
         }
 
-        if (count($order->get_items()) === 0) {
+        // Hosted payment takes place on WooCommerce, outside the storefront's sign-in session.
+        $order = wc_create_order(['customer_id' => $hosted_payment ? 0 : (int) $customer_id]);
+        if (is_wp_error($order)) {
+            return new WP_Error('c767_order_failed', $order->get_error_message(), ['status' => 400]);
+        }
+        foreach ($cart_products as [$product, $qty]) {
+            $order->add_product($product, $qty);
+        }
+        if (!$order->get_items('line_item')) {
             $order->delete(true);
             return new WP_Error('c767_no_valid_items', 'None of the cart items matched a real product.', ['status' => 400]);
         }
@@ -1437,6 +1434,15 @@ class C767_WooCommerce
         return true;
     }
 
+    private static function ready_made_account_error()
+    {
+        return new WP_Error(
+            'c767_ready_made_account_required',
+            'Sign in or create an account before ordering a ready-made uniform design.',
+            ['status' => 401, 'requiresAccount' => true]
+        );
+    }
+
     private static function validate_ready_made_order_minimums(WC_Order $order)
     {
         $totals = [];
@@ -1454,14 +1460,6 @@ class C767_WooCommerce
                 );
             }
             $totals[$category] = ($totals[$category] ?? 0) + max(1, (int) $item->get_quantity());
-        }
-
-        if (!empty($totals) && get_current_user_id() <= 0) {
-            return new WP_Error(
-                'c767_ready_made_account_required',
-                'Sign in before ordering a ready-made uniform design.',
-                ['status' => 401]
-            );
         }
 
         foreach ($totals as $category => $quantity) {
@@ -1893,8 +1891,16 @@ class C767_WooCommerce
         }
     }
 
-    private static function validate_native_address($order)
+    private static function validate_native_order($order)
     {
+        if (!$order->get_customer_id() && !$order->get_meta('_c767_hosted_checkout_customer')) {
+            foreach ($order->get_items('line_item') as $item) {
+                if (self::is_ready_made_product($item->get_product())) {
+                    return self::ready_made_account_error();
+                }
+            }
+        }
+
         $address = $order->get_address('shipping');
         if (!C767_US_Shipping_Address::requires_verification($address) || !self::needs_shipping($order)) {
             return true;
@@ -1914,7 +1920,7 @@ class C767_WooCommerce
 
     public static function verify_native_order_address($order)
     {
-        $verified = self::validate_native_address($order);
+        $verified = self::validate_native_order($order);
         if (is_wp_error($verified)) {
             throw new Exception($verified->get_error_message());
         }
@@ -1922,10 +1928,10 @@ class C767_WooCommerce
 
     public static function verify_store_api_order_address($order)
     {
-        $verified = self::validate_native_address($order);
+        $verified = self::validate_native_order($order);
         if (is_wp_error($verified)) {
             throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException(
-                $verified->get_error_code(), $verified->get_error_message(), 400
+                $verified->get_error_code(), $verified->get_error_message(), $verified->get_error_data()['status'] ?? 400
             );
         }
         if ($order->get_meta('_c767_shipping_verification_required', true) === 'yes') {
@@ -1941,6 +1947,7 @@ class C767_WooCommerce
         }
         $items = (array) $request->get_param('items');
         $shipping = (array) $request->get_param('shipping');
+        $customer_id = self::checkout_customer_id($request);
         $order = self::build_pending_order($items, $request->get_param('email'), $shipping, false, [
             'readyMadeArtwork' => $request->get_param('readyMadeArtwork') ?? [],
 
@@ -1949,12 +1956,11 @@ class C767_WooCommerce
             'readyMadeOrderContact' => (array) $request->get_param('readyMadeOrderContact'),
             'readyMadeAdditionalDetails' => sanitize_textarea_field((string) $request->get_param('readyMadeAdditionalDetails')),
             'couponCode' => $request->get_param('couponCode'),
-        ]);
+        ], $customer_id, true);
         if (is_wp_error($order)) {
             return $order;
         }
 
-        $customer_id = self::checkout_customer_id($request);
         if ($customer_id) {
             $order->update_meta_data('_c767_hosted_checkout_customer', $customer_id);
             $order->save();

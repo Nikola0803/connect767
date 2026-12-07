@@ -79,6 +79,8 @@ import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/uniformAddress";
 import { loadProtectedDesignPreview } from "../lib/designSecurity";
 import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
+import { getStoredToken } from "../lib/apiClient";
+import { useAuth } from "../hooks/useAuth";
 import {
   createUniformOrderDesign,
   designOrderUnitCount,
@@ -368,11 +370,11 @@ export default function UniformStudioPage() {
     sports.some((s) => s.slug === initialSport) ? initialSport : "soccer"
   );
   const [selectedTemplate, setSelectedTemplate] = useState(requestedTemplateSlug || (scratch ? "blank-canvas" : null));
-  const reviewSignInHref = authRedirectHref("login", returnPathFor(location, {
+  const reviewReturnPath = returnPathFor(location, {
     sport: activeSport,
     template: selectedTemplate || "",
     step: "review",
-  }));
+  });
 
   // ---------- Design state ----------
   const [fitType, setFitType] = useState("");
@@ -2619,7 +2621,7 @@ export default function UniformStudioPage() {
                     fanJerseyAdded={fanJerseyAdded}
                     supporterJerseys={supporterJerseys}
                     onRequestQuote={handleRequestQuote}
-                    signInHref={reviewSignInHref}
+                    returnPath={reviewReturnPath}
                     submitting={submittingQuote}
                     error={quoteError}
                     onEditStep={(tool) => setActiveTool(tool)}
@@ -3217,7 +3219,7 @@ export function ReviewOrderTool({
   fanJerseyAdded,
   supporterJerseys,
   onRequestQuote,
-  signInHref = "/auth/login?redirect=%2Funiforms",
+  returnPath = "/uniforms?step=review",
   submitting,
   error,
   onEditStep,
@@ -3230,6 +3232,9 @@ export function ReviewOrderTool({
   onEditOrderDesign,
   onRemoveOrderDesign,
 }) {
+  const { isAuthenticated } = useAuth();
+  const accountToken = isAuthenticated ? getStoredToken() : null;
+  const signInHref = authRedirectHref("login", returnPath);
   const categoryPricing = uniformPricingFor(activeSport);
   const unitCount = rosterUnitCount(roster);
   const sleeveSurcharge = mixedSleeveSurcharge(sleeve, roster);
@@ -3315,7 +3320,9 @@ export function ReviewOrderTool({
     shippingUnitCount,
   });
   const totals = canCheckout && quotedOrder?.key === automaticQuoteKey ? quotedOrder.totals : null;
-  const cardSession = cardCheckout?.key === automaticQuoteKey ? cardCheckout.session : null;
+  const canPlaceOrder = Boolean(accountToken && totals && termsAccepted);
+  const cardSession = accountToken && cardCheckout?.accountToken === accountToken
+    && cardCheckout.key === automaticQuoteKey ? cardCheckout.session : null;
   const quoteReference = `C767-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(orderPayload.projectId || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase() || "DRAFT"}`;
   const quoteLineItems = [
     { key: "kits", label: `${sportLabel} ${categoryPricing.checkoutLabel}`, quantity: unitCount, unitPrice: categoryPricing.fullPrice, total: baseKitsTotal },
@@ -3326,7 +3333,7 @@ export function ReviewOrderTool({
     ...additionalOrderDesigns.map((item, index) => ({ key: `saved-design-${item.id}`, label: `Saved design ${index + 1} · ${sports.find((sport) => sport.slug === item.payload?.sport)?.label || "Uniform"}`, quantity: 1, unitPrice: Number(item.payload?.grandTotal) || 0, total: Number(item.payload?.grandTotal) || 0 })),
   ];
   const emailPrintableQuote = async () => {
-    if (!totals) return;
+    if (!accountToken || getStoredToken() !== accountToken || !totals) return;
     setEmailingQuote(true);
     setEmailQuoteStatus(null);
     try {
@@ -3371,6 +3378,12 @@ export function ReviewOrderTool({
     setCardCheckout(null);
   }, [fanJerseyAdded, supporterJerseys, unitCount, unitPrice, sleeveSurcharge, roster, extraShirtsKey, savedDesignSubtotal]);
 
+  useEffect(() => {
+    setCardCheckout(null);
+    setTermsAccepted(false);
+    setShowPrintQuote(false);
+  }, [accountToken]);
+
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
     setShipping((current) => field === "country"
@@ -3393,15 +3406,18 @@ export function ReviewOrderTool({
   };
 
   const completeOrderPayload = async () => {
+    if (!accountToken) throw new Error("Sign in to place or pay for this custom uniform order.");
     if (!termsAccepted) throw new Error("Agree to the custom-order terms before placing or paying for this order.");
     if (!totals || !canCheckout) throw new Error("Complete the contact and shipping details before placing or paying for this order.");
+    const previewImage = await capturePreview();
+    if (getStoredToken() !== accountToken) throw new Error("Sign in to place or pay for this custom uniform order.");
     const current = {
       ...orderPayload,
       fanJerseyAdded,
       supporterJerseys: fanJerseyAdded ? supporterJerseys : [],
       contact: checkoutContact,
       grandTotal,
-      previewImage: await capturePreview(),
+      previewImage,
     };
     return {
       ...current,
@@ -3454,7 +3470,7 @@ export function ReviewOrderTool({
   };
 
   const startCardPayment = async () => {
-    if (!totals || !canCheckout || !termsAccepted) return;
+    if (!canPlaceOrder) return;
     // Fetch the secure card UI while the payment intent is being created so
     // customers do not wait on the Stripe chunk after the network round trip.
     void loadUniformStripePayment();
@@ -3462,7 +3478,7 @@ export function ReviewOrderTool({
     setCheckoutError(null);
     try {
       const session = await createUniformPaymentIntent(await completeOrderPayload(), checkoutContact.email, shipping);
-      setCardCheckout({ key: automaticQuoteKey, session });
+      setCardCheckout({ key: automaticQuoteKey, accountToken, session });
     } catch (err) {
       setCheckoutError(err.message || "Couldn't start card payment.");
     } finally {
@@ -3471,7 +3487,7 @@ export function ReviewOrderTool({
   };
 
   const placeLocalDominicaOrder = async () => {
-    if (!totals || !canCheckout || !termsAccepted || shipping.country !== "DM") return;
+    if (!canPlaceOrder || shipping.country !== "DM") return;
     setPlacingLocalOrder(true);
     setCheckoutError(null);
     try {
@@ -3519,6 +3535,17 @@ export function ReviewOrderTool({
           </div>
         )}
       </div>
+
+      {!accountToken && (
+        <div className="mb-4 rounded-xl border border-accent-300 bg-accent-50 p-4 text-sm text-accent-950">
+          <p className="font-bold">Account required to place your order</p>
+          <p className="mt-1 text-xs leading-relaxed">You can review your design and delivery totals here. Sign in or create an account to complete your custom uniform order.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button to={signInHref} variant="primary" size="sm">Sign In</Button>
+            <Button to={authRedirectHref("register", returnPath)} variant="secondary" size="sm">Create Account</Button>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2 mb-4">
         <ReviewRow
@@ -3773,13 +3800,13 @@ export function ReviewOrderTool({
           </p>
         )}
         {checkoutError && <p className="mb-3 text-xs font-label text-accent-600">{checkoutError}</p>}
-        {accountRequiredError && (
+        {accountToken && accountRequiredError && (
           <Button to={signInHref} variant="primary" className="mb-3 w-full" icon="ri-login-box-line">
             Sign In &amp; Return to This Order
           </Button>
         )}
 
-        {!totals && (
+        {accountToken && !totals && (
           <div className="mb-4 rounded-2xl border border-background-200 bg-background-50 p-3.5">
             <h3 className="text-sm font-semibold text-foreground-900">Payment Options</h3>
             <p className="mb-3 mt-1 text-[10px] leading-relaxed text-foreground-500">
@@ -3813,7 +3840,7 @@ export function ReviewOrderTool({
           </div>
         )}
 
-        {totals && (
+        {accountToken && totals && (
           <div className="mb-4 rounded-2xl border border-background-200 bg-background-50 p-3.5">
             <button
               type="button"
@@ -3852,7 +3879,7 @@ export function ReviewOrderTool({
             </div>
             <UniformOrderAgreement accepted={termsAccepted} onChange={setTermsAccepted} />
             {config?.stripeEnabled && !cardSession && (
-              <Button type="button" variant="primary" className="w-full" disabled={!isLiveApi || startingCard || !canCheckout || !termsAccepted} onClick={startCardPayment} icon="ri-bank-card-line">
+              <Button type="button" variant="primary" className="w-full" disabled={!isLiveApi || startingCard || !canPlaceOrder} onClick={startCardPayment} icon="ri-bank-card-line">
                 {startingCard ? "Opening secure payment…" : `Pay $${totals.total.toFixed(2)} by card`}
               </Button>
             )}
@@ -3870,12 +3897,13 @@ export function ReviewOrderTool({
             {config?.paypalEnabled && (
               <PaypalButton
                 clientId={config.paypalClientId}
-                disabled={!isLiveApi || !canCheckout || !termsAccepted}
+                disabled={!isLiveApi || !canPlaceOrder}
                 createOrder={async () => {
                   const result = await createUniformPaypalOrder(await completeOrderPayload(), checkoutContact.email, shipping);
                   return { orderId: result.orderId, paypalOrderId: result.paypalOrderId, accessToken: result.accessToken };
                 }}
                 captureOrder={(...args) => {
+                  if (getStoredToken() !== accountToken) throw new Error("Sign in to pay for this custom uniform order.");
                   if (!termsAccepted) throw new Error("Agree to the custom-order terms before paying.");
                   return captureUniformPaypalOrder(...args);
                 }}
@@ -3891,7 +3919,7 @@ export function ReviewOrderTool({
                   type="button"
                   variant="secondary"
                   className="w-full border-primary-500 bg-primary-50 text-primary-800 hover:bg-primary-100"
-                  disabled={placingLocalOrder || !canCheckout || !termsAccepted}
+                  disabled={placingLocalOrder || !canPlaceOrder}
                   onClick={placeLocalDominicaOrder}
                   icon="ri-map-pin-2-line"
                 >
@@ -3904,7 +3932,7 @@ export function ReviewOrderTool({
         )}
 
         <PrintableUniformQuote
-          open={showPrintQuote && Boolean(totals)}
+          open={Boolean(accountToken && showPrintQuote && totals)}
           onClose={() => setShowPrintQuote(false)}
           onEmail={emailPrintableQuote}
           emailing={emailingQuote}

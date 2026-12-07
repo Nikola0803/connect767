@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewOrderTool } from "./UniformStudioPage";
 import { UNIFORM_ORDER_TERMS_VERSION } from "../components/uniform-studio/UniformOrderAgreement";
+import { setStoredToken, setStoredUser } from "../lib/apiClient";
 
 const mocks = vi.hoisted(() => ({
   intent: vi.fn(), paypal: vi.fn(), capture: vi.fn(), local: vi.fn(), quote: vi.fn(), emailQuote: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("../components/PaypalButton", () => ({
 
 const totals = { subtotal: 770, shipping: 60, tax: 0, designerFee: 50, total: 880 };
 const baseShipping = { firstName: "Avery", lastName: "Miller", email: "test@example.com", phone: "7675550100", company: "", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "", country: "DM", fulfillmentMethod: "shipping" };
+const reviewPath = "/uniforms?sport=soccer&template=blank-canvas&step=review";
 const renderOrder = ({ kitQuantity = 22, supporterJerseys = [] } = {}) => {
   function OrderFixture() {
     const [shipping, setShipping] = useState(baseShipping);
@@ -41,15 +44,17 @@ const renderOrder = ({ kitQuantity = 22, supporterJerseys = [] } = {}) => {
       contact={{ name: "", email: "", phone: "", club: "" }} setContact={() => {}}
       shipping={shipping} setShipping={setShipping} orderPayload={{ roster: [], extraTeamShirts: [], insideCollarMessage: false }}
       capturePreview={async () => ""} unitPrice={35} fanJerseyAdded={supporterJerseys.length > 0} supporterJerseys={supporterJerseys}
-      onRequestQuote={() => {}} onEditStep={() => {}} savedOrderDesigns={[]}
+      onRequestQuote={() => {}} onEditStep={() => {}} returnPath={reviewPath} savedOrderDesigns={[]}
     />;
   }
-  return render(<OrderFixture />);
+  return render(<MemoryRouter><OrderFixture /></MemoryRouter>);
 };
 
 describe("custom uniform payment consent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setStoredUser({ email: "test@example.com", profilePhoto: "/avatar.png", profilePhotoFallback: "/fallback.png" });
+    setStoredToken("test-uniform-order-account");
     window.print = vi.fn();
     mocks.quote.mockResolvedValue(totals);
     mocks.intent.mockResolvedValue({ ...totals, clientSecret: "test", orderId: 99, accessToken: "test" });
@@ -57,12 +62,43 @@ describe("custom uniform payment consent", () => {
     mocks.confirm.mockResolvedValue({ error: { message: "Fixture: no real card payment" } });
     mocks.emailQuote.mockResolvedValue({ sent: true, attachmentName: "Connect767-Official-Quote-C767-DRAFT.pdf", message: "Official quote emailed to Connect767 Support with the PDF attached." });
   });
+  afterEach(() => {
+    setStoredToken(null);
+    setStoredUser(null);
+  });
   const calculate = async () => {
     expect(screen.queryByRole("button", { name: /Calculate tax, shipping/ })).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Pay $880.00 by card" });
     expect(screen.getByText("Tax, shipping and the final total are up to date.")).toBeVisible();
   };
   const consent = () => screen.getByRole("checkbox", { name: /I agree to the Terms & Conditions/ });
+
+  it("previews guest totals and requires an account before custom order checkout", async () => {
+    setStoredToken(null);
+    renderOrder();
+    expect(screen.getByText("Account required to place your order")).toBeVisible();
+    for (const [mode, label] of [["login", "Sign In"], ["register", "Create Account"]]) {
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", `/auth/${mode}?redirect=${encodeURIComponent(reviewPath)}`);
+    }
+    expect(await screen.findByText("Tax, shipping and the final total are up to date.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /pay .* by card|paypal test checkout|place order|generate official quote/i })).not.toBeInTheDocument();
+    expect(mocks.intent).not.toHaveBeenCalled();
+    expect(mocks.paypal).not.toHaveBeenCalled();
+    expect(mocks.local).not.toHaveBeenCalled();
+
+    act(() => setStoredToken("test-uniform-order-account"));
+    expect(screen.queryByText("Account required to place your order")).not.toBeInTheDocument();
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole("button", { name: "Pay $880.00 by card" }));
+    expect(await screen.findByRole("button", { name: "Pay $880.00 securely" }, { timeout: 5_000 })).toBeEnabled();
+
+    act(() => setStoredToken(null));
+    expect(screen.queryByRole("button", { name: "Pay $880.00 securely" })).not.toBeInTheDocument();
+    expect(screen.getByText("Account required to place your order")).toBeVisible();
+    act(() => setStoredToken("second-uniform-order-account"));
+    expect(consent()).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Pay $880.00 by card" })).toBeDisabled();
+  });
 
   it("requires an explicit agreement for card, PayPal and local orders", async () => {
     renderOrder();

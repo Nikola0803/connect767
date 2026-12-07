@@ -9,14 +9,27 @@ const physicalItem = {
   price: 25,
   needsShipping: true,
 };
+const readyMadeItem = {
+  ...physicalItem,
+  key: "ready-made-basketball-kit",
+  slug: "ready-made-basketball-kit",
+  title: "Ready-made basketball kit",
+  readyMade: true,
+  uniformCategory: "basketball",
+  qty: 10,
+};
 
-async function openCheckout(page, { item = physicalItem, config, routes }) {
-  await page.addInitScript(({ account, item }) => {
+async function openCheckout(page, { items = [physicalItem], signedIn = true, path = "/checkout", roster = [], extras = {}, config, routes }) {
+  await page.addInitScript(({ account, items, signedIn, roster, extras }) => {
     if (location.hostname !== "127.0.0.1") return;
-    localStorage.setItem("c767_auth_token", "local-browser-test-token");
-    localStorage.setItem("c767_auth_user", JSON.stringify(account));
-    localStorage.setItem("c767_cart_items", JSON.stringify([item]));
-  }, { account, item });
+    if (signedIn) {
+      localStorage.setItem("c767_auth_token", "local-browser-test-token");
+      localStorage.setItem("c767_auth_user", JSON.stringify(account));
+    }
+    localStorage.setItem("c767_cart_items", JSON.stringify(items));
+    localStorage.setItem("c767_ready_made_roster", JSON.stringify(roster));
+    localStorage.setItem("c767_ready_made_extras", JSON.stringify(extras));
+  }, { account, items, signedIn, roster, extras });
   await mockCms(page, {
     "GET /connect767/v1/auth/me": { user: account },
     "GET /connect767/v1/account/state": { cartItems: [] },
@@ -24,7 +37,7 @@ async function openCheckout(page, { item = physicalItem, config, routes }) {
     "GET /connect767/v1/checkout/config": config,
     ...routes,
   });
-  return openRoute(page, mockCmsUrl + "/checkout", "Checkout");
+  return openRoute(page, mockCmsUrl + path, "Checkout");
 }
 
 async function fillRecipient(page, country) {
@@ -34,19 +47,23 @@ async function fillRecipient(page, country) {
   await page.locator("#checkout-email").fill(account.email);
 }
 
-test("Dominica delivery works without a postal code and invalidates confirmation after edits", async ({ page }, testInfo) => {
+test("guest Shop checkout confirms a Dominica delivery without a postal code before starting card payment", async ({ page }, testInfo) => {
   const cardRequests = [];
   const main = await openCheckout(page, {
+    signedIn: false,
     config: { stripeEnabled: true, paypalEnabled: false, deliveryAddressConfirmation: true },
     routes: {
       "POST /connect767/v1/checkout/intent": (request) => {
-        cardRequests.push(request.postDataJSON());
+        cardRequests.push({ authorization: request.headers().authorization, body: request.postDataJSON() });
         // Exercise the intent boundary without loading a Stripe payment widget.
         return { orderId: 451 };
       },
     },
   });
 
+  await expect(main.getByText("Guest checkout", { exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Sign In", exact: true })).toHaveAttribute("href", "/auth/login?redirect=%2Fcheckout");
+  await expect(main.getByText("Account required", { exact: true })).toHaveCount(0);
   await fillRecipient(page, "DM");
   const street = "12 Market Lane & Test Square";
   await page.locator("#shipping-address-1").fill(street);
@@ -96,7 +113,8 @@ test("Dominica delivery works without a postal code and invalidates confirmation
   await confirm.click();
   await payment.click();
   await expect.poll(() => cardRequests.length).toBe(1);
-  expect(cardRequests[0]).toMatchObject({
+  expect(cardRequests[0].authorization).toBeUndefined();
+  expect(cardRequests[0].body).toMatchObject({
     items: [{ slug: physicalItem.slug, qty: 1 }],
     shipping: {
       address1: "14 Market Lane",
@@ -111,7 +129,7 @@ test("Dominica delivery works without a postal code and invalidates confirmation
   });
 });
 
-test("a physical U.S. order keeps its required ZIP and address verification before hosted checkout", async ({ page }) => {
+test("a guest U.S. Shop order keeps ZIP and address verification before hosted checkout", async ({ page }) => {
   const address = {
     address1: "100 Test Street",
     address2: "",
@@ -123,6 +141,7 @@ test("a physical U.S. order keeps its required ZIP and address verification befo
   const orderRequests = [];
   const verified = [];
   const main = await openCheckout(page, {
+    signedIn: false,
     config: {
       stripeEnabled: false,
       paypalEnabled: false,
@@ -135,12 +154,13 @@ test("a physical U.S. order keeps its required ZIP and address verification befo
         return { status: "verified", address };
       },
       "POST /connect767/v1/checkout": (request) => {
-        orderRequests.push(request.postDataJSON());
+        orderRequests.push({ authorization: request.headers().authorization, body: request.postDataJSON() });
         return { checkoutUrl: mockCmsUrl + "/mock-order-payment" };
       },
     },
   });
 
+  await expect(main.getByText("Guest checkout", { exact: true })).toBeVisible();
   await fillRecipient(page, "US");
   await page.locator("#shipping-address-1").fill(address.address1);
   await page.locator("#shipping-city").fill(address.city);
@@ -161,12 +181,14 @@ test("a physical U.S. order keeps its required ZIP and address verification befo
   await expect(payment).toBeEnabled();
   await payment.click();
   await expect.poll(() => orderRequests.length).toBe(1);
-  expect(orderRequests[0]).toMatchObject({ shipping: { ...address, phone: "2125550100", addressConfirmed: true } });
+  expect(orderRequests[0].authorization).toBeUndefined();
+  expect(orderRequests[0].body).toMatchObject({ shipping: { ...address, phone: "2125550100", addressConfirmed: true } });
 });
 
 test("a digital order does not ask the customer to confirm a delivery address", async ({ page }) => {
   const main = await openCheckout(page, {
-    item: { ...physicalItem, key: "digital-preview", slug: "digital-preview", title: "Digital preview", needsShipping: false },
+    items: [{ ...physicalItem, key: "digital-preview", slug: "digital-preview", title: "Digital preview", needsShipping: false }],
+    signedIn: false,
     config: { stripeEnabled: true, paypalEnabled: false, deliveryAddressConfirmation: true },
   });
   await fillRecipient(page, "US");
@@ -199,3 +221,33 @@ test("physical checkout remains usable without delivery confirmation on an older
   expect(orderRequests[0].shipping).toMatchObject({ country: "DM", phone: "" });
   expect(orderRequests[0].shipping).not.toHaveProperty("addressConfirmed");
 });
+
+for (const [cartType, items] of [
+  ["ready-made uniform", [readyMadeItem]],
+  ["mixed Shop and ready-made uniform", [physicalItem, readyMadeItem]],
+]) {
+  test(`a ${cartType} cart requires an account at checkout review`, async ({ page }) => {
+    const path = "/checkout?step=review";
+    const returnQuery = `?redirect=${encodeURIComponent(path)}`;
+    const main = await openCheckout(page, {
+      signedIn: false,
+      path,
+      items,
+      roster: [{ productKey: readyMadeItem.key, name: "Synthetic player", quantity: readyMadeItem.qty }],
+      extras: { fitType: "Men" },
+      config: { stripeEnabled: true, paypalEnabled: false },
+    });
+
+    const accountNotice = main.getByRole("alert").filter({ hasText: "Account required" });
+    await expect(accountNotice).toBeVisible();
+    await expect(accountNotice.getByRole("link", { name: "Sign In", exact: true })).toHaveAttribute("href", `/auth/login${returnQuery}`);
+    await expect(accountNotice.getByRole("link", { name: "Create Account", exact: true })).toHaveAttribute("href", `/auth/register${returnQuery}`);
+    await expect(main.getByText("Guest checkout", { exact: true })).toHaveCount(0);
+
+    await fillRecipient(page, "DM");
+    await page.locator("#shipping-address-1").fill("12 Test Street");
+    await page.locator("#shipping-city").fill("Roseau");
+    await expect(main.getByRole("button", { name: "Continue to payment" })).toBeDisabled();
+    await expect(main.getByRole("button", { name: "Choose Local Pickup & Pay in Dominica" })).toBeDisabled();
+  });
+}

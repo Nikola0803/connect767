@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.15.1 =
+* Allow guest checkout for standard Shop products and require a signed-in customer for orders containing a pre-designed uniform.
+
 = 2.15.0 =
 * Record customer delivery address confirmation, landmark and delivery instructions on WooCommerce orders. Show the current review status and a street-level Google Maps link in the order admin.
 
