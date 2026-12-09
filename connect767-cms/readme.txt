@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.15.2 =
+* Send one administrator review notification for each new submitted listing. Business signup still sends a welcome email to the account owner.
+* Simplify the listing review email subject and remove the small label above the heading.
+
 = 2.15.1 =
 * Allow guest checkout for standard Shop products and require a signed-in customer for orders containing a pre-designed uniform.
 

@@ -179,13 +179,14 @@ class C767_Stripe_Listing_Checkout
 
         if ($intent['status'] === 'succeeded') {
             $was_paid = get_post_meta($listing_id, 'payment_status', true) === 'paid';
+            $submitted_for_review = $listing->post_status === 'draft';
             update_post_meta($listing_id, 'payment_status', 'paid');
-            if ($listing->post_status === 'draft') {
+            if ($submitted_for_review) {
                 wp_update_post(['ID' => $listing_id, 'post_status' => 'pending']);
                 do_action('c767_listing_submitted', $listing_id, $listing->post_author, 'Classified');
             }
             if (!$was_paid) {
-                do_action('c767_listing_payment_confirmed', $listing_id);
+                do_action('c767_listing_payment_confirmed', $listing_id, $submitted_for_review);
             }
             return rest_ensure_response(['status' => 'paid', 'listingId' => $listing_id]);
         }
@@ -272,13 +273,14 @@ class C767_Stripe_Listing_Checkout
 
         if (($capture['status'] ?? '') === 'COMPLETED') {
             $was_paid = get_post_meta($listing_id, 'payment_status', true) === 'paid';
+            $submitted_for_review = $listing->post_status === 'draft';
             update_post_meta($listing_id, 'payment_status', 'paid');
-            if ($listing->post_status === 'draft') {
+            if ($submitted_for_review) {
                 wp_update_post(['ID' => $listing_id, 'post_status' => 'pending']);
                 do_action('c767_listing_submitted', $listing_id, $listing->post_author, 'Classified');
             }
             if (!$was_paid) {
-                do_action('c767_listing_payment_confirmed', $listing_id);
+                do_action('c767_listing_payment_confirmed', $listing_id, $submitted_for_review);
             }
             return rest_ensure_response(['status' => 'paid', 'listingId' => $listing_id]);
         }

@@ -51,7 +51,7 @@ class C767_Notifications
         add_action('c767_listing_approved', [__CLASS__, 'on_listing_approved']);
         add_action('transition_post_status', [__CLASS__, 'on_listing_status_changed'], 10, 3);
         add_action('c767_listing_rejected', [__CLASS__, 'on_listing_rejected']);
-        add_action('c767_listing_payment_confirmed', [__CLASS__, 'on_listing_payment_confirmed']);
+        add_action('c767_listing_payment_confirmed', [__CLASS__, 'on_listing_payment_confirmed'], 10, 2);
         add_action('c767_booking_cashout_requested', [__CLASS__, 'on_booking_cashout_requested'], 10, 3);
         add_action('c767_booking_payout_paid', [__CLASS__, 'on_booking_payout_paid']);
         add_action('c767_vendor_order_paid', [__CLASS__, 'on_vendor_order_paid']);
@@ -848,19 +848,20 @@ class C767_Notifications
             error_log('Connect767 welcome email could not be sent for user ' . $user_id . '.');
         }
 
-        // Admin heads-up.
-        $admin_subject = sprintf('[Connect767] New %s account — %s', $is_business ? 'business' : 'customer', $user->user_email);
-        $admin_body = sprintf(
-            "Name: %s\nEmail: %s\nAccount type: %s\nRegistered: %s\n\nView user: %s",
-            $user->display_name ?: $user->user_login,
-            $user->user_email,
-            $is_business ? 'Business' : 'Customer',
-            current_time('mysql'),
-            admin_url('user-edit.php?user_id=' . $user_id)
-        );
-        foreach (self::listing_notification_recipients() as $recipient) {
-            if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, self::reply_to($user->user_email))) {
-                error_log('Connect767 new-account directory email could not be sent for user ' . $user_id . '.');
+        // Businesses generate their admin notice when they submit a listing.
+        if (!$is_business) {
+            $admin_subject = sprintf('[Connect767] New customer account — %s', $user->user_email);
+            $admin_body = sprintf(
+                "Name: %s\nEmail: %s\nAccount type: Customer\nRegistered: %s\n\nView user: %s",
+                $user->display_name ?: $user->user_login,
+                $user->user_email,
+                current_time('mysql'),
+                admin_url('user-edit.php?user_id=' . $user_id)
+            );
+            foreach (self::listing_notification_recipients() as $recipient) {
+                if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, self::reply_to($user->user_email))) {
+                    error_log('Connect767 new-account directory email could not be sent for user ' . $user_id . '.');
+                }
             }
         }
 
@@ -900,30 +901,36 @@ class C767_Notifications
 
     public static function on_listing_submitted($post_id, $user_id, $tier)
     {
-        self::clear_profile_completion_reminders($user_id);
         $post = get_post($post_id);
-        $user = get_userdata($user_id);
-        if (!$post) {
+        if (!$post || $post->post_type !== 'listing' || $post->post_status !== 'pending') {
             return;
         }
+        self::clear_profile_completion_reminders($user_id);
+        $user = get_userdata($user_id);
 
         // Admin: something is waiting in the review queue.
-        $admin_subject = sprintf('[Connect767] New listing submitted for review — %s', $post->post_title);
+        $admin_subject = sprintf('Connect767 — New listing submitted for review — %s', $post->post_title);
+        $review_url = admin_url('admin.php?page=connect767-review-listings');
         $admin_body = sprintf(
             "Business: %s\nTier: %s\nSubmitted by: %s\n\nReview it here: %s",
             $post->post_title,
             $tier,
             $user ? $user->user_email : 'Unknown',
-            admin_url('admin.php?page=connect767-review-listings')
+            $review_url
         );
         $admin_headers = self::reply_to($user ? $user->user_email : '');
         foreach (self::listing_notification_recipients() as $recipient) {
-            if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, $admin_headers)) {
-                error_log(sprintf(
-                    'Connect767 new-listing notification could not be sent to %s for listing %d.',
-                    $recipient,
-                    $post_id
-                ));
+            // The unique option name claims this delivery across concurrent payment callbacks.
+            $delivery_key = 'c767_listing_review_notice_' . $post_id . '_' . hash('sha256', $recipient);
+            if (!add_option($delivery_key, '1', '', false)) {
+                continue;
+            }
+            if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, $admin_headers, [
+                'cta_url' => $review_url,
+                'show_brand_label' => false,
+            ])) {
+                delete_option($delivery_key);
+                error_log('Connect767 listing review notice could not be sent for listing ' . $post_id . '.');
             }
         }
 
@@ -1016,7 +1023,7 @@ class C767_Notifications
 
     // ---------- Classified tier payment confirmed ----------
 
-    public static function on_listing_payment_confirmed($listing_id)
+    public static function on_listing_payment_confirmed($listing_id, $submitted_for_review = false)
     {
         $post = get_post($listing_id);
         if (!$post) {
@@ -1038,7 +1045,11 @@ class C767_Notifications
             self::send_directory_mail($owner->user_email, $subject, $body);
         }
 
-        // Admin: revenue event worth a quiet heads-up.
+        if ($submitted_for_review) {
+            return;
+        }
+
+        // Admin: payment for an existing listing.
         $admin_subject = sprintf('[Connect767] %s payment confirmed — %s', $tier, $post->post_title);
         $admin_body = sprintf(
             "Listing: %s\nTier: %s\nOwner: %s\n\nView in wp-admin: %s",
