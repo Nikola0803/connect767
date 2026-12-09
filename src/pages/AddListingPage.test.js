@@ -75,6 +75,25 @@ describe("missingBusinessRequiredFieldIds", () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ["no degree information", "", "", []],
+    ["a degree type alone", "", "Nursing", []],
+    ["a complete degree", "Bachelor's Degree", "Nursing", []],
+    ["a degree level alone", "Bachelor's Degree", "", ["degreeType"]],
+    ["a degree level with a whitespace-only degree type", "Bachelor's Degree", "  ", ["degreeType"]],
+  ])("validates %s", (_example, education, degreeType, missingFields) => {
+    expect(missingBusinessRequiredFieldIds({
+      businessName: "Island Accounting",
+      category: "accounting-and-bookkeeping",
+      priceTier: "$$",
+      yearsExperience: "7",
+      description: "Accounting services",
+      location: "Roseau, Dominica",
+      education,
+      degreeType,
+    })).toEqual(missingFields);
+  });
+
   it("rejects a country-only location and accepts an area with country", () => {
     const required = {
       businessName: "Island Accounting",

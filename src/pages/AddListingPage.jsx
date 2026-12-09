@@ -72,6 +72,8 @@ const steps = [
 
 const priceChoices = ["$", "$$", "$$$"];
 const hasValidRequiredYears = (value) => /^\d+$/.test(String(value)) && Number(value) <= 80;
+const requiresDegreeType = (form) => Boolean(String(form.education ?? "").trim());
+const isDegreeTypeMissing = (form) => requiresDegreeType(form) && !String(form.degreeType ?? "").trim();
 
 export function listingLocationParts(value) {
   const parts = String(value || "")
@@ -133,6 +135,7 @@ export function missingBusinessRequiredFieldIds(form) {
     !String(form.businessName || "").trim() && "businessName",
     !findIndustry(form.category) && "category",
     !form.priceTier && "priceTier",
+    isDegreeTypeMissing(form) && "degreeType",
     !hasValidRequiredYears(form.yearsExperience) && "yearsExperience",
     !String(form.description || "").trim() && "description",
     !String(locationFields.area || "").trim() && "locationArea",
@@ -704,6 +707,7 @@ export default function AddListingPage() {
       [form.businessName.trim(), "Listing name"],
       [findIndustry(form.category), "Industry"],
       [form.priceTier, "Price tier"],
+      [!isDegreeTypeMissing(form), "Degree Type"],
       [form.description.trim(), "Description"],
       [hasValidRequiredYears(form.yearsExperience), "Years of experience (0–80)"],
       [hasCompleteListingLocation(form.location), "Location (city/state/parish and country)"],
@@ -712,6 +716,7 @@ export default function AddListingPage() {
       .map(([, label]) => label);
     if (missingBusinessFields.length) {
       setStep(2);
+      setRequiredAttentionStep(2);
       setSubmitError(`Complete all required fields: ${missingBusinessFields.join(", ")}.`);
       return;
     }
@@ -904,9 +909,6 @@ export default function AddListingPage() {
   const canContinue = () => {
     // Description is required — it's the part of a listing that actually
     // sells the business, and an empty one makes the profile look abandoned.
-    // Degree level and degree type are optional: plenty of trades and shops
-    // have no academic qualification to give, and demanding one would either
-    // block them or invite junk data.
     if (step === 1) {
       const planIsSelected = form.tier === "free" || form.tier === "classified";
       const accountIsComplete =
@@ -984,6 +986,9 @@ export default function AddListingPage() {
   const showPayoutRequiredErrors = requiredAttentionStep === 3;
   const planIsMissing = showAccountRequiredErrors && !form.tier;
   const contactEmailIsInvalid = requiredAttentionStep === 3 && !hasValidEmail(form.email);
+  const degreeTypeError = showBusinessRequiredErrors && isDegreeTypeMissing(form)
+    ? "Enter a degree type for the selected degree level."
+    : "";
   const industryIsMissing = !findIndustry(form.category);
   const locationFields = listingLocationFormFields(form);
   const locationAreaIsIncomplete = !String(locationFields.area || "").trim();
@@ -1271,13 +1276,15 @@ export default function AddListingPage() {
                   <FormField
                     label="Degree Type"
                     htmlFor="degreeType"
-                    hint="Shown next to your Highest Degree Level"
+                    hint="Required when you select a degree level."
+                    error={degreeTypeError}
                   >
                     <Input
                       id="degreeType"
                       placeholder="e.g. Nursing, Business Administration"
                       value={form.degreeType}
                       onChange={update("degreeType")}
+                      required={requiresDegreeType(form)}
                     />
                   </FormField>
                 </div>
