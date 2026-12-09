@@ -986,6 +986,7 @@ export default function AddListingPage() {
   const showPayoutRequiredErrors = requiredAttentionStep === 3;
   const planIsMissing = showAccountRequiredErrors && !form.tier;
   const contactEmailIsInvalid = requiredAttentionStep === 3 && !hasValidEmail(form.email);
+  const degreeTypeEnabled = requiresDegreeType(form);
   const degreeTypeError = showBusinessRequiredErrors && isDegreeTypeMissing(form)
     ? "Enter a degree type for the selected degree level."
     : "";
@@ -1276,15 +1277,17 @@ export default function AddListingPage() {
                   <FormField
                     label="Degree Type"
                     htmlFor="degreeType"
-                    hint="Required when you select a degree level."
+                    hint={!degreeTypeEnabled ? "Select a degree level to enable this field." : undefined}
                     error={degreeTypeError}
                   >
                     <Input
                       id="degreeType"
+                      className="disabled:bg-neutral-200"
                       placeholder="e.g. Nursing, Business Administration"
                       value={form.degreeType}
                       onChange={update("degreeType")}
-                      required={requiresDegreeType(form)}
+                      disabled={!degreeTypeEnabled}
+                      required={degreeTypeEnabled}
                     />
                   </FormField>
                 </div>
