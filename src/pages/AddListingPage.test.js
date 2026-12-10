@@ -5,11 +5,27 @@ import {
   listingLocationFields,
   listingLocationParts,
   listingLocationValue,
+  listingSubmissionConfirmation,
   missingBusinessRequiredFieldIds,
   savedBookingSelection,
   savedIndustrySelection,
   savedSellProductsSelection,
 } from "./AddListingPage";
+
+describe("listing submission confirmation", () => {
+  it.each([
+    ["free", "publish", undefined, "Listing published"],
+    ["free", "pending", undefined, "Listing submitted"],
+    ["classified", "draft", undefined, "Listing saved"],
+    ["classified", "publish", "paid", "Listing published"],
+    ["classified", "pending", "paid", "Payment received"],
+    ["classified", undefined, "paid", "Payment received"],
+  ])("uses the server outcome for a %s listing (%s, %s)", (tier, listingStatus, paymentStatus, title) => {
+    const confirmation = listingSubmissionConfirmation({ tier, listingStatus, paymentStatus });
+    expect(confirmation.title).toBe(title);
+    expect(confirmation.message.includes("live in the directory")).toBe(listingStatus === "publish");
+  });
+});
 
 describe("contactEmailForNextStep", () => {
   it("copies the new account email into a blank contact email", () => {

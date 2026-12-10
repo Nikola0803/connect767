@@ -293,7 +293,7 @@ export default function DashboardPage() {
           {(isDesignPreview || (!loading && !error)) && listings.length === 0 && (
             <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
               <h3 className="font-body font-semibold text-foreground-950">No listings yet</h3>
-              <p className="mt-1 text-sm text-foreground-600">Your submitted listings and their review status will appear here.</p>
+              <p className="mt-1 text-sm text-foreground-600">See your listings and their publication status here.</p>
             </div>
           )}
 

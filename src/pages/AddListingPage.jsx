@@ -149,6 +149,38 @@ export function contactEmailForNextStep(formEmail, accountEmail, authenticatedEm
   return String(accountEmail || authenticatedEmail || "").trim();
 }
 
+export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, paymentStatus }) {
+  if (paymentStatus === "paid") {
+    if (listingStatus === "publish") {
+      return { title: "Listing published", message: "Payment received. Your Classified listing is live in the directory." };
+    }
+    return {
+      title: "Payment received",
+      message: listingStatus === "pending"
+        ? "Your Classified listing is awaiting review."
+        : "Check your dashboard for your listing’s publication status.",
+    };
+  }
+  if (isEditing) return { title: "Changes saved", message: "" };
+  if (listingStatus === "publish") {
+    return { title: "Listing published", message: "Your listing is live in the directory." };
+  }
+  if (tier === "classified") {
+    return {
+      title: "Listing saved",
+      message: listingStatus === "draft"
+        ? "Your Classified listing will stay private until payment is verified."
+        : "Payment is still required for the Classified plan.",
+    };
+  }
+  return {
+    title: "Listing submitted",
+    message: listingStatus === "pending"
+      ? "Your listing is awaiting review."
+      : "Check your dashboard for your listing’s publication status.",
+  };
+}
+
 export function savedSellProductsSelection(publicListing, ownedListings = []) {
   const ownedListing = ownedListings.find(
     (listing) =>
@@ -542,7 +574,8 @@ export default function AddListingPage() {
   // instead of the plain "submitted" thank-you screen. A Free submission
   // never sets this and goes straight to `submitted`.
   const [pendingPayment, setPendingPayment] = useState(null); // { listingId } | null
-  const [justPaid, setJustPaid] = useState(false);
+  const [listingResult, setListingResult] = useState(null);
+  const [paymentResult, setPaymentResult] = useState(null);
   const listingStarted = useRef(false);
 
   const noteListingStarted = () => {
@@ -778,6 +811,7 @@ export default function AddListingPage() {
         setAccountCreated(true);
       }
       const result = await submitListing(form);
+      setListingResult(result);
       if (result?.id) {
         setListingId(result.id);
         completeListingOnboarding();
@@ -1012,8 +1046,9 @@ export default function AddListingPage() {
       <ClassifiedPaymentStep
         listingId={pendingPayment.listingId}
         businessName={form.businessName}
-        onDone={(paid) => {
-          setJustPaid(paid);
+        isPrivateDraft={listingResult?.status === "draft"}
+        onDone={(result) => {
+          setPaymentResult(result);
           setPendingPayment(null);
           if (form.sellProducts && listingId) {
             navigate(`/dashboard?products=${listingId}#products-services`, { replace: true });
@@ -1026,6 +1061,12 @@ export default function AddListingPage() {
   }
 
   if (submitted) {
+    const confirmation = listingSubmissionConfirmation({
+      isEditing,
+      tier: form.tier,
+      listingStatus: paymentResult ? paymentResult.listingStatus : listingResult?.status,
+      paymentStatus: paymentResult?.status,
+    });
     return (
       <div className="pt-16 md:pt-20">
         <div className="w-full px-4 md:px-8 lg:px-12 py-24">
@@ -1034,25 +1075,20 @@ export default function AddListingPage() {
               <i className="ri-check-line text-3xl" />
             </div>
             <h1 className="font-heading text-3xl font-light text-foreground-950 mb-3">
-              {isEditing ? "Changes saved" : "Listing submitted"}
+              {confirmation.title}
             </h1>
             <p className="text-sm text-foreground-600 font-label mb-8">
               {isEditing ? (
                 <>
                   <span className="font-semibold">{form.businessName}</span> has been updated.
-                  Changes will show up on your live profile shortly.
                 </>
               ) : (
                 <>
                   Thanks for adding <span className="font-semibold">{form.businessName}</span> to
-                  Connect767.{" "}
-                  {form.tier === "classified"
-                    ? justPaid
-                      ? "Payment received — your Classified listing is in review and will be live shortly."
-                      : "We'll follow up about Classified billing and get your profile live shortly."
-                    : "Your free listing will be live within 24 hours."}
+                  Connect767.
                 </>
-              )}
+              )}{" "}
+              {confirmation.message}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               {form.sellProducts && listingId && (
@@ -1937,9 +1973,9 @@ export default function AddListingPage() {
                     onSelect={(tier) => setForm((f) => ({ ...f, tier }))}
                     className="gap-3"
                   />
-                  {form.tier === "classified" && (
+                  {isEditing && savedTier === "free" && form.tier === "classified" && (
                     <p className="text-[11px] text-foreground-500 font-label mt-2">
-                      You'll be taken to payment after submitting.
+                      You may need to complete payment to activate Classified.
                     </p>
                   )}
                 </div>
@@ -2106,7 +2142,9 @@ export default function AddListingPage() {
               <div>
                 <h2 className="font-heading text-lg font-medium text-primary-950">What happens next?</h2>
                 <p className="mt-1 text-xs leading-relaxed text-foreground-700 sm:text-sm">
-                  We&apos;ll review your listing and email you when it goes live.
+                  {form.tier === "classified"
+                    ? "Complete payment after submitting your listing, then check your dashboard for its publication status."
+                    : "Submit your Free listing for publication. You can check its status in your dashboard."}
                 </p>
               </div>
             </div>
@@ -2172,12 +2210,10 @@ export default function AddListingPage() {
  * The $40/yr Classified fee, charged right after the wizard creates the
  * (unpaid) listing — see class-stripe-listing-checkout.php. Same
  * card-or-PayPal pattern as ListingProducts.jsx's BuyModal, just against a
- * listingId instead of a vendor product/order id. Paying doesn't skip
- * moderation — the listing stays `pending` either way — it only settles
- * billing, which is why "I'll pay later" is still a safe way out of this
- * step rather than a dead end.
+ * listingId instead of a vendor product/order id. The verified payment
+ * response tells the wizard whether the listing is published.
  */
-function ClassifiedPaymentStep({ listingId, businessName, onDone }) {
+function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone }) {
   const [config, setConfig] = useState(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [clientSecret, setClientSecret] = useState(null);
@@ -2225,8 +2261,8 @@ function ClassifiedPaymentStep({ listingId, businessName, onDone }) {
             One last step — pay for Classified
           </h1>
           <p className="text-sm text-foreground-600 font-label">
-            <span className="font-semibold">{businessName}</span> is saved and pending review.
-            Complete the $40/yr Classified fee to unlock premium placement.
+            <span className="font-semibold">{businessName}</span>
+            {isPrivateDraft ? " is saved as a private draft." : " has been saved."} Pay $40 per year to activate the Classified plan.
           </p>
         </div>
 
@@ -2268,7 +2304,7 @@ function ClassifiedPaymentStep({ listingId, businessName, onDone }) {
                     return { orderId: listingId, paypalOrderId: result.paypalOrderId };
                   }}
                   captureOrder={(id) => captureListingPaypalOrder(id)}
-                  onSuccess={() => onDone(true)}
+                  onSuccess={(_listingId, result) => onDone(result)}
                   onError={(message) => setError(message)}
                 />
               )}
@@ -2284,7 +2320,7 @@ function ClassifiedPaymentStep({ listingId, businessName, onDone }) {
 
           {clientSecret && config && (
             <Elements stripe={getStripe(config.stripePublishableKey)} options={{ clientSecret }}>
-              <ClassifiedStripeForm listingId={listingId} onSuccess={() => onDone(true)} />
+              <ClassifiedStripeForm listingId={listingId} onSuccess={onDone} />
             </Elements>
           )}
         </div>
@@ -2292,7 +2328,7 @@ function ClassifiedPaymentStep({ listingId, businessName, onDone }) {
         <div className="text-center mt-6">
           <button
             type="button"
-            onClick={() => onDone(false)}
+            onClick={() => onDone(null)}
             className="text-xs font-label text-foreground-500 hover:text-foreground-800 cursor-pointer"
           >
             I'll pay later
@@ -2331,7 +2367,7 @@ function ClassifiedStripeForm({ listingId, onSuccess }) {
     try {
       const result = await confirmListingPayment(listingId);
       if (result.status === "paid") {
-        onSuccess();
+        onSuccess(result);
       } else {
         setError("Payment is still processing — check your email for confirmation shortly.");
         setSubmitting(false);

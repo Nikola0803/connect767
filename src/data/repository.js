@@ -716,7 +716,7 @@ export async function getRelatedBlogPosts(post, limit = 3) {
 /**
  * Add Listing wizard submission. Requires auth — see connect767-cms's
  * class-rest-listings.php, which creates the listing as `pending` for
- * moderation rather than publishing directly.
+ * the backend to publish after booking and contact privacy settings are saved.
  *
  * Builds real multipart/form-data (not JSON) whenever any files are
  * present, so the logo/cover photo/gallery images actually reach the
@@ -772,9 +772,11 @@ export async function submitListing(form) {
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
   const created = await customClient.post("/listings", payload);
-  await saveBookingSettings(created?.id, form);
+  const settings = await saveBookingSettings(created?.id, form);
   await refreshCurrentUser().catch(() => null);
-  return created;
+  return settings?.listingStatus
+    ? { ...created, status: settings.listingStatus, slug: settings.slug || created?.slug }
+    : created;
 }
 
 /**
