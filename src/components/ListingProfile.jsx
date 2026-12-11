@@ -106,6 +106,11 @@ export default function ListingProfile({ data, isPreview = false }) {
   const uniqueGallery = dedupeListingGallery(data.gallery);
   const gallery = uniqueGallery.length > 0 ? uniqueGallery : [{ alt: data.title, src: "" }];
   const saved = !isPreview && isSaved(data.slug);
+  const sharePath = data.slug && `/listings/${encodeURIComponent(data.slug)}`;
+  const shareUrl = sharePath && typeof window !== "undefined"
+    ? new URL(sharePath, window.location.origin).href
+    : undefined;
+  const whatsAppUrl = shareUrl ? `${shareUrl}?share=whatsapp` : undefined;
   const messagePath = listingOwnerMessagePath(data, isPreview);
   const contactActions = listingContactActionLinks(data.contact);
   const hasContactActions = Object.values(contactActions).some(Boolean);
@@ -381,7 +386,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                   <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                   {saved ? "Saved" : "Save"}
                 </button>
-                {!isPreview && <ShareMenu title={data.title} />}
+                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} />}
               </div>
             </div>
           </section>
@@ -593,7 +598,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                       <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                       <span className="hidden sm:inline">{saved ? "Saved" : "Save"}</span>
                     </button>
-                    {!isPreview && <ShareMenu title={data.title} />}
+                    {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} />}
                   </div>
                 </div>
 

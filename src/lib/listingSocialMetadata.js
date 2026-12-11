@@ -1,4 +1,4 @@
-import { DEFAULT_LISTING_COVER } from "./listingCover.js";
+import { DEFAULT_LISTING_SHARE_COVER } from "./listingCover.js";
 
 export const LISTING_SOCIAL_FIELDS = "id,slug,status,modified,title,excerpt,content,acf.description,meta.description,featured_image";
 
@@ -41,12 +41,12 @@ export function listingShareMetadata(listing) {
     .find((value) => typeof value === "string" && plainText(value));
   const fallbackDescription = `View ${name} in Connect767’s Dominican online directory.`;
   const coverImage = httpsImageUrl(listing.featured_image?.url);
-  const cover = coverImage ? listing.featured_image : DEFAULT_LISTING_COVER;
+  const cover = coverImage ? listing.featured_image : DEFAULT_LISTING_SHARE_COVER;
   return {
     title: `${name} | Connect767 Directory`,
     label: name,
     description: description(listingCopy, fallbackDescription),
-    image: coverImage || DEFAULT_LISTING_COVER.url,
+    image: coverImage || cover.url,
     imageAlt: coverImage ? `${name} cover photo` : "Connect767 directory cover",
     imageWidth: imageDimension(cover.width),
     imageHeight: imageDimension(cover.height),

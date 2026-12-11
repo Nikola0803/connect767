@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LISTING_COVER } from "./listingCover.js";
+import { DEFAULT_LISTING_SHARE_COVER } from "./listingCover.js";
 import { listingShareMetadata, renderSocialMeta } from "./listingSocialMetadata.js";
 
 const canonical = "https://connect767.com/listings/sample-design";
@@ -35,9 +35,9 @@ describe("listing share metadata", () => {
 
     expect(meta).toMatchObject({
       description: "Print and marketing design.",
-      image: DEFAULT_LISTING_COVER.url,
-      imageWidth: DEFAULT_LISTING_COVER.width,
-      imageHeight: DEFAULT_LISTING_COVER.height,
+      image: DEFAULT_LISTING_SHARE_COVER.url,
+      imageWidth: DEFAULT_LISTING_SHARE_COVER.width,
+      imageHeight: DEFAULT_LISTING_SHARE_COVER.height,
       largeSocialImage: true,
     });
   });

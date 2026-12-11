@@ -29,17 +29,34 @@ describe("ShareMenu", () => {
   });
 
   it("includes the listing title and URL in share destinations", () => {
-    render(<ShareMenu title="James Local Fruits" url="https://connect767.com/listings/james-local-fruits" />);
+    const url = "https://connect767.com/listings/james-local-fruits";
+    render(<ShareMenu title="James Local Fruits" url={url} />);
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
 
-    expect(screen.getByRole("menuitem", { name: "WhatsApp" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("James%20Local%20Fruits"),
-    );
+    const whatsapp = new URL(screen.getByRole("menuitem", { name: "WhatsApp" }).href);
+    expect(whatsapp.searchParams.get("text")).toBe(`James Local Fruits ${url}`);
     expect(screen.getByRole("menuitem", { name: "Telegram" })).toHaveAttribute(
       "href",
-      expect.stringContaining(encodeURIComponent("https://connect767.com/listings/james-local-fruits")),
+      expect.stringContaining(encodeURIComponent(url)),
     );
+  });
+
+  it("sends only the dedicated absolute listing link to WhatsApp", () => {
+    const listingPath = "/listings/deejay-pro";
+    const whatsAppUrl = `${listingPath}?share=whatsapp`;
+    const url = new URL(listingPath, window.location.origin).href;
+    render(<ShareMenu title="DeeJay Pro" url={url} whatsAppUrl={whatsAppUrl} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+
+    const whatsapp = new URL(screen.getByRole("menuitem", { name: "WhatsApp" }).href);
+    const facebook = new URL(screen.getByRole("menuitem", { name: "Facebook" }).href);
+    const telegram = new URL(screen.getByRole("menuitem", { name: "Telegram" }).href);
+
+    expect(whatsapp.origin).toBe("https://wa.me");
+    expect(whatsapp.searchParams.get("text")).toBe(new URL(whatsAppUrl, window.location.origin).href);
+    expect(facebook.searchParams.get("u")).toBe(url);
+    expect(telegram.searchParams.get("url")).toBe(url);
+    expect(telegram.searchParams.get("text")).toBe("DeeJay Pro");
   });
 
   it("opens the mobile sheet outside the page layout and returns focus on close", () => {

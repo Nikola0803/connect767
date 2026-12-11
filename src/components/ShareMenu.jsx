@@ -47,6 +47,7 @@ async function copyToClipboard(text) {
 export default function ShareMenu({
   title,
   url,
+  whatsAppUrl,
   className = "",
   buttonClassName = "",
   iconOnly = false,
@@ -67,6 +68,9 @@ export default function ShareMenu({
   const shareTitle = title || "Connect767 listing";
   const encodedTitle = encodeURIComponent(shareTitle);
   const encodedMessage = encodeURIComponent(`${shareTitle} ${shareUrl}`);
+  const whatsappText = whatsAppUrl
+    ? encodeURIComponent(new URL(whatsAppUrl, shareUrl).href)
+    : encodedMessage;
   const desktopPosition = placement === "top"
     ? "bottom-full mb-2"
     : "top-full mt-2";
@@ -100,7 +104,7 @@ export default function ShareMenu({
       key: "whatsapp",
       label: "WhatsApp",
       icon: "ri-whatsapp-line",
-      href: `https://wa.me/?text=${encodedTitle}%20${encodedUrl}`,
+      href: `https://wa.me/?text=${whatsappText}`,
     },
     {
       key: "facebook",

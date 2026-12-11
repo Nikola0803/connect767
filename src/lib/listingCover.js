@@ -6,3 +6,10 @@ export const DEFAULT_LISTING_COVER = {
   width: 1448,
   height: 1086,
 };
+
+// This WordPress rendition keeps the full design and fits WhatsApp's 600 KB image limit.
+export const DEFAULT_LISTING_SHARE_COVER = {
+  url: `${DEFAULT_LISTING_COVER_BASE}-1024x768.png`,
+  width: 1024,
+  height: 768,
+};

@@ -69,6 +69,18 @@ describe("public listing previews for social crawlers", () => {
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
+  it("serves listing metadata to a WhatsApp share link without decorating the canonical URL", async () => {
+    mockListings([published]);
+    const response = await middleware(request(`${PATH}?share=whatsapp`, { userAgent: "WhatsApp/2.22.20.72 A" }));
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(body).toContain('property="og:title" content="DeeJay Pro &amp; Friends | Connect767 Directory"');
+    expect(body).toContain(`property="og:image" content="${image}"`);
+    expect(body).toContain(`property="og:url" content="${CANONICAL}"`);
+    expect(body).not.toContain("share=whatsapp");
+  });
+
   it.each([
     ["regular visitors", PATH, { userAgent: "Mozilla/5.0" }],
     ["authenticated requests", PATH, { headers: { Authorization: "Bearer fixture" } }],
