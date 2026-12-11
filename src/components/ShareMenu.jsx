@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 const SHARE_SHEET_MEDIA = "(max-width: 39.999rem), (pointer: coarse)";
@@ -60,8 +60,10 @@ export default function ShareMenu({
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const closeRef = useRef(null);
+  const sheetViewportRef = useRef(null);
   const open = layout !== null;
   const sheet = layout === "sheet";
+  const canShareNatively = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const shareUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const encodedUrl = encodeURIComponent(shareUrl);
@@ -79,6 +81,28 @@ export default function ShareMenu({
     setLayout(null);
     triggerRef.current?.focus({ preventScroll: true });
   }, []);
+
+  useLayoutEffect(() => {
+    if (!sheet) return;
+    const panelViewport = sheetViewportRef.current;
+    const visibleViewport = window.visualViewport;
+    const fitViewport = () => {
+      panelViewport.style.top = `${visibleViewport?.offsetTop ?? 0}px`;
+      panelViewport.style.left = `${visibleViewport?.offsetLeft ?? 0}px`;
+      panelViewport.style.height = `${visibleViewport?.height ?? window.innerHeight}px`;
+      panelViewport.style.width = `${visibleViewport?.width ?? window.innerWidth}px`;
+    };
+
+    fitViewport();
+    window.addEventListener("resize", fitViewport);
+    visibleViewport?.addEventListener("resize", fitViewport);
+    visibleViewport?.addEventListener("scroll", fitViewport);
+    return () => {
+      window.removeEventListener("resize", fitViewport);
+      visibleViewport?.removeEventListener("resize", fitViewport);
+      visibleViewport?.removeEventListener("scroll", fitViewport);
+    };
+  }, [sheet]);
 
   useEffect(() => {
     if (!open) return;
@@ -192,12 +216,12 @@ export default function ShareMenu({
       role="menu"
       aria-label="Share"
       data-placement={placement}
-      className={`z-[70] rounded-xl border border-background-200/70 bg-background-50 p-1.5 shadow-xl ${sheet
-        ? "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex max-h-[calc(100dvh-max(0.75rem,env(safe-area-inset-top))-max(0.75rem,env(safe-area-inset-bottom)))] flex-col overflow-hidden"
-        : `absolute right-0 w-72 max-h-[calc(100dvh-1.5rem)] overflow-y-auto ${desktopPosition}`}`}
+      className={`rounded-xl border border-background-200/70 bg-background-50 shadow-xl ${sheet
+        ? "relative mx-auto max-h-full w-full max-w-xl touch-pan-y scroll-pt-14 overflow-y-auto overscroll-contain"
+        : `absolute right-0 z-[70] w-72 max-h-[calc(100dvh-1.5rem)] overflow-y-auto ${desktopPosition}`}`}
     >
       {sheet && (
-        <div className="flex shrink-0 items-center justify-between px-3 py-2">
+        <div className="sticky top-0 z-10 flex items-center justify-between bg-background-50 px-4 py-2">
           <span className="text-sm font-semibold text-foreground-950">Share</span>
           <button
             ref={closeRef}
@@ -211,28 +235,30 @@ export default function ShareMenu({
         </div>
       )}
 
-      <div className={sheet ? "min-h-0 touch-pan-y overflow-y-auto overscroll-contain" : undefined}>
-        {typeof navigator !== "undefined" && navigator.share && (
+      <div className="p-1.5">
+        <div className={`grid gap-0.5 ${sheet && canShareNatively ? "grid-cols-2" : "grid-cols-1"}`}>
+          {canShareNatively && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleNativeShare}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
+            >
+              <i className="ri-share-line text-foreground-500" aria-hidden="true" />
+              More apps…
+            </button>
+          )}
+
           <button
             type="button"
             role="menuitem"
-            onClick={handleNativeShare}
+            onClick={handleCopy}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
           >
-            <i className="ri-share-line text-foreground-500" aria-hidden="true" />
-            More apps…
+            <i className={copied ? "ri-check-line text-primary-600" : "ri-link text-foreground-500"} aria-hidden="true" />
+            {copied ? "Link copied" : copyFailed ? "Press Ctrl+C to copy" : "Copy link"}
           </button>
-        )}
-
-        <button
-          type="button"
-          role="menuitem"
-          onClick={handleCopy}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
-        >
-          <i className={copied ? "ri-check-line text-primary-600" : "ri-link text-foreground-500"} aria-hidden="true" />
-          {copied ? "Link copied" : copyFailed ? "Press Ctrl+C to copy" : "Copy link"}
-        </button>
+        </div>
 
         {copyFailed && (
           <input
@@ -249,7 +275,7 @@ export default function ShareMenu({
           Share to
         </p>
 
-        <div className={`grid grid-cols-2 gap-0.5 ${sheet ? "" : "max-h-72 overflow-y-auto"}`}>
+        <div className={`grid grid-cols-2 gap-0.5 ${sheet ? "sm:grid-cols-3" : "max-h-72 overflow-y-auto"}`}>
           {targets.map((t) => (
             <a
               key={t.key}
@@ -291,16 +317,19 @@ export default function ShareMenu({
       </button>
 
       {sheet ? createPortal(
-        <>
+        <div
+          ref={sheetViewportRef}
+          className="fixed top-0 left-0 z-[70] flex h-screen w-screen items-end pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
+        >
           <button
             type="button"
             tabIndex={-1}
             aria-label="Dismiss share menu"
             onClick={closeMenu}
-            className="fixed inset-0 z-[69] touch-none cursor-default bg-foreground-950/35"
+            className="absolute inset-0 touch-none cursor-default bg-foreground-950/35"
           />
           {menu}
-        </>,
+        </div>,
         document.body,
       ) : menu}
     </div>

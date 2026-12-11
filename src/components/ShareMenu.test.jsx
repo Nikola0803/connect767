@@ -68,7 +68,7 @@ describe("ShareMenu", () => {
 
       const menu = screen.getByRole("menu", { name: "Share" });
       const close = screen.getByRole("button", { name: "Close share menu" });
-      expect(menu.parentElement).toBe(document.body);
+      expect(menu.parentElement?.parentElement).toBe(document.body);
       expect(container).not.toContainElement(menu);
       expect(close).toHaveFocus();
 

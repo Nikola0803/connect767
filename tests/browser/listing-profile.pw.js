@@ -61,6 +61,21 @@ test("every mobile share option is reachable above the bottom navigation", async
     await expect(menu.getByRole("button", { name: "Close share menu" })).toBeInViewport({ ratio: 1 });
   }
 
+  // Mobile browser controls can shrink the visible area while the layout viewport stays the same.
+  const visibleArea = { top: 30, height: 250 };
+  await page.evaluate(({ top, height }) => {
+    const viewport = window.visualViewport;
+    Object.defineProperties(viewport, {
+      offsetTop: { configurable: true, value: top },
+      height: { configurable: true, value: height },
+    });
+    viewport.dispatchEvent(new Event("resize"));
+  }, visibleArea);
+  await expect.poll(() => menu.evaluate((element) => element.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(visibleArea.top + visibleArea.height);
+  expect(await menu.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await menu.getByRole("menuitem", { name: "Text message" }).click({ trial: true });
+
   await menu.getByRole("button", { name: "Close share menu" }).click();
   await expect(menu).toHaveCount(0);
   await expect(trigger).toBeFocused();
