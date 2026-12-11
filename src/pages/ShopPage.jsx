@@ -152,8 +152,8 @@ export default function ShopPage() {
         </div>
       </section>
 
-      <section className="relative z-10 -mt-10 w-full px-4 md:px-8 lg:px-12">
-        <div className="max-w-7xl mx-auto rounded-[1.6rem] border border-background-200/80 bg-background-50 p-3 md:p-4 shadow-[0_24px_70px_rgba(24,48,36,0.14)]">
+      <section className="relative z-10 -mt-10 w-full px-3 md:px-8 lg:px-12">
+        <div className="raised-panel mx-auto max-w-[84rem] bg-background-50">
           <form onSubmit={(e) => e.preventDefault()}>
             <div className="relative flex-1 min-w-0">
               <i className="ri-search-line absolute left-4 top-1/2 -translate-y-1/2 text-primary-700 text-lg pointer-events-none" />
@@ -217,8 +217,8 @@ export default function ShopPage() {
         </div>
       </section>
 
-      <section id={isReadyMadePage ? "ready-made-products" : undefined} className="w-full px-4 md:px-8 lg:px-12 pt-14 pb-10 md:pt-16 scroll-mt-24">
-        <div className="max-w-7xl mx-auto">
+      <section id={isReadyMadePage ? "ready-made-products" : undefined} className="w-full scroll-mt-24 px-3 pb-10 pt-4 md:px-8 md:pt-6 lg:px-12">
+        <div className="raised-panel mx-auto max-w-[84rem]">
           <div className="flex flex-col sm:flex-row sm:items-end gap-4 mb-7">
             <div>
               <h2 className="font-heading text-2xl md:text-4xl font-light text-foreground-950">

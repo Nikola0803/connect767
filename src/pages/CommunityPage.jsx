@@ -934,7 +934,7 @@ export default function CommunityPage() {
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#faf9f6] pb-20 pt-20 font-sans sm:pt-24 md:pt-28">
       <section className="mx-auto max-w-5xl px-3 sm:px-4 md:px-6">
-        <div className="rounded-2xl border border-background-200 bg-white px-5 py-5 shadow-[0_4px_20px_rgba(24,48,36,0.035)] sm:px-6 sm:py-6">
+        <div className="raised-panel bg-white px-5 py-5 sm:p-6">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary-700">Connect · Share · Grow</p>
           <div className="mt-1.5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
             <h1 className="text-3xl font-bold leading-tight tracking-[-0.035em] text-foreground-950">Community <span className="font-semibold italic text-accent-500">Feed</span></h1>
@@ -944,7 +944,7 @@ export default function CommunityPage() {
 
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
           <main className="space-y-4">
-            <section className="rounded-2xl border border-background-200 bg-white p-4 shadow-[0_4px_18px_rgba(24,48,36,0.035)] sm:p-5">
+            <section className="raised-panel bg-white p-4 sm:p-5">
               <div className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${isAuthenticated && listings.length ? "mb-4" : ""}`}>
                 {!isAuthenticated ? <div className="flex min-w-0 items-center justify-between gap-3 sm:flex-1"><p className="truncate text-sm text-foreground-600">Sign in to share an update.</p><Link to="/auth/login" className="shrink-0 rounded-lg bg-primary-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-primary-800">Sign in</Link></div> : !listings.length ? <p className="text-sm text-foreground-600">Create a listing to post. <Link to="/listings/submit" className="font-bold text-primary-700">Add listing</Link></p> : <p className="text-xs font-bold uppercase tracking-[0.12em] text-foreground-400">Create a post</p>}
                 <section aria-label="Community feed filters" className="grid w-full min-w-0 grid-cols-2 gap-2 sm:w-auto sm:shrink-0">
@@ -1009,13 +1009,13 @@ export default function CommunityPage() {
             <div id="community-feed-updates" className="scroll-mt-24" aria-hidden="true" />
             {loading && !posts.length && <div className="py-16 text-center text-sm text-foreground-500">Loading community updates…</div>}
             {error && !posts.length && <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">The community feed could not load. <button onClick={reload} className="font-bold underline">Try again</button></div>}
-            {!loading && !error && !visiblePosts.length && <div className="rounded-2xl border border-background-200 bg-background-50 p-8 text-center text-sm text-foreground-500">No posts are available in this feed yet.</div>}
+            {!loading && !error && !visiblePosts.length && <div className="raised-panel p-8 text-center text-sm text-foreground-500">No posts are available in this feed yet.</div>}
             {visiblePosts.map((post) => <CommunityPost key={post.id} post={post} authenticated={isAuthenticated} canManage={Boolean(post.canManage) || ownedListingIds.has(String(post.listingId))} onReact={react} onComment={comment} onDelete={removePost} onEdit={editPost} onHide={hidePost} onMute={muteBusiness} onReport={reportPost} onBookmark={bookmarkPost} onRepost={repostPost} onFollow={followBusiness} />)}
           </main>
 
           <aside className="space-y-3 lg:sticky lg:top-28">
-            <section className="rounded-2xl border border-background-200 bg-white p-4 shadow-[0_4px_18px_rgba(24,48,36,0.03)]"><div className="flex items-center justify-between"><h2 className="text-sm font-bold tracking-[-0.01em]">Trending</h2><i className="ri-fire-line text-accent-500" aria-hidden="true" /></div><div className="mt-2 divide-y divide-background-200">{[["#ShopLocal767", "38 updates", "all"], ["Holiday services", "24 offers", "offer"], ["Small-business tips", "17 conversations", "all"]].map(([label, detail, postType]) => <button type="button" key={label} onClick={() => { setActiveTab("trending"); setCategoryFilter(postType); document.getElementById("community-feed-updates")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="block w-full py-3 text-left transition hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span className="block text-xs font-bold">{label}</span><span className="mt-0.5 block text-[10px] text-foreground-500">{detail}</span></button>)}</div></section>
-            <section className="rounded-2xl border border-primary-100 bg-primary-50/45 p-4"><div className="flex items-center gap-2 text-primary-700"><i className="ri-shield-check-line" /><h2 className="text-xs font-bold">Community Standards</h2></div><p className="mt-2 text-[11px] leading-5 text-foreground-500">Posts come from published listings and are moderated.</p></section>
+            <section className="raised-panel bg-white p-4"><div className="flex items-center justify-between"><h2 className="text-sm font-bold tracking-[-0.01em]">Trending</h2><i className="ri-fire-line text-accent-500" aria-hidden="true" /></div><div className="mt-2 divide-y divide-background-200">{[["#ShopLocal767", "38 updates", "all"], ["Holiday services", "24 offers", "offer"], ["Small-business tips", "17 conversations", "all"]].map(([label, detail, postType]) => <button type="button" key={label} onClick={() => { setActiveTab("trending"); setCategoryFilter(postType); document.getElementById("community-feed-updates")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="block w-full py-3 text-left transition hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span className="block text-xs font-bold">{label}</span><span className="mt-0.5 block text-[10px] text-foreground-500">{detail}</span></button>)}</div></section>
+            <section className="raised-panel border-primary-100 bg-primary-50/45 p-4"><div className="flex items-center gap-2 text-primary-700"><i className="ri-shield-check-line" /><h2 className="text-xs font-bold">Community Standards</h2></div><p className="mt-2 text-[11px] leading-5 text-foreground-500">Posts come from published listings and are moderated.</p></section>
           </aside>
         </div>
       </section>

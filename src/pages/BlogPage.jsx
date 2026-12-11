@@ -75,9 +75,9 @@ export default function BlogPage() {
         </div>
       </section>
 
-      <main className="w-full px-4 py-10 md:px-8 md:py-14 lg:px-12">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-10 rounded-3xl border border-background-200/80 bg-background-50/95 p-4 shadow-[0_16px_45px_rgba(55,44,28,0.05)] md:p-5">
+      <main className="w-full px-4 py-8 md:px-8 md:py-10 lg:px-12">
+        <div className="raised-panel mx-auto max-w-[84rem]">
+          <div className="mb-8 border-b border-background-200/80 pb-5 md:mb-10 md:pb-6">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-primary-700">
@@ -218,7 +218,7 @@ export default function BlogPage() {
 
           {totalPages > 1 && (
             <div className="mt-12 border-t border-background-200/80 pt-8">
-              <nav aria-label="Pagination" className="flex items-center justify-center gap-2">
+              <nav aria-label="Pagination" className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   aria-label="Previous page"
                   type="button"
