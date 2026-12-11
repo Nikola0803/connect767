@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -8,6 +9,12 @@ const pages = JSON.parse(await fs.readFile(path.join(root, "src/data/seo-pages.j
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
+const maxFetchAttempts = 3;
+const retryableFetchStatuses = new Set([408, 429, 500, 502, 503, 504]);
+const retryableFetchErrors = new Set([
+  "TimeoutError", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
+]);
 const privateRoutes = [
   "/auth/login", "/auth/register", "/auth/forgot-password", "/auth/reset-password",
   "/checkout", "/checkout/thank-you", "/dashboard", "/my-bookings", "/messages", "/saved",
@@ -49,12 +56,28 @@ function validSlug(value) {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": "Connect767-SEO-Build/1.0" },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!response.ok) throw new Error(`SEO content request failed (${response.status}): ${url}`);
-  return response.json();
+  for (let attempt = 1; ; attempt++) {
+    let failure;
+    let retryable;
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": "Connect767-SEO-Build/1.0" },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (response.ok) return await response.json();
+      await response.body?.cancel().catch(() => {});
+      failure = new Error(`SEO content request failed (${response.status}): ${url}`);
+      retryable = retryableFetchStatuses.has(response.status);
+    } catch (error) {
+      const reason = error.cause?.code || error.name;
+      failure = new Error(`SEO content request failed (${reason}): ${url}`, { cause: error });
+      retryable = retryableFetchErrors.has(reason);
+    }
+    if (!retryable || attempt === maxFetchAttempts) throw failure;
+
+    console.warn(`${failure.message}. Retrying (attempt ${attempt + 1}/${maxFetchAttempts}).`);
+    await delay(1_000 * attempt);
+  }
 }
 
 async function loadPublicContent() {
