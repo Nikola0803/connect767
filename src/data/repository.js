@@ -10,7 +10,7 @@ import {
   decodeEntities,
 } from "../lib/mappers";
 import { hydrateMatchedListings, matchListingsLocally } from "../lib/matching";
-import { normalizeBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
+import { isFreeMeetingPricing, normalizeBookingPriceUnit, normalizeBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
 import { hasPaidBookingRate } from "../lib/payoutSettings";
 import { normalizeBookingRateRules } from "../lib/bookingRates";
 import { refreshCurrentUser } from "../lib/authClient";
@@ -449,7 +449,7 @@ export async function getListings({ search = "" } = {}) {
         wp = await wpClient.get("/listing", {
           per_page: 100,
           page,
-          _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_rate_unit,booking_rate_rules,featured_image",
+          _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
           status: "publish",
           search: search.trim() || undefined,
         });
@@ -867,28 +867,33 @@ export async function setListingTier(listingId, tier) {
 export async function saveBookingSettings(listingId, form) {
   if (!listingId) return;
   const dollars = Number(form.bookingPrice || 0);
+  const bookingType = normalizeBookingType(form.bookingType);
+  const bookingPriceUnit = normalizeBookingPriceUnit(form.bookingPriceUnit, bookingType);
+  const freeMeeting = isFreeMeetingPricing(bookingType, bookingPriceUnit);
   const hasPaidRate = hasPaidBookingRate(form);
   return customClient.post(`/listings/${listingId}/booking`, {
     enabled: form.bookingEnabled ? 1 : 0,
     hideContactInfo: form.bookingEnabled && hasPaidRate ? 1 : 0,
-    bookingType: normalizeBookingType(form.bookingType),
-    bookingPriceCents: Number.isFinite(dollars) ? Math.max(0, Math.round(dollars * 100)) : 0,
+    bookingType,
+    bookingPriceCents: !freeMeeting && Number.isFinite(dollars) ? Math.max(0, Math.round(dollars * 100)) : 0,
     bookingRentalRateUnit: normalizeRentalRateUnit(form.bookingRentalRateUnit, form.bookingType),
-    bookingRateRules: normalizeBookingRateRules(form.bookingRateRules),
+    bookingRateRules: freeMeeting ? [] : normalizeBookingRateRules(form.bookingRateRules),
     bookingDurationMinutes: Number(form.bookingDurationMinutes) || 30,
-    bookingPriceUnit: form.bookingPriceUnit || "appointment",
+    bookingPriceUnit,
     bookingMaxDurationMinutes: Number(form.bookingMaxDurationMinutes) || 120,
     bookingMeetingUrl: form.bookingMeetingUrl || "",
     bookingMeetingInstructions: form.bookingMeetingInstructions || "",
-    bookingPayoutMethod: form.bookingPayoutMethod || "",
-    bookingPayoutAccountName: form.bookingPayoutAccountName || "",
-    bookingPayoutBankName: form.bookingPayoutBankName || "",
-    bookingPayoutBankCountry: form.bookingPayoutBankCountry || "",
-    bookingPayoutAccountNumber: form.bookingPayoutAccountNumber || "",
-    bookingPayoutRoutingNumber: form.bookingPayoutRoutingNumber || "",
-    bookingPayoutSwiftCode: form.bookingPayoutSwiftCode || "",
-    bookingPayoutDigitalProvider: form.bookingPayoutDigitalProvider || "",
-    bookingPayoutDigitalAccount: form.bookingPayoutDigitalAccount || "",
+    ...(!freeMeeting || form.sellProducts ? {
+      bookingPayoutMethod: form.bookingPayoutMethod || "",
+      bookingPayoutAccountName: form.bookingPayoutAccountName || "",
+      bookingPayoutBankName: form.bookingPayoutBankName || "",
+      bookingPayoutBankCountry: form.bookingPayoutBankCountry || "",
+      bookingPayoutAccountNumber: form.bookingPayoutAccountNumber || "",
+      bookingPayoutRoutingNumber: form.bookingPayoutRoutingNumber || "",
+      bookingPayoutSwiftCode: form.bookingPayoutSwiftCode || "",
+      bookingPayoutDigitalProvider: form.bookingPayoutDigitalProvider || "",
+      bookingPayoutDigitalAccount: form.bookingPayoutDigitalAccount || "",
+    } : {}),
   });
 }
 

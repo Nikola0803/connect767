@@ -28,10 +28,21 @@ class C767_REST_Listings
             : 'appointment';
     }
 
-    private static function sanitize_booking_price_unit($value)
+    public static function sanitize_booking_price_unit($value, $booking_type = 'appointment')
     {
         $unit = sanitize_key((string) $value);
+        if ($unit === 'free' && $booking_type === 'appointment') {
+            return 'free';
+        }
         return in_array($unit, ['appointment', 'minute', 'hour'], true) ? $unit : 'appointment';
+    }
+
+    public static function listing_booking_price_unit($listing_id)
+    {
+        return self::sanitize_booking_price_unit(
+            get_post_meta($listing_id, 'booking_price_unit', true),
+            self::sanitize_booking_type(get_post_meta($listing_id, 'booking_type', true))
+        );
     }
 
     private static function sanitize_booking_rate_unit($value, $booking_type = 'rental')
@@ -463,6 +474,8 @@ class C767_REST_Listings
         }
 
         $payout = self::decrypt_payout_details(get_post_meta($post->ID, '_booking_payout_details', true));
+        $booking_type = self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true));
+        $price_unit = self::sanitize_booking_price_unit(get_post_meta($post->ID, 'booking_price_unit', true), $booking_type);
         return rest_ensure_response([
             'id' => $post->ID,
             'bookingEnabled' => get_post_meta($post->ID, 'booking_enabled', true) === '1',
@@ -477,16 +490,16 @@ class C767_REST_Listings
             'youtube' => (string) get_post_meta($post->ID, 'youtube', true),
             'twitter' => (string) get_post_meta($post->ID, 'twitter', true),
             'whatsapp' => (string) get_post_meta($post->ID, 'whatsapp', true),
-            'bookingType' => self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true)),
-            'bookingPriceCents' => (int) get_post_meta($post->ID, 'booking_price_cents', true),
+            'bookingType' => $booking_type,
+            'bookingPriceCents' => $price_unit === 'free' ? 0 : (int) get_post_meta($post->ID, 'booking_price_cents', true),
             'bookingRentalRateUnit' => self::sanitize_booking_rate_unit(
                 get_post_meta($post->ID, 'booking_rate_unit', true),
-                self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true))
+                $booking_type
             ),
-            'bookingRateRules' => self::sanitize_booking_rate_rules(get_post_meta($post->ID, 'booking_rate_rules', true)),
+            'bookingRateRules' => $price_unit === 'free' ? [] : self::sanitize_booking_rate_rules(get_post_meta($post->ID, 'booking_rate_rules', true)),
             'bookingDurationMinutes' => (int) (get_post_meta($post->ID, 'booking_duration_minutes', true) ?: 30),
             'bookingMaxDurationMinutes' => (int) (get_post_meta($post->ID, 'booking_max_duration_minutes', true) ?: 120),
-            'bookingPriceUnit' => self::sanitize_booking_price_unit(get_post_meta($post->ID, 'booking_price_unit', true)),
+            'bookingPriceUnit' => $price_unit,
             // Owner-authenticated endpoint only. This value is deliberately
             // absent from public listing REST metadata.
             'bookingMeetingUrl' => (string) get_post_meta($post->ID, 'booking_meeting_url', true),
@@ -515,8 +528,10 @@ class C767_REST_Listings
         $enabled = filter_var($request->get_param('enabled'), FILTER_VALIDATE_BOOLEAN);
         $booking_type = self::sanitize_booking_type($request->get_param('bookingType'));
         $rate_unit = self::sanitize_booking_rate_unit($request->get_param('bookingRentalRateUnit'), $booking_type);
-        $price_cents = max(0, min(10000000, (int) $request->get_param('bookingPriceCents')));
-        $rate_rules = self::sanitize_booking_rate_rules($request->get_param('bookingRateRules'));
+        $price_unit = self::sanitize_booking_price_unit($request->get_param('bookingPriceUnit'), $booking_type);
+        $free_appointment = $price_unit === 'free';
+        $price_cents = $free_appointment ? 0 : max(0, min(10000000, (int) $request->get_param('bookingPriceCents')));
+        $rate_rules = $free_appointment ? [] : self::sanitize_booking_rate_rules($request->get_param('bookingRateRules'));
         $has_paid_rate = $price_cents > 0;
         foreach ($rate_rules as $rule) {
             if ((int) $rule['priceCents'] > 0) {
@@ -532,7 +547,6 @@ class C767_REST_Listings
         $hide_contact_info = $enabled && $has_paid_rate;
         $duration = max(15, min(480, (int) ($request->get_param('bookingDurationMinutes') ?: 30)));
         $max_duration = max($duration, min(480, (int) ($request->get_param('bookingMaxDurationMinutes') ?: 120)));
-        $price_unit = self::sanitize_booking_price_unit($request->get_param('bookingPriceUnit'));
         $meeting_url_raw = trim((string) $request->get_param('bookingMeetingUrl'));
         $meeting_url = $meeting_url_raw === '' ? '' : esc_url_raw($meeting_url_raw, ['https']);
         if ($meeting_url_raw !== '' && $meeting_url === '') {
@@ -544,13 +558,18 @@ class C767_REST_Listings
         } else {
             $meeting_instructions = substr($meeting_instructions, 0, 4000);
         }
-        $payout = self::sanitize_payout_details($request, $enabled && $has_paid_rate);
-        if (is_wp_error($payout)) {
-            return $payout;
-        }
-        $encrypted_payout = self::encrypt_payout_details($payout['details']);
-        if (is_wp_error($encrypted_payout)) {
-            return $encrypted_payout;
+        $payout = null;
+        $requested_payout_method = sanitize_key((string) $request->get_param('bookingPayoutMethod'));
+        // Free appointments do not need a destination, but previous paid bookings and the storefront can still use it.
+        if (!$free_appointment || in_array($requested_payout_method, ['bank', 'digital'], true)) {
+            $payout = self::sanitize_payout_details($request, $enabled && $has_paid_rate);
+            if (is_wp_error($payout)) {
+                return $payout;
+            }
+            $encrypted_payout = self::encrypt_payout_details($payout['details']);
+            if (is_wp_error($encrypted_payout)) {
+                return $encrypted_payout;
+            }
         }
 
         update_post_meta($post_id, 'booking_enabled', $enabled ? '1' : '0');
@@ -564,8 +583,11 @@ class C767_REST_Listings
         update_post_meta($post_id, 'booking_price_unit', $price_unit);
         update_post_meta($post_id, 'booking_meeting_url', $meeting_url);
         update_post_meta($post_id, 'booking_meeting_instructions', $meeting_instructions);
-        update_post_meta($post_id, '_booking_payout_method', $payout['method']);
-        update_post_meta($post_id, '_booking_payout_details', $encrypted_payout);
+        if ($payout !== null) {
+            update_post_meta($post_id, '_booking_payout_method', $payout['method']);
+            update_post_meta($post_id, '_booking_payout_details', $encrypted_payout);
+        }
+        $payout_method = $payout['method'] ?? (string) get_post_meta($post_id, '_booking_payout_method', true);
 
         if (get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'awaiting_booking_settings') {
             update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'ready', 'awaiting_booking_settings');
@@ -587,8 +609,8 @@ class C767_REST_Listings
             'bookingPriceUnit' => $price_unit,
             'bookingMeetingUrl' => $meeting_url,
             'bookingMeetingInstructions' => $meeting_instructions,
-            'bookingPayoutMethod' => $payout['method'],
-            'bookingPayoutConfigured' => $payout['method'] !== '',
+            'bookingPayoutMethod' => $payout_method,
+            'bookingPayoutConfigured' => $payout_method !== '',
         ]);
     }
 
@@ -637,6 +659,8 @@ class C767_REST_Listings
                 && ($featured_until === '' || $featured_until >= current_time('Y-m-d'))
             );
 
+            $booking_type = self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true));
+            $price_unit = self::sanitize_booking_price_unit(get_post_meta($post->ID, 'booking_price_unit', true), $booking_type);
             return [
                 'id' => $post->ID,
                 'slug' => $post->post_name,
@@ -665,15 +689,15 @@ class C767_REST_Listings
                 // when ACF is active, which made the edit form appear to
                 // forget a storefront selection that was actually saved.
                 'sellProducts' => get_post_meta($post->ID, 'sell_products', true) === '1',
-                'bookingType' => self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true)),
-                'bookingPriceCents' => (int) get_post_meta($post->ID, 'booking_price_cents', true),
+                'bookingType' => $booking_type,
+                'bookingPriceCents' => $price_unit === 'free' ? 0 : (int) get_post_meta($post->ID, 'booking_price_cents', true),
                 'bookingRentalRateUnit' => self::sanitize_booking_rate_unit(
                     get_post_meta($post->ID, 'booking_rate_unit', true),
-                    self::sanitize_booking_type(get_post_meta($post->ID, 'booking_type', true))
+                    $booking_type
                 ),
                 'bookingDurationMinutes' => (int) (get_post_meta($post->ID, 'booking_duration_minutes', true) ?: 30),
                 'bookingMaxDurationMinutes' => (int) (get_post_meta($post->ID, 'booking_max_duration_minutes', true) ?: 120),
-                'bookingPriceUnit' => self::sanitize_booking_price_unit(get_post_meta($post->ID, 'booking_price_unit', true)),
+                'bookingPriceUnit' => $price_unit,
                 'payoutConfigured' => in_array((string) get_post_meta($post->ID, '_booking_payout_method', true), ['bank', 'digital'], true),
                 'storefrontConfigured' => (string) get_post_meta($post->ID, 'storefront_headline', true) !== '' || (string) get_post_meta($post->ID, 'storefront_cover_url', true) !== '',
                 'stripeConnectEnabled' => (bool) get_option('connect767_stripe_connect_enabled', false) && preg_match('/^acct_[A-Za-z0-9]+$/', (string) get_post_meta($post->ID, '_stripe_connect_account_id', true)),

@@ -124,6 +124,90 @@ test("the booking clock sends an exact afternoon time through the normal form", 
   expect(booking).toMatchObject({ preferredTime: "15:03", preferredDate: "2030-06-12" });
 });
 
+test("an owner can switch a paid appointment to Free and save the meeting details", async ({ page }, testInfo) => {
+  const user = { id: 42, name: "Listing owner", email: "booking-owner@example.test" };
+  const listing = {
+    ...bookingListing,
+    acf: { category_slug: "consulting-services", location: "Roseau, Dominica", years_experience: 7 },
+  };
+  const settings = {
+    bookingEnabled: true,
+    bookingType: "appointment",
+    bookingPriceUnit: "appointment",
+    bookingPriceCents: 7500,
+    bookingRateRules: [{ id: "previous-rate", startDate: "2030-06-12", endDate: "2030-06-14", priceCents: 9000 }],
+    bookingDurationMinutes: 45,
+    bookingMaxDurationMinutes: 90,
+    bookingMeetingUrl: "https://meet.example.test/owner-room",
+    bookingMeetingInstructions: "Use the waiting room when you arrive.",
+    bookingPayoutMethod: "digital",
+    bookingPayoutDigitalProvider: "PayPal",
+    bookingPayoutDigitalAccount: "payout-preview@example.test",
+    hideContactInfo: true,
+    email: user.email,
+  };
+  let saved;
+  await page.addInitScript((account) => {
+    if (location.hostname !== "127.0.0.1") return;
+    localStorage.setItem("c767_auth_token", "local-browser-test-token");
+    localStorage.setItem("c767_auth_user", JSON.stringify(account));
+  }, user);
+  await mockCms(page, {
+    "GET /wp/v2/listing": [listing],
+    "GET /connect767/v1/auth/me": { user },
+    "GET /connect767/v1/account/state": { cartItems: [] },
+    "GET /connect767/v1/listings/mine": [{ id: listing.id, slug: listing.slug, bookingEnabled: true }],
+    [`GET /connect767/v1/listings/${listing.id}/booking`]: settings,
+    [`POST /connect767/v1/listings/${listing.id}`]: { id: listing.id, status: "publish" },
+    [`POST /connect767/v1/listings/${listing.id}/booking`]: (request) => {
+      saved = request.postDataJSON();
+      return saved;
+    },
+  });
+  await openRoute(page, `${mockCmsUrl}/listings/${listing.slug}/edit?manageBookings=1`);
+  const booking = page.locator("#booking-settings");
+  const pricing = booking.getByLabel("Meeting pricing");
+  const rateInput = booking.locator("#bookingPrice");
+  const rateCalendar = booking.getByText("Smart rate calendar", { exact: true });
+  const payouts = booking.getByText("Where should we send your payouts?", { exact: true });
+  await expect(rateInput).toHaveValue("75.00");
+  await expect(rateCalendar).toBeVisible();
+  await expect(payouts).toBeVisible();
+  await pricing.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "listing-paid-meeting-pricing");
+
+  await pricing.selectOption({ label: "Free" });
+  await expect(pricing).toHaveValue("free");
+  await expect(rateInput).toBeHidden();
+  await expect(rateCalendar).toBeHidden();
+  await expect(payouts).toBeHidden();
+  await expect(booking.getByText("Owner payouts", { exact: true })).toBeHidden();
+  await expect(booking.getByRole("combobox", { name: "Minimum meeting length" })).toHaveValue("45");
+  await expect(booking.getByRole("combobox", { name: "Maximum meeting length" })).toHaveValue("90");
+  await expect(booking.locator("#bookingMeetingDetails")).toHaveValue(`${settings.bookingMeetingUrl}\n\n${settings.bookingMeetingInstructions}`);
+  await expectReflow(page, "free meeting pricing");
+  await pricing.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "listing-free-meeting-pricing");
+
+  await page.getByRole("button", { name: /^Continue\b/ }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Changes saved" })).toBeVisible();
+  expect(saved).toMatchObject({
+    enabled: 1,
+    bookingType: "appointment",
+    bookingPriceUnit: "free",
+    bookingPriceCents: 0,
+    bookingRateRules: [],
+    bookingDurationMinutes: 45,
+    bookingMaxDurationMinutes: 90,
+    bookingMeetingUrl: settings.bookingMeetingUrl,
+    bookingMeetingInstructions: settings.bookingMeetingInstructions,
+    hideContactInfo: 0,
+  });
+  expect(saved).not.toHaveProperty("bookingPayoutMethod");
+  expect(saved).not.toHaveProperty("bookingPayoutDigitalAccount");
+});
+
 for (const mustChooseProfile of [false, true]) {
   const scenario = mustChooseProfile ? "requires a choice among public listings" : "automatically shares the only public listing";
   test(`booking profile sharing ${scenario}`, async ({ page }) => {

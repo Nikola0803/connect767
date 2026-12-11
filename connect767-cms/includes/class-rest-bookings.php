@@ -368,12 +368,6 @@ class C767_Rest_Bookings
         return $end && time() >= $end->modify('+1 day')->getTimestamp();
     }
 
-    private static function price_unit($value)
-    {
-        $unit = sanitize_key((string) $value);
-        return in_array($unit, ['appointment', 'minute', 'hour'], true) ? $unit : 'appointment';
-    }
-
     private static function rate_unit($type, $selected = '')
     {
         $selected = sanitize_key((string) $selected);
@@ -416,6 +410,8 @@ class C767_Rest_Bookings
     private static function appointment_amount($date_rate_cents, $price_unit, $duration_minutes)
     {
         switch ($price_unit) {
+            case 'free':
+                return 0;
             case 'minute':
                 return (int) round($date_rate_cents * $duration_minutes);
             case 'hour':
@@ -629,13 +625,13 @@ class C767_Rest_Bookings
         $check_in = sanitize_text_field((string) $request->get_param('checkIn'));
         $check_out = sanitize_text_field((string) $request->get_param('checkOut'));
         $notes = sanitize_textarea_field((string) $request->get_param('notes'));
-        $rate_cents = max(0, (int) get_post_meta($listing->ID, 'booking_price_cents', true));
-        $rate_rules = self::rate_rules($listing->ID);
+        $price_unit = C767_REST_Listings::sanitize_booking_price_unit(get_post_meta($listing->ID, 'booking_price_unit', true), $booking_type);
+        $rate_cents = $price_unit === 'free' ? 0 : max(0, (int) get_post_meta($listing->ID, 'booking_price_cents', true));
+        $rate_rules = $price_unit === 'free' ? [] : self::rate_rules($listing->ID);
         $amount_cents = $rate_cents;
         $rate_breakdown = [];
         $minimum_duration = max(15, min(480, (int) (get_post_meta($listing->ID, 'booking_duration_minutes', true) ?: 30)));
         $maximum_duration = max($minimum_duration, min(480, (int) (get_post_meta($listing->ID, 'booking_max_duration_minutes', true) ?: 120)));
-        $price_unit = self::price_unit(get_post_meta($listing->ID, 'booking_price_unit', true));
         $duration_minutes = self::is_rental($booking_type)
             ? $minimum_duration
             : (int) ($request->get_param('durationMinutes') ?: $minimum_duration);
@@ -1235,8 +1231,8 @@ class C767_Rest_Bookings
             if (!$schedule || $schedule['start'] <= time()) {
                 return new WP_Error('c767_bad_appointment_date', 'Choose a valid future date and time in the listing’s time zone.', ['status' => 400]);
             }
-            $price_unit = self::price_unit(get_post_meta($id, 'price_unit', true));
-            $date_rate = self::rate_for_date($date, $base_rate, $rules);
+            $price_unit = C767_REST_Listings::sanitize_booking_price_unit(get_post_meta($id, 'price_unit', true));
+            $date_rate = $price_unit === 'free' ? 0 : self::rate_for_date($date, $base_rate, $rules);
             $amount = self::appointment_amount($date_rate, $price_unit, $duration);
             $breakdown = [[
                 'date' => $date,

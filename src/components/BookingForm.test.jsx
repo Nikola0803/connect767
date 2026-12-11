@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import BookingForm from "./BookingForm";
 import { getBookingNotificationConfig, getCustomerReminderDefaults } from "../data/customerBookings";
-import { getMyListings, submitBooking } from "../data/repository";
+import { getCheckoutConfig, getMyListings, submitBooking } from "../data/repository";
 import { useAuth } from "../hooks/useAuth";
 
 vi.mock("../hooks/useAuth", () => ({ useAuth: vi.fn() }));
@@ -45,6 +45,7 @@ describe("BookingForm", () => {
     vi.mocked(getMyListings).mockReset().mockResolvedValue([]);
     vi.mocked(getBookingNotificationConfig).mockReset().mockResolvedValue(null);
     vi.mocked(getCustomerReminderDefaults).mockReset().mockResolvedValue(null);
+    vi.mocked(getCheckoutConfig).mockClear();
     vi.mocked(submitBooking).mockClear();
   });
 
@@ -221,6 +222,32 @@ describe("BookingForm", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /send booking request/i })).toBeInTheDocument();
+  });
+
+  it("sends an explicitly free appointment to the host without payment or paid terms", async () => {
+    render(
+      <BookingForm
+        slug="free-consultation"
+        businessName="Island Consulting"
+        priceUnit="free"
+        priceCents={7500}
+        rateRules={[{ id: "old-rate", startDate: "2030-06-12", endDate: "2030-06-12", priceCents: 9000 }]}
+      />,
+    );
+
+    expect(screen.getByText("Free")).toBeInTheDocument();
+    fillFreeAppointment();
+    expect(screen.queryByRole("checkbox", { name: /paid booking terms/i })).not.toBeInTheDocument();
+    vi.mocked(submitBooking).mockResolvedValueOnce({ bookingId: 123, paymentRequired: false });
+    fireEvent.click(screen.getByRole("button", { name: "Send booking request" }));
+
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(getCheckoutConfig).not.toHaveBeenCalled();
+    expect(submitBooking).toHaveBeenCalledWith("free-consultation", expect.objectContaining({
+      bookingType: "appointment",
+      termsAccepted: false,
+      quotedAmountCents: 0,
+    }));
   });
 
   it("requires and highlights a profile choice when the client has multiple eligible listings", async () => {

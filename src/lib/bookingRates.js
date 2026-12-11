@@ -92,6 +92,7 @@ export function bookingPriceForSelection({
   priceUnit = "appointment",
 }) {
   if (bookingType === "appointment") {
+    if (priceUnit === "free") return 0;
     const rate = bookingRateForDate(preferredDate, basePriceCents, rules);
     const minutes = Math.max(15, Number(durationMinutes) || 30);
     if (priceUnit === "minute") return Math.round(rate * minutes);

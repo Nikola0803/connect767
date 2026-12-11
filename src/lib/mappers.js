@@ -1,7 +1,7 @@
 import { createListingSearchText } from "./listingSearch";
 import { currentYearsExperience } from "./experience";
 import { findCategory, findIndustry } from "../data/industries";
-import { normalizeBookingType, normalizeRentalRateUnit } from "./bookingTypes";
+import { isFreeMeetingPricing, normalizeBookingPriceUnit, normalizeBookingType, normalizeRentalRateUnit } from "./bookingTypes";
 import { normalizeBookingRateRules } from "./bookingRates";
 import { sortVariationOptions } from "./productVariations";
 import { dedupeListingGallery } from "./listingGallery";
@@ -323,6 +323,9 @@ export function mapListingCpt(wp) {
   if (Object.prototype.hasOwnProperty.call(wp, "booking_rate_rules")) {
     acf.booking_rate_rules = wp.booking_rate_rules;
   }
+  const bookingType = normalizeBookingType(acf.booking_type);
+  const bookingPriceUnit = normalizeBookingPriceUnit(wp.booking_price_unit ?? acf.booking_price_unit, bookingType);
+  const freeMeeting = isFreeMeetingPricing(bookingType, bookingPriceUnit);
   const legacyFeaturedTier = acf.tier === "Featured";
   const listingTier = legacyFeaturedTier ? "Free" : acf.tier || "Free";
   const isFeatured = isFeaturedPromotionActive(acf);
@@ -492,12 +495,12 @@ export function mapListingCpt(wp) {
       : [],
     storefrontProductSearch: acf.storefront_product_search || "",
     contactHidden,
-    bookingType: normalizeBookingType(acf.booking_type),
-    bookingPriceCents: Math.max(0, Number(acf.booking_price_cents) || 0),
+    bookingType,
+    bookingPriceCents: freeMeeting ? 0 : Math.max(0, Number(acf.booking_price_cents) || 0),
     bookingRentalRateUnit: normalizeRentalRateUnit(acf.booking_rate_unit, acf.booking_type),
-    bookingRateRules: normalizeBookingRateRules(acf.booking_rate_rules),
+    bookingRateRules: freeMeeting ? [] : normalizeBookingRateRules(acf.booking_rate_rules),
     bookingDurationMinutes: Math.max(15, Number(acf.booking_duration_minutes) || 30),
-    bookingPriceUnit: ["appointment", "minute", "hour"].includes(acf.booking_price_unit) ? acf.booking_price_unit : "appointment",
+    bookingPriceUnit,
     bookingMaxDurationMinutes: Math.max(15, Number(acf.booking_max_duration_minutes) || 120),
     bookingTimezone: wp.booking_timezone || "",
     rating: acf.rating || "0",

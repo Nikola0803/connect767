@@ -22,6 +22,15 @@ export function isRentalBookingType(type) {
   return type === "rental" || rentalBookingTypes.some(({ slug }) => slug === type);
 }
 
+export function isFreeMeetingPricing(type, priceUnit) {
+  return priceUnit === "free" && !isRentalBookingType(type);
+}
+
+export function normalizeBookingPriceUnit(priceUnit, type) {
+  if (isFreeMeetingPricing(type, priceUnit)) return "free";
+  return priceUnit === "minute" || priceUnit === "hour" ? priceUnit : "appointment";
+}
+
 export function bookingRateUnit(type) {
   if (!isRentalBookingType(type)) return "booking";
   if (MONTHLY_TYPES.has(type)) return "month";

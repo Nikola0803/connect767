@@ -18,6 +18,7 @@ import { getStripe } from "../lib/stripeClient";
 import {
   bookingRateUnit,
   bookingTypeLabel,
+  isFreeMeetingPricing,
   isRentalBookingType,
   normalizeRentalRateUnit,
   rentalUnitsBetween,
@@ -222,6 +223,7 @@ export default function BookingForm({
   });
   const update = (field) => (event) => setFieldValue(field, event.target.value);
   const isRental = isRentalBookingType(bookingType);
+  const freeMeeting = isFreeMeetingPricing(bookingType, priceUnit);
   const usesOtherTimezone = appointmentTimezone !== hostTimezone;
   const appointment = useMemo(() => {
     if (isRental || !form.preferredDate || !form.preferredTime) return null;
@@ -257,11 +259,12 @@ export default function BookingForm({
     : bookingRateUnit(bookingType);
   const units = rentalUnitsBetween(form.checkIn, form.checkOut, rateUnit);
   const unitLabel = pluralize(rateUnit, units);
-  const normalizedRules = normalizeBookingRateRules(rateRules);
+  const basePriceCents = freeMeeting ? 0 : priceCents;
+  const normalizedRules = freeMeeting ? [] : normalizeBookingRateRules(rateRules);
   const pricingDate = appointment?.status === "valid" ? appointment.date : usesOtherTimezone ? "" : form.preferredDate;
   const totalCents = bookingPriceForSelection({
     bookingType: isRental ? bookingType : "appointment",
-    basePriceCents: priceCents,
+    basePriceCents,
     rules: normalizedRules,
     preferredDate: pricingDate,
     checkIn: form.checkIn,
@@ -270,7 +273,7 @@ export default function BookingForm({
     durationMinutes: form.durationMinutes,
     priceUnit,
   });
-  const hasPaidRates = Number(priceCents) > 0 || normalizedRules.some((rule) => rule.priceCents > 0);
+  const hasPaidRates = Number(basePriceCents) > 0 || normalizedRules.some((rule) => rule.priceCents > 0);
   const variablePricing = normalizedRules.length > 0;
   const hasDateSelection = isRental ? units > 0 : Boolean(pricingDate);
   const isPaid = hasDateSelection ? totalCents > 0 : hasPaidRates;
@@ -481,7 +484,7 @@ export default function BookingForm({
         {!showingPayment && (
           <span className="text-sm font-semibold text-primary-800 whitespace-nowrap">
             {isPaid
-              ? `${variablePricing ? "From " : ""}${formatPrice(priceCents)}${isRental ? ` / ${rateUnit}` : priceUnit === "minute" ? " / minute" : priceUnit === "hour" ? " / hour" : ""}`
+              ? `${variablePricing ? "From " : ""}${formatPrice(basePriceCents)}${isRental ? ` / ${rateUnit}` : priceUnit === "minute" ? " / minute" : priceUnit === "hour" ? " / hour" : ""}`
               : "Free"}
           </span>
         )}
@@ -561,7 +564,7 @@ export default function BookingForm({
               </FormField>
             </div>
             <BookingPriceCalendar
-              basePriceCents={priceCents}
+              basePriceCents={basePriceCents}
               rules={normalizedRules}
               mode={isRental ? "range" : "single"}
               selectedStart={isRental ? form.checkIn : form.preferredDate}

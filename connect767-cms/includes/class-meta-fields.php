@@ -28,7 +28,7 @@ class C767_Meta_Fields
         if (!function_exists('get_fields')) {
             add_action('rest_api_init', [__CLASS__, 'register_synthetic_acf_fields']);
         }
-        // Always expose the calendar fields at the response root as well.
+        // Always expose the booking pricing fields at the response root as well.
         // This keeps public booking prices working when ACF is installed but
         // its field group has not yet been updated with newer Connect767
         // fields. The React mapper merges these registered values with ACF.
@@ -138,7 +138,7 @@ class C767_Meta_Fields
             'booking_price_unit' => [
                 'label' => 'Meeting price unit',
                 'type' => 'string',
-                'options' => ['appointment', 'minute', 'hour'],
+                'options' => ['appointment', 'minute', 'hour', 'free'],
             ],
             'rating' => ['label' => 'Rating (0–5)', 'type' => 'number'],
             'review_count' => ['label' => 'Review count', 'type' => 'integer'],
@@ -365,6 +365,7 @@ class C767_Meta_Fields
             $fields = ['phone', 'email', 'website', 'address', 'instagram', 'facebook', 'youtube', 'twitter', 'whatsapp'];
         }
         $data = $response->get_data();
+        $free_appointment = C767_REST_Listings::listing_booking_price_unit($post->ID) === 'free';
         foreach (['acf', 'meta'] as $group) {
             if (!isset($data[$group]) || !is_array($data[$group])) {
                 continue;
@@ -373,6 +374,11 @@ class C767_Meta_Fields
                 if (array_key_exists($field, $data[$group])) {
                     $data[$group][$field] = '';
                 }
+            }
+            if ($free_appointment) {
+                $data[$group]['booking_price_unit'] = 'free';
+                $data[$group]['booking_price_cents'] = 0;
+                $data[$group]['booking_rate_rules'] = [];
             }
         }
         $response->set_data($data);
@@ -427,6 +433,11 @@ class C767_Meta_Fields
 
     public static function register_public_booking_fields()
     {
+        register_rest_field('listing', 'booking_price_unit', [
+            'get_callback' => function ($post) {
+                return C767_REST_Listings::listing_booking_price_unit($post['id']);
+            },
+        ]);
         register_rest_field('listing', 'booking_rate_unit', [
             'get_callback' => function ($post) {
                 return (string) get_post_meta($post['id'], 'booking_rate_unit', true);
@@ -435,6 +446,9 @@ class C767_Meta_Fields
 
         register_rest_field('listing', 'booking_rate_rules', [
             'get_callback' => function ($post) {
+                if (C767_REST_Listings::listing_booking_price_unit($post['id']) === 'free') {
+                    return [];
+                }
                 $stored = get_post_meta($post['id'], 'booking_rate_rules', true);
                 $decoded = is_array($stored) ? $stored : json_decode((string) $stored, true);
                 return is_array($decoded) ? $decoded : [];

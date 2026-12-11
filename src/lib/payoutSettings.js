@@ -1,3 +1,5 @@
+import { isFreeMeetingPricing } from "./bookingTypes";
+
 export const DIGITAL_PAYOUT_PROVIDERS = [
   "NBD MoBanking",
   "Remitly",
@@ -21,6 +23,7 @@ export const DIGITAL_PAYOUT_PROVIDER_HELP = {
 };
 
 export function hasPaidBookingRate(form) {
+  if (isFreeMeetingPricing(form.bookingType, form.bookingPriceUnit)) return false;
   return Number(form.bookingPrice || 0) > 0 ||
     (form.bookingRateRules || []).some((rule) => Number(rule.priceCents) > 0);
 }

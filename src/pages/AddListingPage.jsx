@@ -51,7 +51,9 @@ import {
   bookingRateUnit,
   bookingRateLabel,
   bookingTypeOptions,
+  isFreeMeetingPricing,
   isRentalBookingType,
+  normalizeBookingPriceUnit,
   normalizeRentalRateUnit,
   normalizeBookingType,
   rentalRateUnitOptions,
@@ -298,10 +300,8 @@ const demoForm = {
  */
 function buildPreviewData(form) {
   const industry = findIndustry(form.category);
-  const contactHidden = Boolean(
-    form.bookingEnabled &&
-      (Number(form.bookingPrice) > 0 || form.bookingRateRules.some((rule) => Number(rule.priceCents) > 0))
-  );
+  const freeMeeting = isFreeMeetingPricing(form.bookingType, form.bookingPriceUnit);
+  const contactHidden = form.bookingEnabled && hasPaidBookingRate(form);
   const hasContactInfo = Boolean(
     form.phone ||
       form.email ||
@@ -387,13 +387,13 @@ function buildPreviewData(form) {
     coverFit: form.coverFit || "smart",
     bookingEnabled: form.bookingEnabled,
     bookingType: form.bookingType,
-    bookingPriceCents: Math.max(0, Math.round((Number(form.bookingPrice) || 0) * 100)),
+    bookingPriceCents: freeMeeting ? 0 : Math.max(0, Math.round((Number(form.bookingPrice) || 0) * 100)),
     bookingRentalRateUnit: isRentalBookingType(form.bookingType)
       ? normalizeRentalRateUnit(form.bookingRentalRateUnit, form.bookingType)
       : "",
-    bookingRateRules: form.bookingRateRules,
+    bookingRateRules: freeMeeting ? [] : form.bookingRateRules,
     bookingDurationMinutes: Number(form.bookingDurationMinutes) || 30,
-    bookingPriceUnit: form.bookingPriceUnit || "appointment",
+    bookingPriceUnit: normalizeBookingPriceUnit(form.bookingPriceUnit, form.bookingType),
     bookingMaxDurationMinutes: Number(form.bookingMaxDurationMinutes) || 120,
   };
 }
@@ -552,6 +552,7 @@ export default function AddListingPage() {
           : savedDraft?.tier || (previewStep ? demoForm.tier : initialForm.tier),
     });
   });
+  const freeMeeting = isFreeMeetingPricing(form.bookingType, form.bookingPriceUnit);
   const [account, setAccount] = useState(() => ({
     name: previewStep ? "James Local Fruits" : "",
     email: previewStep ? "owner@jameslocalfruits.dm" : "",
@@ -1573,7 +1574,7 @@ export default function AddListingPage() {
                             ...f,
                             bookingEnabled: e.target.checked,
                             hideContactInfo:
-                              e.target.checked && Number(f.bookingPrice) > 0,
+                              e.target.checked && hasPaidBookingRate(f),
                           }))
                         }
                       />
@@ -1582,13 +1583,13 @@ export default function AddListingPage() {
                           Accept bookings and appointments
                         </span>
                         <span className="mt-0.5 hidden text-xs text-foreground-600 font-label sm:block">
-                          Adds a secure booking form to your profile. Set a price for automatic
-                          Stripe/PayPal confirmation, or leave it at $0 for owner approval.
+                          Adds a secure booking form to your profile. Choose Free for meetings
+                          you approve yourself, or set a price and accept payment online.
                         </span>
-                        <span className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-primary-800">
+                        {!freeMeeting && <span className="mt-2 flex items-start gap-1.5 text-xs font-semibold text-primary-800">
                           <i className="ri-information-line mt-0.5" aria-hidden="true" />
                           Payout information is required when accepting booking payments online.
-                        </span>
+                        </span>}
                       </span>
                     </label>
                   </FormField>
@@ -1625,7 +1626,7 @@ export default function AddListingPage() {
                         </Select>
                       </FormField>
                     )}
-                    <FormField
+                    {!freeMeeting && <FormField
                       label={isRentalBookingType(form.bookingType)
                         ? `${bookingRateLabel(form.bookingType, form.bookingRentalRateUnit)} rate (USD)`
                         : form.bookingPriceUnit === "minute"
@@ -1653,15 +1654,24 @@ export default function AddListingPage() {
                         }
                         placeholder="0.00"
                       />
-                    </FormField>
+                    </FormField>}
                     {!isRentalBookingType(form.bookingType) && <>
-                      <FormField label="Meeting pricing" htmlFor="bookingPriceUnit" hint="Charge one fixed price, by the minute, or by the hour.">
-                        <Select id="bookingPriceUnit" value={form.bookingPriceUnit} onChange={update("bookingPriceUnit")}>
-                          <option value="appointment">Fixed price per meeting</option>
-                          <option value="minute">Price per minute</option>
-                          <option value="hour">Price per hour</option>
-                        </Select>
-                      </FormField>
+                      <div className={freeMeeting ? "sm:col-span-2" : undefined}>
+                        <FormField
+                          label="Meeting pricing"
+                          htmlFor="bookingPriceUnit"
+                          hint={freeMeeting
+                            ? "Customers can request a booking for your approval without paying."
+                            : "Offer free meetings or charge a fixed price, by the minute, or by the hour."}
+                        >
+                          <Select id="bookingPriceUnit" value={form.bookingPriceUnit} onChange={update("bookingPriceUnit")}>
+                            <option value="free">Free</option>
+                            <option value="appointment">Fixed price per meeting</option>
+                            <option value="minute">Price per minute</option>
+                            <option value="hour">Price per hour</option>
+                          </Select>
+                        </FormField>
+                      </div>
                       <FormField label="Minimum meeting length" htmlFor="bookingDurationMinutes">
                         <Select id="bookingDurationMinutes" value={form.bookingDurationMinutes} onChange={(event) => setForm((current) => ({
                           ...current,
@@ -1686,7 +1696,7 @@ export default function AddListingPage() {
                         </Select>
                       </FormField>
                     </>}
-                    <BookingRateEditor
+                    {!freeMeeting && <BookingRateEditor
                       basePriceCents={Math.max(0, Math.round((Number(form.bookingPrice) || 0) * 100))}
                       rules={form.bookingRateRules}
                       billingPeriod={isRentalBookingType(form.bookingType)
@@ -1701,8 +1711,8 @@ export default function AddListingPage() {
                             : "appointment rate"}
                       onChange={(bookingRateRules) => setForm((current) => ({ ...current, bookingRateRules }))}
                       onSave={saveSpecialRates}
-                    />
-                    {(Number(form.bookingPrice) > 0 || form.bookingRateRules.some((rule) => Number(rule.priceCents) > 0)) && (
+                    />}
+                    {hasPaidBookingRate(form) && (
                       <div
                         className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
                         role="note"
@@ -1727,7 +1737,9 @@ export default function AddListingPage() {
                       <FormField
                         label="Meeting link & attendee instructions"
                         htmlFor="bookingMeetingDetails"
-                        hint="Paste the full invitation here. The first HTTPS link is used as the meeting button, and customers receive everything only after payment or confirmation."
+                        hint={freeMeeting
+                          ? "Paste the full invitation. Customers receive the link and instructions after you approve the booking."
+                          : "Paste the full invitation here. The first HTTPS link is used as the meeting button, and customers receive everything only after payment or confirmation."}
                       >
                         <Textarea
                           id="bookingMeetingDetails"
@@ -1742,7 +1754,7 @@ export default function AddListingPage() {
                     </div>}
                     </div>
                   )}
-                  {(form.bookingEnabled || form.sellProducts) && (
+                  {((form.bookingEnabled && !freeMeeting) || form.sellProducts) && (
                     <div className="mt-5">
                       <PayoutSettingsFields
                         form={form}
@@ -1754,68 +1766,127 @@ export default function AddListingPage() {
                     </div>
                   )}
                 </div>
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:items-start">
-                  <FormField
-                    label="Profile Photo"
-                    hint="Your account photo, shared across all listings."
-                  >
-                    {!form.logoPreview ? (
-                      <label className="flex h-32 w-32 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-full border-2 border-dashed border-background-300 bg-background-100/40 text-center transition-colors hover:border-primary-400">
-                          <>
-                            <i className="ri-image-add-line text-xl text-foreground-400" />
-                            <span className="text-[11px] text-foreground-500 font-label px-3 leading-tight">
-                              Upload photo
-                            </span>
-                          </>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handleLogoPhotoChange}
-                        />
-                      </label>
-                    ) : (
-                      <>
-                        <PositionPicker
-                          src={form.logoPreview}
-                          shape="logo"
-                          position={form.logoPosition}
-                          zoom={form.logoZoom}
-                          onPositionChange={(value) =>
-                            setForm((f) => ({ ...f, logoPosition: value }))
-                          }
-                          onZoomChange={(value) => setForm((f) => ({ ...f, logoZoom: value }))}
-                        />
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">
-                            <i className="ri-image-edit-line text-base" aria-hidden="true" />
-                            Change photo
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={handleLogoPhotoChange}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setForm((current) => {
-                                if (current.logoPreview?.startsWith("blob:")) {
-                                  URL.revokeObjectURL(current.logoPreview);
-                                }
-                                return { ...current, logoFile: null, logoPreview: "" };
-                              })
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-5">
+                  <div className="space-y-3">
+                    <FormField
+                      label="Profile Photo"
+                      hint="Your account photo, shared across all listings."
+                    >
+                      {!form.logoPreview ? (
+                        <label className="flex h-32 w-32 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-full border-2 border-dashed border-background-300 bg-background-100/40 text-center transition-colors hover:border-primary-400">
+                            <>
+                              <i className="ri-image-add-line text-xl text-foreground-400" />
+                              <span className="text-[11px] text-foreground-500 font-label px-3 leading-tight">
+                                Upload photo
+                              </span>
+                            </>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleLogoPhotoChange}
+                          />
+                        </label>
+                      ) : (
+                        <>
+                          <PositionPicker
+                            src={form.logoPreview}
+                            shape="logo"
+                            position={form.logoPosition}
+                            zoom={form.logoZoom}
+                            onPositionChange={(value) =>
+                              setForm((f) => ({ ...f, logoPosition: value }))
                             }
-                            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                            onZoomChange={(value) => setForm((f) => ({ ...f, logoZoom: value }))}
+                          />
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">
+                              <i className="ri-image-edit-line text-base" aria-hidden="true" />
+                              Change photo
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={handleLogoPhotoChange}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((current) => {
+                                  if (current.logoPreview?.startsWith("blob:")) {
+                                    URL.revokeObjectURL(current.logoPreview);
+                                  }
+                                  return { ...current, logoFile: null, logoPreview: "" };
+                                })
+                              }
+                              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
+                            >
+                              <i className="ri-delete-bin-line text-base" aria-hidden="true" />
+                              Remove photo
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </FormField>
+                    <FormField
+                      label="Gallery"
+                      hint="Add extra photos to your profile gallery."
+                    >
+                      <div className="flex flex-wrap gap-2.5 sm:gap-3">
+                        {form.galleryPreviews.map((src, i) => (
+                          <div
+                            key={src}
+                            className="relative size-20 lg:size-24 rounded-lg overflow-hidden border border-background-200/70 group"
                           >
-                            <i className="ri-delete-bin-line text-base" aria-hidden="true" />
-                            Remove photo
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </FormField>
+                            <img
+                              src={src}
+                              alt={`Gallery upload ${i + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Remove gallery photo ${i + 1}`}
+                              onClick={() =>
+                                setForm((f) => ({
+                                  ...f,
+                                  galleryFiles: f.galleryFiles.filter((_, idx) => idx !== i),
+                                  galleryPreviews: f.galleryPreviews.filter((_, idx) => idx !== i),
+                                }))
+                              }
+                              className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-foreground-950/70 text-background-50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            >
+                              <i className="ri-close-line text-sm" />
+                            </button>
+                          </div>
+                        ))}
+                        <label className="size-20 lg:size-24 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-background-300 hover:border-primary-400 cursor-pointer transition-colors text-center">
+                          <i className="ri-add-line text-lg text-foreground-400" />
+                          <span className="text-[10px] text-foreground-500 font-label">
+                            Add photos
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []);
+                              if (!files.length) return;
+                              setForm((f) => ({
+                                ...f,
+                                galleryFiles: [...f.galleryFiles, ...files],
+                                galleryPreviews: [
+                                  ...f.galleryPreviews,
+                                  ...files.map((file) => URL.createObjectURL(file)),
+                                ],
+                              }));
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </FormField>
+                  </div>
                   <FormField
                     label="Cover photo"
                     hint="Recommended exact fit: 1600 × 900 px or 1500 × 844 px (16:9), max 2 MB. Use Reposition for a full-bleed cover or Full image to avoid cropping."
@@ -1891,63 +1962,6 @@ export default function AddListingPage() {
                     )}
                   </FormField>
                 </div>
-                <FormField
-                  label="Gallery"
-                  hint="Add extra photos to your profile gallery."
-                >
-                  <div className="flex flex-wrap gap-3">
-                    {form.galleryPreviews.map((src, i) => (
-                      <div
-                        key={src}
-                        className="relative w-24 h-24 rounded-lg overflow-hidden border border-background-200/70 group"
-                      >
-                        <img
-                          src={src}
-                          alt={`Gallery upload ${i + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <button
-                          type="button"
-                          aria-label={`Remove gallery photo ${i + 1}`}
-                          onClick={() =>
-                            setForm((f) => ({
-                              ...f,
-                              galleryFiles: f.galleryFiles.filter((_, idx) => idx !== i),
-                              galleryPreviews: f.galleryPreviews.filter((_, idx) => idx !== i),
-                            }))
-                          }
-                          className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-foreground-950/70 text-background-50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                        >
-                          <i className="ri-close-line text-sm" />
-                        </button>
-                      </div>
-                    ))}
-                    <label className="w-24 h-24 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-background-300 hover:border-primary-400 cursor-pointer transition-colors text-center">
-                      <i className="ri-add-line text-lg text-foreground-400" />
-                      <span className="text-[10px] text-foreground-500 font-label">
-                        Add photos
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          const files = Array.from(e.target.files || []);
-                          if (!files.length) return;
-                          setForm((f) => ({
-                            ...f,
-                            galleryFiles: [...f.galleryFiles, ...files],
-                            galleryPreviews: [
-                              ...f.galleryPreviews,
-                              ...files.map((file) => URL.createObjectURL(file)),
-                            ],
-                          }));
-                        }}
-                      />
-                    </label>
-                  </div>
-                </FormField>
               </div>
             </section>
           )}

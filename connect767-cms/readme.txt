@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.4 =
+* Add a Free pricing option for appointments and services. Free meetings use the booking request and approval process without payment.
+
 = 2.17.3 =
 * Add 13 industries across Services, Rentals, and Events, including Music Artiste, DJ Services, and Mechanic.
 * Make performer and mechanic search aliases available in directory searches and support daily booking for event venues and event equipment.
