@@ -379,6 +379,7 @@ export function mapListingCpt(wp) {
     acf.years_experience_as_of_year,
   );
   const contactHidden = isTruthyMeta(acf.hide_contact_info);
+  const reviewCount = Math.max(0, Number(acf.review_count) || 0);
   // Older listings and custom REST responses do not all expose these fields
   // under the same key. Normalize the known persisted aliases here so a
   // filled location or credential never disappears merely because the
@@ -415,7 +416,7 @@ export function mapListingCpt(wp) {
     tier: listingTier,
     verified: isTruthyMeta(acf.verified) ? "verified" : "",
     rating: acf.rating || "0",
-    reviewCount: acf.review_count ?? 0,
+    reviewCount,
     location: {
       display: listingLocation,
       country: acf.location_country || "",
@@ -504,8 +505,9 @@ export function mapListingCpt(wp) {
     bookingMaxDurationMinutes: Math.max(15, Number(acf.booking_max_duration_minutes) || 120),
     bookingTimezone: wp.booking_timezone || "",
     rating: acf.rating || "0",
+    reviewCount,
     dateCreated: wp.date_gmt || wp.date || "",
-    reviews: `(${acf.review_count ?? 0})`,
+    reviews: `(${reviewCount})`,
     // The cover photo IS the WordPress featured image — class-rest-listings.php
     // stores the uploaded `coverPhoto` with set_post_thumbnail(), not as a
     // meta field (which is also why it has no URL row in wp-admin next to

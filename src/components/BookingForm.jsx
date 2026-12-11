@@ -280,6 +280,7 @@ export default function BookingForm({
   });
   const hasPaidRates = Number(basePriceCents) > 0 || normalizedRules.some((rule) => rule.priceCents > 0);
   const variablePricing = normalizedRules.length > 0;
+  const ratePrefix = variablePricing ? (isRental ? "Base rate " : "From ") : "";
   const hasDateSelection = isRental ? units > 0 : Boolean(pricingDate);
   const isPaid = hasDateSelection ? totalCents > 0 : hasPaidRates;
   const paymentAmountCents = Math.max(0, Number(booking?.amountCents ?? totalCents) || 0);
@@ -489,7 +490,7 @@ export default function BookingForm({
         {!showingPayment && (
           <span className="text-sm font-semibold text-primary-800 whitespace-nowrap">
             {isPaid
-              ? `${variablePricing ? "From " : ""}${formatPrice(basePriceCents)}${isRental ? ` / ${rateUnit}` : priceUnit === "minute" ? " / minute" : priceUnit === "hour" ? " / hour" : ""}`
+              ? `${ratePrefix}${formatPrice(basePriceCents)}${isRental ? ` / ${rateUnit}` : priceUnit === "minute" ? " / minute" : priceUnit === "hour" ? " / hour" : ""}`
               : "Free"}
           </span>
         )}
