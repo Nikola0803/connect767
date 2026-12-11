@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { DEFAULT_LISTING_SHARE_COVER } from "../lib/listingCover";
+import { publicShareImageUrl } from "../lib/listingSocialMetadata";
 
 const SHARE_SHEET_MEDIA = "(max-width: 39.999rem), (pointer: coarse)";
+const BLUESKY_POST_LIMIT = 300;
+
+function blueskyMessage(title, url) {
+  const message = `${title} ${url}`;
+  if (message.length <= BLUESKY_POST_LIMIT) return message;
+  const graphemes = typeof Intl.Segmenter === "function"
+    ? Array.from(new Intl.Segmenter().segment(title), ({ segment }) => segment)
+    : Array.from(title);
+  const titleLimit = BLUESKY_POST_LIMIT - url.length - 1;
+  if (titleLimit < 2) return url;
+  if (graphemes.length <= titleLimit) return message;
+  return `${graphemes.slice(0, titleLimit - 1).join("").trimEnd()}… ${url}`;
+}
 
 /**
  * Share menu for a listing profile.
@@ -28,19 +43,19 @@ async function copyToClipboard(text) {
   // execCommand is deprecated but still the only thing that works on
   // http:// origins and in older browsers — worth keeping as a backstop
   // rather than leaving the user with a dead button.
+  const el = document.createElement("textarea");
+  el.value = text;
+  el.setAttribute("readonly", "");
+  el.style.position = "fixed";
+  el.style.opacity = "0";
   try {
-    const el = document.createElement("textarea");
-    el.value = text;
-    el.setAttribute("readonly", "");
-    el.style.position = "fixed";
-    el.style.opacity = "0";
     document.body.appendChild(el);
     el.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(el);
-    return ok;
+    return Boolean(document.execCommand?.("copy"));
   } catch {
     return false;
+  } finally {
+    el.remove();
   }
 }
 
@@ -48,6 +63,7 @@ export default function ShareMenu({
   title,
   url,
   whatsAppUrl,
+  imageUrl,
   className = "",
   buttonClassName = "",
   iconOnly = false,
@@ -57,17 +73,22 @@ export default function ShareMenu({
   const [layout, setLayout] = useState(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [nativeShareFailed, setNativeShareFailed] = useState(false);
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const closeRef = useRef(null);
   const sheetViewportRef = useRef(null);
+  const manualCopyRef = useRef(null);
   const open = layout !== null;
   const sheet = layout === "sheet";
-  const canShareNatively = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const shareUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const encodedUrl = encodeURIComponent(shareUrl);
-  const shareTitle = title || "Connect767 listing";
+  const shareTitle = String(title ?? "").replace(/\s+/g, " ").trim() || "Connect767 listing";
+  const shareData = { title: shareTitle, url: shareUrl };
+  const pinImageUrl = publicShareImageUrl(imageUrl, shareUrl) || DEFAULT_LISTING_SHARE_COVER.url;
+  const canShareNatively = typeof navigator !== "undefined" && typeof navigator.share === "function" &&
+    (!navigator.canShare || navigator.canShare(shareData));
   const encodedTitle = encodeURIComponent(shareTitle);
   const encodedMessage = encodeURIComponent(`${shareTitle} ${shareUrl}`);
   const whatsappText = whatsAppUrl
@@ -105,6 +126,16 @@ export default function ShareMenu({
   }, [sheet]);
 
   useEffect(() => {
+    if (!copied) return undefined;
+    const timer = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  useEffect(() => {
+    if (copyFailed) manualCopyRef.current?.focus();
+  }, [copyFailed]);
+
+  useEffect(() => {
     if (!open) return;
     const media = window.matchMedia?.(SHARE_SHEET_MEDIA);
     const onLayoutChange = (event) => setLayout(event.matches ? "sheet" : "popover");
@@ -140,7 +171,7 @@ export default function ShareMenu({
       key: "x",
       label: "X / Twitter",
       icon: "ri-twitter-x-line",
-      href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`,
+      href: `https://x.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`,
     },
     {
       key: "linkedin",
@@ -152,13 +183,13 @@ export default function ShareMenu({
       key: "threads",
       label: "Threads",
       icon: "ri-threads-line",
-      href: `https://www.threads.net/intent/post?text=${encodedMessage}`,
+      href: `https://www.threads.com/intent/post?url=${encodedUrl}&text=${encodedTitle}`,
     },
     {
       key: "bluesky",
       label: "Bluesky",
       icon: "ri-cloud-line",
-      href: `https://bsky.app/intent/compose?text=${encodedMessage}`,
+      href: `https://bsky.app/intent/compose?text=${encodeURIComponent(blueskyMessage(shareTitle, shareUrl))}`,
     },
     {
       key: "telegram",
@@ -176,7 +207,7 @@ export default function ShareMenu({
       key: "pinterest",
       label: "Pinterest",
       icon: "ri-pinterest-line",
-      href: `https://www.pinterest.com/pin/create/button/?url=${encodedUrl}&description=${encodedTitle}`,
+      href: `https://www.pinterest.com/pin/create/button/?url=${encodedUrl}&media=${encodeURIComponent(pinImageUrl)}&description=${encodedTitle}`,
     },
     {
       key: "email",
@@ -196,18 +227,15 @@ export default function ShareMenu({
     const ok = await copyToClipboard(shareUrl);
     setCopied(ok);
     setCopyFailed(!ok);
-    setTimeout(() => {
-      setCopied(false);
-      setCopyFailed(false);
-    }, 2500);
   };
 
   const handleNativeShare = async () => {
+    setNativeShareFailed(false);
     try {
-      await navigator.share({ title: shareTitle, url: shareUrl });
+      await navigator.share(shareData);
       closeMenu();
-    } catch {
-      /* user dismissed the sheet */
+    } catch (error) {
+      if (error?.name !== "AbortError") setNativeShareFailed(true);
     }
   };
 
@@ -256,12 +284,19 @@ export default function ShareMenu({
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
           >
             <i className={copied ? "ri-check-line text-primary-600" : "ri-link text-foreground-500"} aria-hidden="true" />
-            {copied ? "Link copied" : copyFailed ? "Press Ctrl+C to copy" : "Copy link"}
+            {copied ? "Link copied" : "Copy link"}
           </button>
         </div>
+        {nativeShareFailed && (
+          <p role="status" className="px-3 py-1.5 text-xs text-foreground-600">
+            Choose a share option below or copy the link.
+          </p>
+        )}
 
         {copyFailed && (
           <input
+            ref={manualCopyRef}
+            aria-label="Copy this link manually"
             readOnly
             value={shareUrl}
             onFocus={(e) => e.currentTarget.select()}
@@ -281,7 +316,7 @@ export default function ShareMenu({
               key={t.key}
               role="menuitem"
               href={t.href}
-              target="_blank"
+              target={t.href.startsWith("https:") ? "_blank" : undefined}
               rel="noopener noreferrer"
               onClick={closeMenu}
               className="flex min-w-0 items-center gap-2 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
@@ -301,8 +336,14 @@ export default function ShareMenu({
         ref={triggerRef}
         type="button"
         onClick={() => {
-          if (open) closeMenu();
-          else setLayout(window.matchMedia?.(SHARE_SHEET_MEDIA)?.matches ? "sheet" : "popover");
+          if (open) {
+            closeMenu();
+            return;
+          }
+          setCopied(false);
+          setCopyFailed(false);
+          setNativeShareFailed(false);
+          setLayout(window.matchMedia?.(SHARE_SHEET_MEDIA)?.matches ? "sheet" : "popover");
         }}
         aria-haspopup="menu"
         aria-expanded={open}

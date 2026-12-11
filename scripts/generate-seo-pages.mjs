@@ -2,12 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
 import {
   LISTING_SOCIAL_FIELDS,
   description,
   escapeHtml,
   listingShareMetadata,
   plainText,
+  publicShareImageUrl,
   renderSocialMeta,
 } from "../src/lib/listingSocialMetadata.js";
 
@@ -92,7 +94,7 @@ async function loadPublicContent() {
 
   const [listings, posts, products] = await Promise.all([
     loadListings(),
-    fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&_fields=slug,modified,title,excerpt,content`),
+    fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&status=publish&_embed=wp:featuredmedia&_fields=id,slug,modified,title,excerpt,content,featured_image,featured_media,acf.fallback_image,meta.fallback_image,_links,_embedded`),
     fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100`),
   ]);
   return { listings, posts, products };
@@ -208,7 +210,17 @@ function sitemapXml(entries) {
 }
 
 const { listings, posts, products } = await loadPublicContent();
-const publicEntries = Object.entries(pages).map(([route, meta]) => ({ route, meta }));
+const publicEntries = Object.entries(pages).map(([route, meta]) => ({
+  route,
+  meta: route === "/listings/submit" ? {
+    ...meta,
+    image: DEFAULT_LISTING_SHARE_COVER.url,
+    imageAlt: "Connect767 directory cover",
+    imageWidth: DEFAULT_LISTING_SHARE_COVER.width,
+    imageHeight: DEFAULT_LISTING_SHARE_COVER.height,
+    largeSocialImage: true,
+  } : meta,
+}));
 
 for (const listing of listings) {
   if (!validSlug(listing.slug) || listing.content?.protected || listing.excerpt?.protected) continue;
@@ -244,14 +256,31 @@ for (const listing of listings) {
 }
 
 for (const post of posts) {
-  if (!validSlug(post.slug)) continue;
+  if (!validSlug(post.slug) || post.content?.protected || post.excerpt?.protected) continue;
   const name = plainText(post.title?.rendered) || "Connect767 Article";
+  const media = post._embedded?.["wp:featuredmedia"]?.[0];
+  const large = media?.media_details?.sizes?.large;
+  const featured = post.featured_image?.url ? post.featured_image : {
+    url: media?.source_url || large?.source_url,
+    width: media?.source_url ? media?.media_details?.width : large?.width,
+    height: media?.source_url ? media?.media_details?.height : large?.height,
+    alt: media?.alt_text,
+  };
+  const featuredUrl = publicShareImageUrl(featured.url);
+  const fallbackUrl = publicShareImageUrl(post.acf?.fallback_image) || publicShareImageUrl(post.meta?.fallback_image);
+  const image = featuredUrl || fallbackUrl || DEFAULT_LISTING_SHARE_COVER.url;
+  const imageDimensions = featuredUrl ? featured : fallbackUrl ? {} : DEFAULT_LISTING_SHARE_COVER;
   publicEntries.push({
     route: `/blog/${post.slug}`, modified: post.modified,
     meta: {
       title: `${name} | Connect767`,
       description: description(post.excerpt?.rendered, "Read stories and practical guidance from the Connect767 community."),
       label: name, heading: name, schemaType: "Article",
+      image,
+      imageAlt: (featuredUrl && plainText(featured.alt)) || (featuredUrl || fallbackUrl ? name : "Connect767 directory cover"),
+      imageWidth: imageDimensions.width,
+      imageHeight: imageDimensions.height,
+      largeSocialImage: true,
       bodyText: bodyText(post.content?.rendered || post.excerpt?.rendered, "Read this Connect767 story."),
     },
   });

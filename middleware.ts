@@ -10,7 +10,7 @@ const SITE_ORIGIN = "https://connect767.com";
 const CMS_LISTINGS = "https://admin.connect767.com/wp-json/wp/v2/listing";
 const CMS_TIMEOUT_MS = 2500;
 const LISTING_PATH = /^\/listings\/([a-z0-9]+(?:-[a-z0-9]+)*)$/;
-const SOCIAL_CRAWLER = /(?:^|[\s;(])(?:facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot(?:-linkexpanding)?|discordbot|whatsapp|telegrambot|skypeuripreview|pinterestbot)(?=[\/\s;)]|$)/i;
+const SOCIAL_CRAWLER = /(?:^|[\s;(])(?:facebookexternalhit|facebot|twitterbot|linkedinbot|bluesky cardyb|redditbot|slackbot(?:-linkexpanding)?|discordbot|whatsapp|telegrambot|skypeuripreview|pinterestbot)(?=[\/\s;)]|$)/i;
 
 export const config = {
   runtime: "nodejs",

@@ -20,11 +20,13 @@ export function description(value, fallback) {
   return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
 }
 
-function httpsImageUrl(value) {
+export function publicShareImageUrl(value, pageUrl = "https://connect767.com") {
   if (!value) return "";
   try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+    const url = new URL(value, pageUrl);
+    // Legacy sample articles reference a retired image generation endpoint.
+    const retiredImageEndpoint = url.hostname === "readdy.ai" && url.pathname === "/api/search-image";
+    return url.protocol === "https:" && !url.username && !url.password && !retiredImageEndpoint ? url.href : "";
   } catch {
     return "";
   }
@@ -40,7 +42,7 @@ export function listingShareMetadata(listing) {
   const listingCopy = [listing.acf?.description, listing.meta?.description, listing.content?.rendered, listing.excerpt?.rendered]
     .find((value) => typeof value === "string" && plainText(value));
   const fallbackDescription = `View ${name} in Connect767’s Dominican online directory.`;
-  const coverImage = httpsImageUrl(listing.featured_image?.url);
+  const coverImage = publicShareImageUrl(listing.featured_image?.url, "https://admin.connect767.com");
   const cover = coverImage ? listing.featured_image : DEFAULT_LISTING_SHARE_COVER;
   return {
     title: `${name} | Connect767 Directory`,

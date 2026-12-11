@@ -82,6 +82,19 @@ describe("public listing previews for social crawlers", () => {
   });
 
   it.each([
+    ["Bluesky", "Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)"],
+    ["Reddit", "Mozilla/5.0 (compatible; redditbot/1.0; +http://www.reddit.com/feedback)"],
+    ["Telegram", "TelegramBot (like TwitterBot)"],
+    ["Pinterest", "Pinterestbot/1.0"],
+    ["X", "Twitterbot/1.0"],
+  ])("serves current covers to %s without depending on a static listing page", async (_name, userAgent) => {
+    mockListings([published]);
+    const response = await middleware(request(PATH, { userAgent }));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`property="og:image" content="${image}"`);
+  });
+
+  it.each([
     ["regular visitors", PATH, { userAgent: "Mozilla/5.0" }],
     ["authenticated requests", PATH, { headers: { Authorization: "Bearer fixture" } }],
     ["requests with cookies", PATH, { headers: { Cookie: "session=fixture" } }],

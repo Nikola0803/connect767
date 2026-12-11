@@ -386,7 +386,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                   <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                   {saved ? "Saved" : "Save"}
                 </button>
-                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} />}
+                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} />}
               </div>
             </div>
           </section>
@@ -598,7 +598,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                       <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                       <span className="hidden sm:inline">{saved ? "Saved" : "Save"}</span>
                     </button>
-                    {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} />}
+                    {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} />}
                   </div>
                 </div>
 

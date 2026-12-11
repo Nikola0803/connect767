@@ -291,7 +291,7 @@ export default function BlogPostPage() {
                 <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                 <span>{saved ? "Saved" : "Save"}</span>
               </button>
-              <ShareMenu title={post.title} />
+              <ShareMenu title={post.title} imageUrl={post.image} />
             </div>
           </div>
 

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LISTING_SHARE_COVER } from "./listingCover.js";
-import { listingShareMetadata, renderSocialMeta } from "./listingSocialMetadata.js";
+import { listingShareMetadata, publicShareImageUrl, renderSocialMeta } from "./listingSocialMetadata.js";
 
 const canonical = "https://connect767.com/listings/sample-design";
+
+it("ignores old generator links while accepting public HTTPS images", () => {
+  expect(publicShareImageUrl("https://readdy.ai/api/search-image?query=sample")).toBe("");
+  expect(publicShareImageUrl("/uploads/cover.jpg", canonical)).toBe("https://connect767.com/uploads/cover.jpg");
+});
 
 describe("listing share metadata", () => {
   it("uses the uploaded cover and its dimensions in the initial share tags", () => {
