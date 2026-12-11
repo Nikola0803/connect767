@@ -313,7 +313,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                   )}
                   <div className="min-w-0">
                     <h1 className="flex min-w-0 items-center gap-2 font-heading text-3xl font-medium leading-tight text-foreground-950 sm:text-4xl">
-                      <span className="truncate">{data.title}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{data.title}</span>
                       {data.verified && (
                         <i
                           className="ri-verified-badge-fill shrink-0 text-xl text-primary-600 sm:text-2xl"
