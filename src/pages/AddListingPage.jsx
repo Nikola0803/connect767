@@ -304,6 +304,11 @@ const meetingMaximumPresets = [
   [480, "8 hours"],
 ];
 
+function isValidMeetingMaximum(value, minimum) {
+  const minutes = Number(value);
+  return Number.isInteger(minutes) && minutes >= minimum && minutes <= MAX_MEETING_DURATION_MINUTES;
+}
+
 /**
  * Maps the wizard's in-progress form state into the exact same data shape
  * ListingDetailPage.jsx builds for a real, saved listing — so
@@ -567,13 +572,13 @@ export default function AddListingPage() {
   });
   const freeMeeting = isFreeMeetingPricing(form.bookingType, form.bookingPriceUnit);
   const [customMaximumSelected, setCustomMaximumSelected] = useState(false);
+  const [invalidMaximumDraft, setInvalidMaximumDraft] = useState(null);
   const minimumMeetingMinutes = Number(form.bookingDurationMinutes) || 30;
-  const maximumMeetingMinutes = Number(form.bookingMaxDurationMinutes);
+  const meetingMaximumEntry = invalidMaximumDraft ?? form.bookingMaxDurationMinutes;
   const showCustomMeetingMaximum = customMaximumSelected ||
-    !meetingMaximumPresets.some(([minutes]) => minutes === maximumMeetingMinutes);
+    !meetingMaximumPresets.some(([minutes]) => minutes === Number(form.bookingMaxDurationMinutes));
   const meetingMaximumError = form.bookingEnabled && !isRentalBookingType(form.bookingType) &&
-    (!Number.isInteger(maximumMeetingMinutes) || maximumMeetingMinutes < minimumMeetingMinutes ||
-      maximumMeetingMinutes > MAX_MEETING_DURATION_MINUTES)
+    !isValidMeetingMaximum(meetingMaximumEntry, minimumMeetingMinutes)
     ? `Enter a whole number from ${minimumMeetingMinutes} to ${MAX_MEETING_DURATION_MINUTES.toLocaleString("en-US")} minutes.`
     : "";
   const [account, setAccount] = useState(() => ({
@@ -873,6 +878,27 @@ export default function AddListingPage() {
   const update = (field) => (e) => {
     noteListingStarted();
     setForm((f) => ({ ...f, [field]: e.target.value }));
+  };
+
+  const updateMinimumMeetingLength = (event) => {
+    const nextMinimum = event.target.value;
+    const useDraft = invalidMaximumDraft !== null && isValidMeetingMaximum(invalidMaximumDraft, Number(nextMinimum));
+    if (useDraft) setInvalidMaximumDraft(null);
+    setForm((current) => ({
+      ...current,
+      bookingDurationMinutes: nextMinimum,
+      bookingMaxDurationMinutes: useDraft
+        ? invalidMaximumDraft
+        : String(Math.max(Number(nextMinimum), Number(current.bookingMaxDurationMinutes) || 0)),
+    }));
+  };
+
+  const updateCustomMeetingMaximum = (event) => {
+    const value = event.target.value;
+    const valid = isValidMeetingMaximum(value, minimumMeetingMinutes);
+    setCustomMaximumSelected(true);
+    setInvalidMaximumDraft(valid ? null : value);
+    if (valid) update("bookingMaxDurationMinutes")(event);
   };
 
   const updateMeetingDetails = (event) => {
@@ -1704,11 +1730,7 @@ export default function AddListingPage() {
                         </FormField>
                       </div>
                       <FormField label="Minimum meeting length" htmlFor="bookingDurationMinutes">
-                        <Select id="bookingDurationMinutes" value={form.bookingDurationMinutes} onChange={(event) => setForm((current) => ({
-                          ...current,
-                          bookingDurationMinutes: event.target.value,
-                          bookingMaxDurationMinutes: String(Math.max(Number(event.target.value), Number(current.bookingMaxDurationMinutes) || 0)),
-                        }))}>
+                        <Select id="bookingDurationMinutes" value={form.bookingDurationMinutes} onChange={updateMinimumMeetingLength}>
                           <option value="15">15 minutes</option>
                           <option value="30">30 minutes</option>
                           <option value="45">45 minutes</option>
@@ -1723,7 +1745,10 @@ export default function AddListingPage() {
                             onChange={(event) => {
                               const custom = event.target.value === "custom";
                               setCustomMaximumSelected(custom);
-                              if (!custom) update("bookingMaxDurationMinutes")(event);
+                              if (!custom) {
+                                setInvalidMaximumDraft(null);
+                                update("bookingMaxDurationMinutes")(event);
+                              }
                             }}
                           >
                             {meetingMaximumPresets.filter(([minutes]) => minutes >= minimumMeetingMinutes).map(([minutes, label]) => (
@@ -1747,8 +1772,8 @@ export default function AddListingPage() {
                               max={MAX_MEETING_DURATION_MINUTES}
                               step="1"
                               placeholder="450"
-                              value={form.bookingMaxDurationMinutes}
-                              onChange={update("bookingMaxDurationMinutes")}
+                              value={meetingMaximumEntry}
+                              onChange={updateCustomMeetingMaximum}
                               required
                             />
                           </FormField>

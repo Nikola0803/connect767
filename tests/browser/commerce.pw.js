@@ -298,6 +298,7 @@ test("an owner can choose five, six, or a custom maximum meeting length", async 
   });
   await openRoute(page, `${mockCmsUrl}/listings/${listing.slug}`, /Mobile Audit Booking/);
   const availableLengths = page.getByRole("combobox", { name: "Meeting length" });
+  await expect(availableLengths).toBeVisible();
   const values = await availableLengths.locator("option").evaluateAll((options) => options.map((option) => Number(option.value)));
   expect(values.slice(-3)).toEqual([300, 315, 327]);
   await availableLengths.selectOption({ label: "5 hr 27 min" });
@@ -312,6 +313,16 @@ test("an owner can choose five, six, or a custom maximum meeting length", async 
   await page.getByRole("button", { name: /Send booking request/i }).click();
   await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
   expect(bookingRequest).toMatchObject({ durationMinutes: 327, quotedAmountCents: 0 });
+
+  await openRoute(page, editUrl);
+  await expect(custom).toHaveValue("327");
+  await custom.fill("1441");
+  await booking.getByRole("checkbox", { name: /Accept bookings and appointments/ }).uncheck();
+  await expect(custom).toBeHidden();
+  await continueButton.click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Changes saved" })).toBeVisible();
+  expect(savedSettings).toMatchObject({ enabled: 0, bookingMaxDurationMinutes: 327 });
 });
 
 for (const mustChooseProfile of [false, true]) {
