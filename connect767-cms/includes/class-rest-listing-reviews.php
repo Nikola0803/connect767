@@ -25,6 +25,7 @@ if (!defined('ABSPATH')) {
 class C767_Rest_Listing_Reviews
 {
     const NAMESPACE_ = 'connect767/v1';
+    private const LEGACY_TOTALS_META = '_c767_listing_legacy_review_totals';
 
     private static function rate_limit($post_id, $scope)
     {
@@ -138,6 +139,85 @@ class C767_Rest_Listing_Reviews
         return rest_ensure_response($entry);
     }
 
+    private static function legacy_review_totals($post_id, $row_count, $row_stars)
+    {
+        $stored = get_post_meta($post_id, self::LEGACY_TOTALS_META, true);
+        if (is_array($stored)) {
+            return $stored;
+        }
+
+        $stored_count = (int) get_post_meta($post_id, 'review_count', true);
+        $stored_rating = get_post_meta($post_id, 'rating', true);
+        $legacy_count = $stored_count - $row_count;
+        $totals = ['count' => 0, 'stars' => 0.0];
+        if ($legacy_count > 0 && is_numeric($stored_rating) && $stored_rating >= 1 && $stored_rating <= 5) {
+            // The previous average may be rounded. Keep its precision for future
+            // submissions and bound the estimate to the missing ratings' range.
+            $legacy_stars = $stored_count * (float) $stored_rating - $row_stars;
+            $totals = [
+                'count' => $legacy_count,
+                'stars' => max($legacy_count, min(5 * $legacy_count, $legacy_stars)),
+            ];
+        }
+
+        // Store an explicit zero for row-only listings so a later aggregate
+        // won't be mistaken for a newly discovered legacy rating.
+        return add_post_meta($post_id, self::LEGACY_TOTALS_META, $totals, true) ? $totals : false;
+    }
+
+    private static function append_listing_review($post_id, array $entry)
+    {
+        global $wpdb;
+        $lock_name = 'c767_review_' . substr(hash('sha256', $wpdb->postmeta . '|' . $post_id), 0, 40);
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 8)', $lock_name)) !== 1) {
+            return new WP_Error('c767_review_busy', 'Another review is being saved. Please try again.', ['status' => 409]);
+        }
+
+        $transaction_open = false;
+        $save_error = new WP_Error('c767_review_save_failed', 'Could not save the review. Please try again.', ['status' => 500]);
+
+        try {
+            if ($wpdb->query('START TRANSACTION') === false) {
+                return $save_error;
+            }
+            $transaction_open = true;
+            wp_cache_delete($post_id, 'post_meta');
+
+            $reviews = json_decode((string) get_post_meta($post_id, 'reviews', true), true);
+            $reviews = is_array($reviews) ? $reviews : [];
+            $row_count = count($reviews);
+            $row_stars = array_sum(array_column($reviews, 'stars'));
+            $legacy = self::legacy_review_totals($post_id, $row_count, $row_stars);
+            if ($legacy === false) {
+                return $save_error;
+            }
+
+            $reviews[] = $entry;
+            $count = $legacy['count'] + $row_count + 1;
+            $rating = number_format(($legacy['stars'] + $row_stars + $entry['stars']) / $count, 1);
+            $encoded = wp_json_encode($reviews);
+            if ($encoded === false || !update_post_meta($post_id, 'reviews', wp_slash($encoded))) {
+                return $save_error;
+            }
+            foreach (['review_count' => (string) $count, 'rating' => $rating] as $key => $value) {
+                if ((string) get_post_meta($post_id, $key, true) !== $value && !update_post_meta($post_id, $key, $value)) {
+                    return $save_error;
+                }
+            }
+            if ($wpdb->query('COMMIT') === false) {
+                return $save_error;
+            }
+            $transaction_open = false;
+            return ['reviewCount' => $count, 'rating' => $rating];
+        } finally {
+            if ($transaction_open) {
+                $wpdb->query('ROLLBACK');
+            }
+            wp_cache_delete($post_id, 'post_meta');
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock_name));
+        }
+    }
+
     public static function submit(WP_REST_Request $request)
     {
         $slug = sanitize_title((string) $request->get_param('slug'));
@@ -160,31 +240,24 @@ class C767_Rest_Listing_Reviews
             return $limited;
         }
 
-        $raw = get_post_meta($post->ID, 'reviews', true);
-        $reviews = json_decode($raw, true);
-        $reviews = is_array($reviews) ? $reviews : [];
-
         $entry = [
             'name' => $name,
             'time' => 'Just now',
             'stars' => $stars,
             'text' => $text,
         ];
-        $reviews[] = $entry;
-        update_post_meta($post->ID, 'reviews', wp_json_encode($reviews));
-
-        $count = count($reviews);
-        $average = $count ? array_sum(array_column($reviews, 'stars')) / $count : 0;
-        update_post_meta($post->ID, 'review_count', (string) $count);
-        update_post_meta($post->ID, 'rating', number_format($average, 1));
+        $totals = self::append_listing_review($post->ID, $entry);
+        if (is_wp_error($totals)) {
+            return $totals;
+        }
 
         do_action('c767_listing_review_submitted', $post->ID, $name, $stars);
 
         return rest_ensure_response([
             'status' => 'published',
             'review' => $entry,
-            'reviewCount' => $count,
-            'rating' => number_format($average, 1),
+            'reviewCount' => $totals['reviewCount'],
+            'rating' => $totals['rating'],
         ]);
     }
 }

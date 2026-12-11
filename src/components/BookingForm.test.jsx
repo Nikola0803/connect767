@@ -518,27 +518,28 @@ describe("BookingForm", () => {
     expect(continueButton).toBeEnabled();
   });
 
-  it("reflects a seasonal rate in the customer total", () => {
+  it("labels the base rate and uses the lower seasonal rate in the customer total", () => {
     render(
       <BookingForm
         slug="island-villa"
         businessName="Island Villa"
         bookingType="rental"
-        priceCents={10000}
+        priceCents={20000}
         rateRules={[{
           id: "winter",
           label: "Winter season",
           period: "season",
           startDate: "2030-12-01",
           endDate: "2030-12-31",
-          priceCents: 17500,
+          priceCents: 15000,
         }]}
       />,
     );
 
+    expect(screen.getByText("Base rate $200.00 USD / night")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/check-in/i), { target: { value: "2030-12-10" } });
     fireEvent.change(screen.getByLabelText(/check-out/i), { target: { value: "2030-12-13" } });
-    expect(screen.getByText(/total \$525.00/i)).toBeInTheDocument();
+    expect(screen.getByText(/total \$450\.00/i)).toBeInTheDocument();
   });
 
   it("shows a complete nightly date range and charges a weekly special once", () => {

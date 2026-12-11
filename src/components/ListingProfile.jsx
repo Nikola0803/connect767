@@ -755,7 +755,9 @@ export default function ListingProfile({ data, isPreview = false }) {
                     </>
                   ) : (
                     <p className="text-sm text-foreground-500 font-label">
-                      No reviews yet — be the first to share your experience.
+                      {Number(data.reviewCount) > 0
+                        ? "Individual reviews are unavailable."
+                        : "No reviews yet — be the first to share your experience."}
                     </p>
                   )}
                 </section>
