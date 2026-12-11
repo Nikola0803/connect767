@@ -631,10 +631,15 @@ class C767_Rest_Bookings
         $amount_cents = $rate_cents;
         $rate_breakdown = [];
         $minimum_duration = max(15, min(480, (int) (get_post_meta($listing->ID, 'booking_duration_minutes', true) ?: 30)));
-        $maximum_duration = max($minimum_duration, min(480, (int) (get_post_meta($listing->ID, 'booking_max_duration_minutes', true) ?: 120)));
+        $maximum_duration = max($minimum_duration, min(
+            C767_REST_Listings::MAX_APPOINTMENT_DURATION_MINUTES,
+            (int) (get_post_meta($listing->ID, 'booking_max_duration_minutes', true) ?: 120)
+        ));
         $duration_minutes = self::is_rental($booking_type)
             ? $minimum_duration
-            : (int) ($request->get_param('durationMinutes') ?: $minimum_duration);
+            : filter_var($request->get_param('durationMinutes') ?? $minimum_duration, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => $minimum_duration, 'max_range' => $maximum_duration],
+            ]);
 
         if ($name === '' || !is_email($email) || $phone === '' || $notes === '') {
             return new WP_Error(
@@ -663,8 +668,9 @@ class C767_Rest_Bookings
         } elseif ($preferred_date === '' || $preferred_time === '') {
             return new WP_Error('c767_missing_fields', 'Preferred date and time are required for an appointment.', ['status' => 400]);
         } else {
-            if ($duration_minutes < $minimum_duration || $duration_minutes > $maximum_duration || $duration_minutes % 15 !== 0) {
-                return new WP_Error('c767_bad_meeting_duration', 'Choose an available meeting length in 15-minute increments.', ['status' => 400]);
+            if ($duration_minutes === false ||
+                ($duration_minutes !== $maximum_duration && ($duration_minutes - $minimum_duration) % 15 !== 0)) {
+                return new WP_Error('c767_bad_meeting_duration', 'Choose an available meeting length in 15-minute increments or the listed maximum.', ['status' => 400]);
             }
             $schedule = self::build_schedule($preferred_date, $preferred_time, $duration_minutes, $timezone);
             if (!$schedule || $schedule['start'] <= time()) {

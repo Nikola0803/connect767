@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.5 =
+* Allow a custom maximum meeting length in whole minutes up to 24 hours. Customers can choose the exact maximum or the regular 15-minute increments.
+
 = 2.17.4 =
 * Add a Free pricing option for appointments and services. Free meetings use the booking request and approval process without payment.
 

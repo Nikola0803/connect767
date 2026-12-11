@@ -53,6 +53,7 @@ import {
   bookingTypeOptions,
   isFreeMeetingPricing,
   isRentalBookingType,
+  MAX_MEETING_DURATION_MINUTES,
   normalizeBookingPriceUnit,
   normalizeRentalRateUnit,
   normalizeBookingType,
@@ -290,6 +291,18 @@ const demoForm = {
   instagram: "instagram.com/jameslocalfruits",
   photoPreview: "/uploads/hero.webp",
 };
+
+const meetingMaximumPresets = [
+  [30, "30 minutes"],
+  [60, "1 hour"],
+  [90, "1 hour 30 minutes"],
+  [120, "2 hours"],
+  [180, "3 hours"],
+  [240, "4 hours"],
+  [300, "5 hours"],
+  [360, "6 hours"],
+  [480, "8 hours"],
+];
 
 /**
  * Maps the wizard's in-progress form state into the exact same data shape
@@ -553,6 +566,16 @@ export default function AddListingPage() {
     });
   });
   const freeMeeting = isFreeMeetingPricing(form.bookingType, form.bookingPriceUnit);
+  const [customMaximumSelected, setCustomMaximumSelected] = useState(false);
+  const minimumMeetingMinutes = Number(form.bookingDurationMinutes) || 30;
+  const maximumMeetingMinutes = Number(form.bookingMaxDurationMinutes);
+  const showCustomMeetingMaximum = customMaximumSelected ||
+    !meetingMaximumPresets.some(([minutes]) => minutes === maximumMeetingMinutes);
+  const meetingMaximumError = form.bookingEnabled && !isRentalBookingType(form.bookingType) &&
+    (!Number.isInteger(maximumMeetingMinutes) || maximumMeetingMinutes < minimumMeetingMinutes ||
+      maximumMeetingMinutes > MAX_MEETING_DURATION_MINUTES)
+    ? `Enter a whole number from ${minimumMeetingMinutes} to ${MAX_MEETING_DURATION_MINUTES.toLocaleString("en-US")} minutes.`
+    : "";
   const [account, setAccount] = useState(() => ({
     name: previewStep ? "James Local Fruits" : "",
     email: previewStep ? "owner@jameslocalfruits.dm" : "",
@@ -764,6 +787,12 @@ export default function AddListingPage() {
       setSubmitError("Choose a valid cover photo before submitting.");
       return;
     }
+    if (meetingMaximumError) {
+      setStep(3);
+      setRequiredAttentionStep(3);
+      setSubmitError(meetingMaximumError);
+      return;
+    }
     if (!hasCompletePayoutDetails(form)) {
       setStep(3);
       setSubmitError("Complete the required payment and payout information before submitting.");
@@ -836,6 +865,7 @@ export default function AddListingPage() {
     if (!isEditing || !listingId || !isLiveApi) {
       return { deferred: true };
     }
+    if (meetingMaximumError) throw new Error(meetingMaximumError);
     await saveBookingSettings(listingId, { ...form, bookingRateRules });
     return { deferred: false };
   };
@@ -959,7 +989,7 @@ export default function AddListingPage() {
     }
     if (step === 2) return missingBusinessRequiredFieldIds(form).length === 0;
     if (step === 3)
-      return hasValidEmail(form.email) && !coverPhotoError && hasCompletePayoutDetails(form);
+      return hasValidEmail(form.email) && !coverPhotoError && !meetingMaximumError && hasCompletePayoutDetails(form);
     return true;
   };
 
@@ -987,6 +1017,7 @@ export default function AddListingPage() {
       return [
         !hasValidEmail(form.email) && "contactEmail",
         coverPhotoError && "coverPhoto",
+        meetingMaximumError && "bookingCustomMaximum",
         ...missingPayoutFieldIds(form),
       ].filter(Boolean);
     }
@@ -1684,17 +1715,45 @@ export default function AddListingPage() {
                           <option value="60">1 hour</option>
                         </Select>
                       </FormField>
-                      <FormField label="Maximum meeting length" htmlFor="bookingMaxDurationMinutes" hint="Visitors choose in 15-minute increments.">
-                        <Select id="bookingMaxDurationMinutes" value={form.bookingMaxDurationMinutes} onChange={update("bookingMaxDurationMinutes")}>
-                          <option value="30">30 minutes</option>
-                          <option value="60">1 hour</option>
-                          <option value="90">1 hour 30 minutes</option>
-                          <option value="120">2 hours</option>
-                          <option value="180">3 hours</option>
-                          <option value="240">4 hours</option>
-                          <option value="480">8 hours</option>
-                        </Select>
-                      </FormField>
+                      <div className="space-y-3">
+                        <FormField label="Maximum meeting length" htmlFor="bookingMaxDurationMinutes">
+                          <Select
+                            id="bookingMaxDurationMinutes"
+                            value={showCustomMeetingMaximum ? "custom" : form.bookingMaxDurationMinutes}
+                            onChange={(event) => {
+                              const custom = event.target.value === "custom";
+                              setCustomMaximumSelected(custom);
+                              if (!custom) update("bookingMaxDurationMinutes")(event);
+                            }}
+                          >
+                            {meetingMaximumPresets.filter(([minutes]) => minutes >= minimumMeetingMinutes).map(([minutes, label]) => (
+                              <option key={minutes} value={minutes}>{label}</option>
+                            ))}
+                            <option value="custom">Custom</option>
+                          </Select>
+                        </FormField>
+                        {showCustomMeetingMaximum && (
+                          <FormField
+                            label="Custom maximum (minutes)"
+                            htmlFor="bookingCustomMaximum"
+                            hint="For example, 450 minutes is 7 hours 30 minutes. Maximum 24 hours."
+                            error={requiredAttentionStep === 3 ? meetingMaximumError : ""}
+                            required
+                          >
+                            <Input
+                              id="bookingCustomMaximum"
+                              type="number"
+                              min={minimumMeetingMinutes}
+                              max={MAX_MEETING_DURATION_MINUTES}
+                              step="1"
+                              placeholder="450"
+                              value={form.bookingMaxDurationMinutes}
+                              onChange={update("bookingMaxDurationMinutes")}
+                              required
+                            />
+                          </FormField>
+                        )}
+                      </div>
                     </>}
                     {!freeMeeting && <BookingRateEditor
                       basePriceCents={Math.max(0, Math.round((Number(form.bookingPrice) || 0) * 100))}

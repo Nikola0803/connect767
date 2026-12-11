@@ -208,6 +208,112 @@ test("an owner can switch a paid appointment to Free and save the meeting detail
   expect(saved).not.toHaveProperty("bookingPayoutDigitalAccount");
 });
 
+test("an owner can choose five, six, or a custom maximum meeting length", async ({ page }, testInfo) => {
+  const user = { id: 42, name: "Preview owner", email: "booking-owner@example.test" };
+  const listing = {
+    ...bookingListing,
+    acf: { category_slug: "consulting-services", location: "Roseau, Dominica", years_experience: 7 },
+  };
+  const settings = {
+    bookingEnabled: true,
+    bookingType: "appointment",
+    bookingPriceUnit: "free",
+    bookingPriceCents: 0,
+    bookingDurationMinutes: 30,
+    bookingMaxDurationMinutes: 120,
+    email: user.email,
+  };
+  let savedSettings;
+  let bookingRequest;
+  await page.addInitScript((account) => {
+    if (location.hostname !== "127.0.0.1" || !location.pathname.endsWith("/edit")) return;
+    localStorage.setItem("c767_auth_token", "local-browser-test-token");
+    localStorage.setItem("c767_auth_user", JSON.stringify(account));
+  }, user);
+  await mockCms(page, {
+    "GET /wp/v2/listing": () => [{
+      ...listing,
+      meta: {
+        ...listing.meta,
+        booking_price_unit: "free",
+        booking_duration_minutes: settings.bookingDurationMinutes,
+        booking_max_duration_minutes: settings.bookingMaxDurationMinutes,
+      },
+    }],
+    "GET /connect767/v1/auth/me": { user },
+    "GET /connect767/v1/account/state": { cartItems: [] },
+    "GET /connect767/v1/listings/mine": [{ id: listing.id, slug: listing.slug, bookingEnabled: true }],
+    [`GET /connect767/v1/listings/${listing.id}/booking`]: () => settings,
+    [`POST /connect767/v1/listings/${listing.id}`]: { id: listing.id, status: "publish" },
+    [`POST /connect767/v1/listings/${listing.id}/booking`]: (request) => {
+      savedSettings = request.postDataJSON();
+      Object.assign(settings, savedSettings);
+      return settings;
+    },
+    [`POST /connect767/v1/listings/${listing.slug}/bookings`]: (request) => {
+      bookingRequest = request.postDataJSON();
+      return { bookingId: 451, paymentRequired: false };
+    },
+  });
+
+  const editUrl = `${mockCmsUrl}/listings/${listing.slug}/edit?manageBookings=1`;
+  await openRoute(page, editUrl);
+  const booking = page.locator("#booking-settings");
+  const maximum = booking.getByRole("combobox", { name: "Maximum meeting length" });
+  const custom = booking.getByLabel("Custom maximum (minutes)");
+  await expect(maximum).toHaveValue("120");
+  await maximum.selectOption({ label: "5 hours" });
+  await expect(maximum).toHaveValue("300");
+  await maximum.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "listing-five-hour-maximum");
+  await maximum.selectOption({ label: "6 hours" });
+  await expect(maximum).toHaveValue("360");
+  await expect(custom).toBeHidden();
+  await maximum.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "listing-six-hour-maximum");
+
+  await maximum.selectOption({ label: "Custom" });
+  const continueButton = page.getByRole("button", { name: /^Continue\b/ });
+  await custom.fill("1441");
+  await continueButton.click();
+  await expect(custom).toHaveAttribute("aria-invalid", "true");
+  await expect(booking.getByText("Enter a whole number from 30 to 1,440 minutes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
+  await custom.fill("327");
+  await expect(custom).toHaveValue("327");
+  await expectReflow(page, "custom maximum meeting length");
+  await custom.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "listing-custom-maximum-meeting-length");
+  await continueButton.click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Changes saved" })).toBeVisible();
+  expect(savedSettings).toMatchObject({ bookingDurationMinutes: 30, bookingMaxDurationMinutes: 327 });
+
+  await openRoute(page, editUrl);
+  await expect(maximum.locator("option:checked")).toHaveText("Custom");
+  await expect(custom).toHaveValue("327");
+  await page.evaluate(() => {
+    localStorage.removeItem("c767_auth_token");
+    localStorage.removeItem("c767_auth_user");
+  });
+  await openRoute(page, `${mockCmsUrl}/listings/${listing.slug}`, /Mobile Audit Booking/);
+  const availableLengths = page.getByRole("combobox", { name: "Meeting length" });
+  const values = await availableLengths.locator("option").evaluateAll((options) => options.map((option) => Number(option.value)));
+  expect(values.slice(-3)).toEqual([300, 315, 327]);
+  await availableLengths.selectOption({ label: "5 hr 27 min" });
+  await availableLengths.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "visitor-custom-meeting-length");
+  await page.locator("#booking-name").fill("Sample visitor");
+  await page.locator("#booking-email").fill("sample-visitor@example.test");
+  await page.locator("#booking-phone").fill("5550100");
+  await page.locator("#booking-date").fill("2030-06-12");
+  await page.locator("#booking-time").fill("14:00");
+  await page.locator("#booking-notes").fill("Preview request");
+  await page.getByRole("button", { name: /Send booking request/i }).click();
+  await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
+  expect(bookingRequest).toMatchObject({ durationMinutes: 327, quotedAmountCents: 0 });
+});
+
 for (const mustChooseProfile of [false, true]) {
   const scenario = mustChooseProfile ? "requires a choice among public listings" : "automatically shares the only public listing";
   test(`booking profile sharing ${scenario}`, async ({ page }) => {

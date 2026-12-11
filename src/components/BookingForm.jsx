@@ -20,6 +20,7 @@ import {
   bookingTypeLabel,
   isFreeMeetingPricing,
   isRentalBookingType,
+  meetingDurationOptions,
   normalizeRentalRateUnit,
   rentalUnitsBetween,
 } from "../lib/bookingTypes";
@@ -115,6 +116,7 @@ export default function BookingForm({
   maxDurationMinutes = 120,
   timezone = "",
 }) {
+  const durationOptions = meetingDurationOptions(durationMinutes, maxDurationMinutes);
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -124,8 +126,11 @@ export default function BookingForm({
     checkIn: "",
     checkOut: "",
     notes: "",
-    durationMinutes: String(durationMinutes),
+    durationMinutes: String(durationOptions[0]),
   });
+  const selectedDuration = durationOptions.includes(Number(form.durationMinutes))
+    ? Number(form.durationMinutes)
+    : durationOptions[0];
   const [step, setStep] = useState("details");
   const [booking, setBooking] = useState(null);
   const [paymentConfig, setPaymentConfig] = useState(null);
@@ -270,7 +275,7 @@ export default function BookingForm({
     checkIn: form.checkIn,
     checkOut: form.checkOut,
     rateUnit,
-    durationMinutes: form.durationMinutes,
+    durationMinutes: selectedDuration,
     priceUnit,
   });
   const hasPaidRates = Number(basePriceCents) > 0 || normalizedRules.some((rule) => rule.priceCents > 0);
@@ -344,7 +349,7 @@ export default function BookingForm({
         ...(!isRental ? { preferredDate: appointment.date, preferredTime: appointment.time } : {}),
         ...(clientListing ? { clientListingId: Number(clientListing.id) } : {}),
         ...(selectedPreferences ? { notificationPreferences: selectedPreferences } : {}),
-        durationMinutes: Number(form.durationMinutes),
+        durationMinutes: selectedDuration,
         bookingType,
         termsAccepted,
         quotedAmountCents: totalCents,
@@ -405,7 +410,7 @@ export default function BookingForm({
       preferredTime: appointment?.time || form.preferredTime,
       checkIn: form.checkIn,
       checkOut: form.checkOut,
-      durationMinutes: form.durationMinutes,
+      durationMinutes: selectedDuration,
       startUtc: bookingConfirmation?.startUtc || booking?.startUtc || appointment?.instant?.toISOString(),
       endUtc: bookingConfirmation?.endUtc || booking?.endUtc,
       timezone: isRental ? bookingConfirmation?.timezone : appointmentTimezone,
@@ -429,7 +434,7 @@ export default function BookingForm({
           {confirmed
             ? isRental
               ? `Your ${units}-${rateUnit} ${bookingTypeLabel(bookingType).toLowerCase()} booking with ${businessName} is confirmed.`
-              : `Your ${formatDuration(form.durationMinutes)} appointment with ${businessName} is confirmed.`
+              : `Your ${formatDuration(selectedDuration)} appointment with ${businessName} is confirmed.`
             : step === "paid"
               ? "Your payment was received. Check your booking status for confirmation."
               : isRental
@@ -490,7 +495,7 @@ export default function BookingForm({
         )}
       </div>
       <p className="text-xs text-foreground-600 font-label mb-5">
-        {isRental ? (rateUnit === "night" ? "Select your check-in and check-out dates. " : "Select your start and end dates. ") : `Choose a meeting length from ${formatDuration(durationMinutes)} to ${formatDuration(Math.max(durationMinutes, maxDurationMinutes))}. `}{isPaid
+        {isRental ? (rateUnit === "night" ? "Select your check-in and check-out dates. " : "Select your start and end dates. ") : `Choose a meeting length from ${formatDuration(durationOptions[0])} to ${formatDuration(durationOptions.at(-1))}. `}{isPaid
           ? isRental ? `Your total is calculated by the number of ${rateUnit}s. Date-specific prices are shown on the calendar before payment.` : "Choose a preferred time. Any date-specific rate is shown before secure payment and confirmation."
           : isRental ? "Send a request and the owner will confirm availability." : "Choose a preferred time; the business will confirm it with you."}
       </p>
@@ -632,11 +637,8 @@ export default function BookingForm({
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
                   <FormField label="Meeting length" htmlFor="booking-duration" required>
-                    <Select id="booking-duration" value={form.durationMinutes} onChange={update("durationMinutes")} required>
-                      {Array.from(
-                        { length: Math.floor((Math.max(Number(durationMinutes), Number(maxDurationMinutes)) - Number(durationMinutes)) / 15) + 1 },
-                        (_, index) => Number(durationMinutes) + index * 15,
-                      ).map((minutes) => <option key={minutes} value={minutes}>{formatDuration(minutes)}</option>)}
+                    <Select id="booking-duration" value={selectedDuration} onChange={update("durationMinutes")} required>
+                      {durationOptions.map((minutes) => <option key={minutes} value={minutes}>{formatDuration(minutes)}</option>)}
                     </Select>
                   </FormField>
                   <BookingTimezoneSelect
@@ -671,7 +673,7 @@ export default function BookingForm({
             )}
             {!isRental && hasDateSelection && (
               <div className="flex items-center justify-between rounded-lg bg-primary-50 px-4 py-3 text-sm font-label">
-                <span>{new Date(`${form.preferredDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · {formatDuration(form.durationMinutes)}</span>
+                <span>{new Date(`${form.preferredDate}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })} · {formatDuration(selectedDuration)}</span>
                 <strong className="text-primary-900">{totalCents > 0 ? formatPrice(totalCents) : "Free"}</strong>
               </div>
             )}
@@ -734,7 +736,7 @@ export default function BookingForm({
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary-700">Amount to pay</p>
               <p className="text-sm text-foreground-600 mt-0.5">
-                {isRental ? `${formatStayRange(form.checkIn, form.checkOut)} · ${units} ${unitLabel}` : `${new Date(`${form.preferredDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${formatDuration(form.durationMinutes)}`}
+                {isRental ? `${formatStayRange(form.checkIn, form.checkOut)} · ${units} ${unitLabel}` : `${new Date(`${form.preferredDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${formatDuration(selectedDuration)}`}
               </p>
             </div>
             <strong className="font-heading text-xl text-primary-900 whitespace-nowrap">{formatPrice(paymentAmountCents)}</strong>

@@ -4,6 +4,7 @@ const rentalCategory = categoryTaxonomy.find((category) => category.slug === "re
 
 const NIGHTLY_TYPES = new Set(["apartments", "hotels", "short-term-rental-housing", "rental"]);
 const MONTHLY_TYPES = new Set(["long-term-rental-housing"]);
+export const MAX_MEETING_DURATION_MINUTES = 24 * 60;
 export const rentalRateUnitOptions = [
   { value: "night", label: "Nightly" },
   { value: "day", label: "Daily" },
@@ -29,6 +30,17 @@ export function isFreeMeetingPricing(type, priceUnit) {
 export function normalizeBookingPriceUnit(priceUnit, type) {
   if (isFreeMeetingPricing(type, priceUnit)) return "free";
   return priceUnit === "minute" || priceUnit === "hour" ? priceUnit : "appointment";
+}
+
+export function meetingDurationOptions(minimumMinutes, maximumMinutes) {
+  const minimum = Math.min(MAX_MEETING_DURATION_MINUTES, Math.max(15, Math.trunc(Number(minimumMinutes)) || 30));
+  const maximum = Math.max(minimum, Math.min(MAX_MEETING_DURATION_MINUTES, Math.trunc(Number(maximumMinutes)) || minimum));
+  const options = [minimum];
+  for (let minutes = minimum + 15; minutes < maximum; minutes += 15) {
+    options.push(minutes);
+  }
+  if (maximum > minimum) options.push(maximum);
+  return options;
 }
 
 export function bookingRateUnit(type) {

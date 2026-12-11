@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 class C767_REST_Listings
 {
     const NAMESPACE_ = 'connect767/v1';
+    const MAX_APPOINTMENT_DURATION_MINUTES = 1440;
     private const SUBMISSION_SETUP_META = '_c767_listing_submission_setup';
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
@@ -545,8 +546,29 @@ class C767_REST_Listings
         // bookings are active. Free/disabled bookings keep contact details
         // visible.
         $hide_contact_info = $enabled && $has_paid_rate;
-        $duration = max(15, min(480, (int) ($request->get_param('bookingDurationMinutes') ?: 30)));
-        $max_duration = max($duration, min(480, (int) ($request->get_param('bookingMaxDurationMinutes') ?: 120)));
+        $requested_duration = $request->get_param('bookingDurationMinutes');
+        $requested_max_duration = $request->get_param('bookingMaxDurationMinutes');
+        if ($booking_type === 'appointment') {
+            $duration = filter_var($requested_duration ?? 30, FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 15, 'max_range' => 480],
+            ]);
+            if ($duration === false) {
+                return new WP_Error('c767_bad_minimum_meeting_duration', 'Enter a minimum meeting length from 15 to 480 whole minutes.', ['status' => 400]);
+            }
+            $max_duration = filter_var($requested_max_duration ?? max($duration, 120), FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => $duration, 'max_range' => self::MAX_APPOINTMENT_DURATION_MINUTES],
+            ]);
+            if ($max_duration === false) {
+                return new WP_Error(
+                    'c767_bad_maximum_meeting_duration',
+                    sprintf('Enter a maximum meeting length from %d to %d whole minutes.', $duration, self::MAX_APPOINTMENT_DURATION_MINUTES),
+                    ['status' => 400]
+                );
+            }
+        } else {
+            $duration = max(15, min(480, (int) ($requested_duration ?: 30)));
+            $max_duration = max($duration, min(480, (int) ($requested_max_duration ?: 120)));
+        }
         $meeting_url_raw = trim((string) $request->get_param('bookingMeetingUrl'));
         $meeting_url = $meeting_url_raw === '' ? '' : esc_url_raw($meeting_url_raw, ['https']);
         if ($meeting_url_raw !== '' && $meeting_url === '') {
