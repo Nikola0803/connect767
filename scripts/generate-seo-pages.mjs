@@ -19,6 +19,7 @@ const pages = JSON.parse(await fs.readFile(path.join(root, "src/data/seo-pages.j
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
+const importedMediaUrl = `${cmsUrl}/wp-content/plugins/connect767-cms/assets/real-listings/`;
 const fixturePath = process.env.C767_SEO_CONTENT_FIXTURE;
 const maxFetchAttempts = 3;
 const retryableFetchStatuses = new Set([408, 429, 500, 502, 503, 504]);
@@ -267,7 +268,15 @@ for (const post of posts) {
     alt: media?.alt_text,
   };
   const featuredUrl = publicShareImageUrl(featured.url);
-  const fallbackUrl = publicShareImageUrl(post.acf?.fallback_image) || publicShareImageUrl(post.meta?.fallback_image);
+  let fallbackUrl = publicShareImageUrl(post.acf?.fallback_image) || publicShareImageUrl(post.meta?.fallback_image);
+  if (!featuredUrl && fallbackUrl.startsWith(importedMediaUrl)) {
+    // The importer mirrors these bundled photos from the site's public uploads.
+    const filename = fallbackUrl.slice(importedMediaUrl.length);
+    if (/^[a-z0-9-]+\.(?:jpe?g|png|webp)$/i.test(filename)) {
+      const local = await fs.stat(path.join(dist, "uploads", filename)).catch(() => null);
+      if (local?.isFile()) fallbackUrl = `${siteUrl}/uploads/${filename}`;
+    }
+  }
   const image = featuredUrl || fallbackUrl || DEFAULT_LISTING_SHARE_COVER.url;
   const imageDimensions = featuredUrl ? featured : fallbackUrl ? {} : DEFAULT_LISTING_SHARE_COVER;
   publicEntries.push({
