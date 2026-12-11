@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
-  categoryTaxonomy,
   findIndustry,
   resolveListingIndustrySlug,
 } from "../data/industries";
@@ -23,6 +22,7 @@ import {
 } from "../data/repository";
 import { getStripe } from "../lib/stripeClient";
 import Button from "../components/ui/Button";
+import ListingIndustryPicker from "../components/ListingIndustryPicker";
 import ListingTierCards from "../components/ListingTierCards";
 import DemoModeNotice from "../components/DemoModeNotice";
 import ListingProfile from "../components/ListingProfile";
@@ -1364,26 +1364,15 @@ export default function AddListingPage() {
                     required
                     error={showBusinessRequiredErrors && industryIsMissing ? "Select an industry to save it to your profile." : ""}
                   >
-                    <Select
+                    <ListingIndustryPicker
                       id="category"
                       value={form.category}
-                      onChange={update("category")}
-                      error={showBusinessRequiredErrors && industryIsMissing}
-                      aria-invalid={showBusinessRequiredErrors && industryIsMissing}
-                      className={showBusinessRequiredErrors && industryIsMissing ? "ring-4 ring-red-100 animate-pulse" : ""}
+                      onChange={(category) => {
+                        noteListingStarted();
+                        setForm((current) => ({ ...current, category }));
+                      }}
                       required
-                    >
-                      <option value="">Select your industry</option>
-                      {categoryTaxonomy.map((cat) => (
-                        <optgroup key={cat.slug} label={cat.label}>
-                          {cat.industries.map((ind) => (
-                            <option key={ind.slug} value={ind.slug}>
-                              {ind.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </Select>
+                    />
                   </FormField>
                   <FormField
                     label="Price tier"
