@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+const SHARE_SHEET_MEDIA = "(max-width: 39.999rem), (pointer: coarse)";
 
 /**
  * Share menu for a listing profile.
@@ -50,10 +53,14 @@ export default function ShareMenu({
   showLabelOnMobile = false,
   placement = "bottom",
 }) {
-  const [open, setOpen] = useState(false);
+  const [layout, setLayout] = useState(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const wrapRef = useRef(null);
+  const triggerRef = useRef(null);
+  const closeRef = useRef(null);
+  const open = layout !== null;
+  const sheet = layout === "sheet";
 
   const shareUrl = url || (typeof window !== "undefined" ? window.location.href : "");
   const encodedUrl = encodeURIComponent(shareUrl);
@@ -61,22 +68,32 @@ export default function ShareMenu({
   const encodedTitle = encodeURIComponent(shareTitle);
   const encodedMessage = encodeURIComponent(`${shareTitle} ${shareUrl}`);
   const desktopPosition = placement === "top"
-    ? "sm:bottom-full sm:top-auto sm:mb-2 sm:mt-0"
-    : "sm:bottom-auto sm:top-full sm:mb-0 sm:mt-2";
+    ? "bottom-full mb-2"
+    : "top-full mt-2";
+
+  const closeMenu = useCallback(() => {
+    setLayout(null);
+    triggerRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    const media = window.matchMedia?.(SHARE_SHEET_MEDIA);
+    const onLayoutChange = (event) => setLayout(event.matches ? "sheet" : "popover");
     const onDown = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setLayout(null);
     };
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
+    const onKey = (e) => e.key === "Escape" && closeMenu();
+    if (sheet) closeRef.current?.focus({ preventScroll: true });
+    else document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
+    media?.addEventListener?.("change", onLayoutChange);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
+      media?.removeEventListener?.("change", onLayoutChange);
     };
-  }, [open]);
+  }, [open, sheet, closeMenu]);
 
   const targets = [
     {
@@ -160,17 +177,103 @@ export default function ShareMenu({
   const handleNativeShare = async () => {
     try {
       await navigator.share({ title: shareTitle, url: shareUrl });
-      setOpen(false);
+      closeMenu();
     } catch {
       /* user dismissed the sheet */
     }
   };
 
+  const menu = open && (
+    <div
+      role="menu"
+      aria-label="Share"
+      data-placement={placement}
+      className={`z-[70] rounded-xl border border-background-200/70 bg-background-50 p-1.5 shadow-xl ${sheet
+        ? "fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] flex max-h-[calc(100dvh-max(0.75rem,env(safe-area-inset-top))-max(0.75rem,env(safe-area-inset-bottom)))] flex-col overflow-hidden"
+        : `absolute right-0 w-72 max-h-[calc(100dvh-1.5rem)] overflow-y-auto ${desktopPosition}`}`}
+    >
+      {sheet && (
+        <div className="flex shrink-0 items-center justify-between px-3 py-2">
+          <span className="text-sm font-semibold text-foreground-950">Share</span>
+          <button
+            ref={closeRef}
+            type="button"
+            aria-label="Close share menu"
+            onClick={closeMenu}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-background-100 text-foreground-700"
+          >
+            <i className="ri-close-line text-lg" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      <div className={sheet ? "min-h-0 touch-pan-y overflow-y-auto overscroll-contain" : undefined}>
+        {typeof navigator !== "undefined" && navigator.share && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleNativeShare}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
+          >
+            <i className="ri-share-line text-foreground-500" aria-hidden="true" />
+            More apps…
+          </button>
+        )}
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={handleCopy}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
+        >
+          <i className={copied ? "ri-check-line text-primary-600" : "ri-link text-foreground-500"} aria-hidden="true" />
+          {copied ? "Link copied" : copyFailed ? "Press Ctrl+C to copy" : "Copy link"}
+        </button>
+
+        {copyFailed && (
+          <input
+            readOnly
+            value={shareUrl}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full mt-1 mb-1 px-2 py-1.5 text-[11px] font-mono rounded border border-background-300 bg-background-100 text-foreground-700"
+          />
+        )}
+
+        <div className="h-px bg-background-200/70 my-1.5" />
+
+        <p className="px-3 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-foreground-500">
+          Share to
+        </p>
+
+        <div className={`grid grid-cols-2 gap-0.5 ${sheet ? "" : "max-h-72 overflow-y-auto"}`}>
+          {targets.map((t) => (
+            <a
+              key={t.key}
+              role="menuitem"
+              href={t.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={closeMenu}
+              className="flex min-w-0 items-center gap-2 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
+            >
+              <i className={`${t.icon} shrink-0 text-foreground-500`} aria-hidden="true" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.label}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div ref={wrapRef} className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (open) closeMenu();
+          else setLayout(window.matchMedia?.(SHARE_SHEET_MEDIA)?.matches ? "sheet" : "popover");
+        }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Share"
@@ -183,94 +286,19 @@ export default function ShareMenu({
         {!iconOnly && <span className={showLabelOnMobile ? "inline" : "hidden sm:inline"}>Share</span>}
       </button>
 
-      {open && (
+      {sheet ? createPortal(
         <>
           <button
             type="button"
-            aria-label="Close share menu"
-            onClick={() => setOpen(false)}
-            className="fixed inset-0 z-[69] cursor-default bg-foreground-950/35 sm:hidden"
+            tabIndex={-1}
+            aria-label="Dismiss share menu"
+            onClick={closeMenu}
+            className="fixed inset-0 z-[69] touch-none cursor-default bg-foreground-950/35"
           />
-          <div
-            role="menu"
-            data-placement={placement}
-            className={`fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[70] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-bottom))] touch-pan-y overscroll-contain overflow-y-auto rounded-xl border border-background-200/70 bg-background-50 p-1.5 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:w-72 ${desktopPosition}`}
-          >
-            <div className="flex items-center justify-between px-3 py-2 sm:hidden">
-              <span className="text-sm font-semibold text-foreground-950">Share</span>
-              <button
-                type="button"
-                aria-label="Close share menu"
-                onClick={() => setOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-background-100 text-foreground-700"
-              >
-                <i className="ri-close-line text-lg" aria-hidden="true" />
-              </button>
-            </div>
-            {/* Native sheet first where it exists (phones, Safari) — it reaches
-                apps we can't link to directly. Desktop simply won't see it. */}
-            {typeof navigator !== "undefined" && navigator.share && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={handleNativeShare}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
-            >
-              <i className="ri-share-line text-foreground-500" />
-              More apps…
-            </button>
-            )}
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={handleCopy}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
-          >
-            <i
-              className={
-                copied ? "ri-check-line text-primary-600" : "ri-link text-foreground-500"
-              }
-            />
-            {copied ? "Link copied" : copyFailed ? "Press Ctrl+C to copy" : "Copy link"}
-          </button>
-
-          {copyFailed && (
-            <input
-              readOnly
-              value={shareUrl}
-              onFocus={(e) => e.currentTarget.select()}
-              // Shown only when copying was blocked, so there's still a way to
-              // get the URL rather than a button that quietly failed.
-              className="w-full mt-1 mb-1 px-2 py-1.5 text-[11px] font-mono rounded border border-background-300 bg-background-100 text-foreground-700"
-            />
-          )}
-
-          <div className="h-px bg-background-200/70 my-1.5" />
-
-          <p className="px-3 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-foreground-500">
-            Share to
-          </p>
-
-          <div className="grid max-h-72 grid-cols-2 gap-0.5 overflow-y-auto">
-            {targets.map((t) => (
-              <a
-                key={t.key}
-                role="menuitem"
-                href={t.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setOpen(false)}
-                className="flex min-w-0 items-center gap-2 px-3 py-2 rounded-lg text-sm text-foreground-800 hover:bg-background-100 cursor-pointer"
-              >
-                <i className={`${t.icon} shrink-0 text-foreground-500`} />
-                <span className="truncate">{t.label}</span>
-              </a>
-            ))}
-          </div>
-          </div>
-        </>
-      )}
+          {menu}
+        </>,
+        document.body,
+      ) : menu}
     </div>
   );
 }

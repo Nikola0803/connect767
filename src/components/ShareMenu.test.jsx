@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import ShareMenu from "./ShareMenu";
 
 describe("ShareMenu", () => {
@@ -42,16 +42,25 @@ describe("ShareMenu", () => {
     );
   });
 
-  it("provides mobile-safe scrolling and an explicit close control", () => {
-    render(<ShareMenu title="Connect767 listing plans" url="https://connect767.com/listings/submit" />);
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  it("opens the mobile sheet outside the page layout and returns focus on close", () => {
+    vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: true }));
+    try {
+      const { container } = render(<ShareMenu title="Connect767 listing plans" url="https://connect767.com/listings/submit" />);
+      const trigger = screen.getByRole("button", { name: "Share" });
+      fireEvent.click(trigger);
 
-    expect(screen.getByRole("menu")).toHaveClass("touch-pan-y", "overscroll-contain");
-    const closeButtons = screen.getAllByRole("button", { name: "Close share menu" });
-    expect(closeButtons).toHaveLength(2);
+      const menu = screen.getByRole("menu", { name: "Share" });
+      const close = screen.getByRole("button", { name: "Close share menu" });
+      expect(menu.parentElement).toBe(document.body);
+      expect(container).not.toContainElement(menu);
+      expect(close).toHaveFocus();
 
-    fireEvent.click(closeButtons[1]);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      fireEvent.click(close);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("can keep the Share label visible in compact feed actions", () => {

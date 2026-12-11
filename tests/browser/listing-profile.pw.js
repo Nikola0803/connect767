@@ -29,3 +29,39 @@ test("long listing names wrap in the public profile heading", async ({ page }) =
     await expectReflow(page, `listing profile at ${width}px`);
   }
 });
+
+test("every mobile share option is reachable above the bottom navigation", async ({ page }) => {
+  const slug = "dj-share-profile";
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { configurable: true, value: async () => {} });
+  });
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 201,
+      slug,
+      title: { rendered: "DeeJay Pro" },
+      content: { rendered: "DJ services." },
+    }],
+  });
+  await page.setViewportSize({ width: 390, height: 650 });
+  await openRoute(page, `${mockCmsUrl}/listings/${slug}`);
+  const trigger = page.getByRole("button", { name: "Share", exact: true });
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  const options = menu.getByRole("menuitem");
+  await expect(options).toHaveCount(13);
+
+  for (const viewport of [{ width: 390, height: 650 }, { width: 320, height: 420 }]) {
+    await page.setViewportSize(viewport);
+    for (const option of await options.all()) {
+      await option.scrollIntoViewIfNeeded();
+      await option.click({ trial: true });
+    }
+    await expect(menu.getByRole("menuitem", { name: "Text message" })).toBeInViewport({ ratio: 1 });
+    await expect(menu.getByRole("button", { name: "Close share menu" })).toBeInViewport({ ratio: 1 });
+  }
+
+  await menu.getByRole("button", { name: "Close share menu" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
