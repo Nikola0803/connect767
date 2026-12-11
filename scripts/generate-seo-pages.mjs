@@ -2,6 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import {
+  LISTING_SOCIAL_FIELDS,
+  description,
+  escapeHtml,
+  listingShareMetadata,
+  plainText,
+  renderSocialMeta,
+} from "../src/lib/listingSocialMetadata.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -29,23 +37,6 @@ const primaryNavigation = [
   ["Blog", "/blog"],
 ];
 
-function escapeHtml(value = "") {
-  return String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function plainText(value = "") {
-  return String(value)
-    .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
-    .replace(/&#8217;|&rsquo;/gi, "’").replace(/&#8220;|&#8221;|&ldquo;|&rdquo;/gi, '"')
-    .replace(/\s+/g, " ").trim();
-}
-
-function description(value, fallback) {
-  const text = plainText(value);
-  if (!text) return fallback;
-  return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
-}
-
 function bodyText(value, fallback) {
   const text = plainText(value);
   if (!text) return fallback;
@@ -56,7 +47,7 @@ function validSlug(value) {
   return typeof value === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, { paginated = false } = {}) {
   for (let attempt = 1; ; attempt++) {
     let failure;
     let retryable;
@@ -65,7 +56,10 @@ async function fetchJson(url) {
         headers: { Accept: "application/json", "User-Agent": "Connect767-SEO-Build/1.0" },
         signal: AbortSignal.timeout(20_000),
       });
-      if (response.ok) return await response.json();
+      if (response.ok) {
+        const data = await response.json();
+        return paginated ? { data, totalPages: Number(response.headers.get("X-WP-TotalPages")) || 1 } : data;
+      }
       await response.body?.cancel().catch(() => {});
       failure = new Error(`SEO content request failed (${response.status}): ${url}`);
       retryable = retryableFetchStatuses.has(response.status);
@@ -81,13 +75,23 @@ async function fetchJson(url) {
   }
 }
 
+async function loadListings() {
+  const fields = `${LISTING_SOCIAL_FIELDS},acf.location_display,acf.location,acf.category_slug,acf.years_experience,acf.tags,acf.sell_products`;
+  const url = `${cmsUrl}/wp-json/wp/v2/listing?status=publish&per_page=100&_fields=${fields}`;
+  const { data: listings, totalPages } = await fetchJson(url, { paginated: true });
+  for (let page = 2; page <= totalPages; page++) {
+    listings.push(...await fetchJson(`${url}&page=${page}`));
+  }
+  return listings;
+}
+
 async function loadPublicContent() {
   if (fixturePath) {
     return JSON.parse(await fs.readFile(path.resolve(root, fixturePath), "utf8"));
   }
 
   const [listings, posts, products] = await Promise.all([
-    fetchJson(`${cmsUrl}/wp-json/wp/v2/listing?per_page=100&_fields=slug,modified,title,excerpt,content,acf`),
+    loadListings(),
     fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&_fields=slug,modified,title,excerpt,content`),
     fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100`),
   ]);
@@ -163,30 +167,13 @@ function render(html, route, meta, { index = true } = {}) {
   const title = escapeHtml(meta.title);
   const metaDescription = escapeHtml(meta.description);
   const robots = index ? "index, follow, max-image-preview:large" : "noindex, nofollow";
-  const socialImage = escapeHtml(meta.image || `${siteUrl}/connect767-favicon.png`);
-  const socialImageAlt = escapeHtml(meta.imageAlt || (meta.schemaType === "Product" ? meta.label : "Connect767 C logo"));
-  const socialImageDimensions = meta.imageWidth && meta.imageHeight
-    ? `    <meta property="og:image:width" content="${escapeHtml(meta.imageWidth)}" />\n` +
-      `    <meta property="og:image:height" content="${escapeHtml(meta.imageHeight)}" />\n`
-    : "";
   const rendered = html
-    .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
-    .replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${metaDescription}" />`)
-    .replace("</head>",
+    .replace(/<title>.*?<\/title>/, () => `<title>${title}</title>`)
+    .replace(/<meta name="description" content="[^"]*"\s*\/>/, () => `<meta name="description" content="${metaDescription}" />`)
+    .replace("</head>", () =>
       `    <meta name="robots" content="${robots}" />\n` +
       `    <link rel="canonical" href="${canonical}" />\n` +
-      `    <meta property="og:title" content="${title}" />\n` +
-      `    <meta property="og:description" content="${metaDescription}" />\n` +
-      `    <meta property="og:url" content="${canonical}" />\n` +
-      `    <meta property="og:type" content="${meta.schemaType === "Article" ? "article" : meta.schemaType === "Product" ? "product" : "website"}" />\n` +
-      `    <meta property="og:site_name" content="Connect767" />\n` +
-      `    <meta property="og:image" content="${socialImage}" />\n` +
-      socialImageDimensions +
-      `    <meta property="og:image:alt" content="${socialImageAlt}" />\n` +
-      `    <meta name="twitter:card" content="${meta.schemaType === "Product" ? "summary_large_image" : "summary"}" />\n` +
-      `    <meta name="twitter:title" content="${title}" />\n` +
-      `    <meta name="twitter:description" content="${metaDescription}" />\n` +
-      `    <meta name="twitter:image" content="${socialImage}" />\n` +
+      renderSocialMeta(meta, canonical) +
       `    <script id="connect767-route-schema" type="application/ld+json">${structuredData(route, meta, canonical)}</script>\n` +
       "  </head>");
 
@@ -196,7 +183,7 @@ function render(html, route, meta, { index = true } = {}) {
   // fallback with the full interactive page as soon as the app starts.
   return rendered.replace(
     /<div id="root"><\/div>/,
-    `<div id="root">${crawlableFallback(route, meta)}</div>`,
+    () => `<div id="root">${crawlableFallback(route, meta)}</div>`,
   );
 }
 
@@ -224,11 +211,10 @@ const { listings, posts, products } = await loadPublicContent();
 const publicEntries = Object.entries(pages).map(([route, meta]) => ({ route, meta }));
 
 for (const listing of listings) {
-  if (!validSlug(listing.slug)) continue;
-  const name = plainText(listing.title?.rendered) || "Directory Profile";
-  const listingCopy = listing.acf?.description || listing.content?.rendered || listing.excerpt?.rendered;
-  const fallbackDescription = `View ${name} in Connect767’s Dominican online directory.`;
-  const excerpt = description(listingCopy, fallbackDescription);
+  if (!validSlug(listing.slug) || listing.content?.protected || listing.excerpt?.protected) continue;
+  const shareMetadata = listingShareMetadata(listing);
+  const name = shareMetadata.label;
+  const listingCopy = listing.acf?.description || listing.meta?.description || listing.content?.rendered || listing.excerpt?.rendered;
   const listingDetails = [
     listingCopy,
     listing.acf?.location_display || listing.acf?.location,
@@ -239,8 +225,9 @@ for (const listing of listings) {
   publicEntries.push({
     route: `/listings/${listing.slug}`, modified: listing.modified,
     meta: {
-      title: `${name} | Connect767 Directory`, description: excerpt, label: name, heading: name,
-      bodyText: bodyText(listingDetails, fallbackDescription),
+      ...shareMetadata,
+      heading: name,
+      bodyText: bodyText(listingDetails, shareMetadata.description),
     },
   });
   if (listing.acf?.sell_products === true || listing.acf?.sell_products === "1") {
