@@ -14,7 +14,15 @@ describe("booking types", () => {
     expect(bookingTypeOptions.slice(1).map((option) => option.value)).toEqual(
       rentalBookingTypes.map((industry) => industry.slug),
     );
-    expect(rentalBookingTypes).toHaveLength(14);
+  });
+
+  it.each([
+    ["event-venues", "Event Venues"],
+    ["tents-tables-and-chairs", "Tents, Tables & Chairs"],
+  ])("offers %s as a daily booking type", (value, label) => {
+    expect(bookingTypeOptions).toContainEqual({ value, label });
+    expect(bookingRateUnit(value)).toBe("day");
+    expect(bookingRateLabel(value)).toBe("Daily");
   });
 
   it("assigns the requested nightly, monthly, and daily rate units", () => {

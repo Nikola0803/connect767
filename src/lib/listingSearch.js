@@ -1,3 +1,5 @@
+import { findIndustry } from "../data/industries";
+
 /**
  * Turn public listing-profile data into one consistent, accent-insensitive
  * search index. Objects and arrays are walked recursively so attributes such
@@ -32,6 +34,10 @@ function collectSearchValues(value, output) {
 export function createListingSearchText(publicProfile) {
   const values = [];
   collectSearchValues(publicProfile, values);
+  const industry = findIndustry(publicProfile?.industrySlug)
+    || findIndustry(publicProfile?.industry?.slug)
+    || findIndustry(publicProfile?.categorySlug);
+  collectSearchValues(industry?.searchAliases, values);
   return [...new Set(values)].join(" ");
 }
 

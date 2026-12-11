@@ -5,6 +5,10 @@
     "icon": "ri-briefcase-4-line",
     "industries": [
       {
+        "slug": "ac-and-refrigeration-repair",
+        "label": "AC & Refrigeration Repair"
+      },
+      {
         "slug": "accommodation-services",
         "label": "Accommodation Services"
       },
@@ -165,6 +169,14 @@
         "label": "Digital Media Ads"
       },
       {
+        "slug": "dj-services",
+        "label": "DJ Services",
+        "searchAliases": [
+          "deejay",
+          "disc jockey"
+        ]
+      },
+      {
         "slug": "ecommerce",
         "label": "Ecommerce"
       },
@@ -199,6 +211,10 @@
       {
         "slug": "event-management",
         "label": "Event Management"
+      },
+      {
+        "slug": "event-photography-and-videography",
+        "label": "Event Photography & Videography"
       },
       {
         "slug": "executive-assistance",
@@ -265,6 +281,10 @@
         "label": "Higher Education"
       },
       {
+        "slug": "home-and-commercial-cleaning",
+        "label": "Home & Commercial Cleaning"
+      },
+      {
         "slug": "hospital",
         "label": "Hospital"
       },
@@ -325,6 +345,10 @@
         "label": "Life Sciences"
       },
       {
+        "slug": "live-bands-and-musicians",
+        "label": "Live Bands & Musicians"
+      },
+      {
         "slug": "logistics-management",
         "label": "Logistics Management"
       },
@@ -343,6 +367,20 @@
       {
         "slug": "material-handling",
         "label": "Material Handling"
+      },
+      {
+        "slug": "mcs-and-event-hosts",
+        "label": "MCs & Event Hosts"
+      },
+      {
+        "slug": "mechanic",
+        "label": "Mechanic",
+        "searchAliases": [
+          "auto mechanic",
+          "auto repair",
+          "car mechanic",
+          "vehicle repair"
+        ]
       },
       {
         "slug": "mechanical-engineer",
@@ -371,6 +409,15 @@
       {
         "slug": "mining-operations",
         "label": "Mining Operations"
+      },
+      {
+        "slug": "music-artiste",
+        "label": "Music Artiste",
+        "searchAliases": [
+          "music artist",
+          "singer",
+          "vocalist"
+        ]
       },
       {
         "slug": "music-production",
@@ -505,6 +552,10 @@
         "label": "Software Development"
       },
       {
+        "slug": "sound-and-lighting-services",
+        "label": "Sound & Lighting Services"
+      },
+      {
         "slug": "spa-services",
         "label": "Spa Services"
       },
@@ -531,6 +582,10 @@
       {
         "slug": "temporary-work",
         "label": "Temporary Work"
+      },
+      {
+        "slug": "tour-guides-and-excursions",
+        "label": "Tour Guides & Excursions"
       },
       {
         "slug": "tourism-services",
@@ -655,6 +710,10 @@
         "label": "Electronics"
       },
       {
+        "slug": "event-venues",
+        "label": "Event Venues"
+      },
+      {
         "slug": "heavy-equipment",
         "label": "Heavy Equipment"
       },
@@ -677,6 +736,10 @@
       {
         "slug": "short-term-rental-housing",
         "label": "Short Term Rental-Housing"
+      },
+      {
+        "slug": "tents-tables-and-chairs",
+        "label": "Tents, Tables & Chairs"
       },
       {
         "slug": "tools",
@@ -759,6 +822,10 @@
       {
         "slug": "fitness-events",
         "label": "Fitness"
+      },
+      {
+        "slug": "live-music-and-concerts",
+        "label": "Live Music & Concerts"
       },
       {
         "slug": "party",

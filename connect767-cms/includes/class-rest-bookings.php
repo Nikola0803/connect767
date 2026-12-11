@@ -31,7 +31,7 @@ class C767_Rest_Bookings
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
         'musical-equipment', 'short-term-rental-housing', 'tools', 'vehicles',
-        'video-equipment', 'video-games',
+        'video-equipment', 'video-games', 'event-venues', 'tents-tables-and-chairs',
     ];
 
     public static function init()

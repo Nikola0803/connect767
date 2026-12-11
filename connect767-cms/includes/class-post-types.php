@@ -14,6 +14,14 @@ if (!defined('ABSPATH')) {
 
 class C767_Post_Types
 {
+    private const LISTING_INDUSTRY_EXPANSION_OPTION = 'c767_listing_industry_expansion_1';
+    private const NEW_LISTING_INDUSTRIES = [
+        'music-artiste', 'dj-services', 'live-bands-and-musicians', 'mcs-and-event-hosts',
+        'event-photography-and-videography', 'sound-and-lighting-services',
+        'tour-guides-and-excursions', 'home-and-commercial-cleaning', 'ac-and-refrigeration-repair', 'mechanic',
+        'event-venues', 'tents-tables-and-chairs', 'live-music-and-concerts',
+    ];
+
     public static function init()
     {
         add_action('init', [__CLASS__, 'register_post_types']);
@@ -22,6 +30,7 @@ class C767_Post_Types
         // (default priority registers at 10, this at 20).
         add_action('init', [__CLASS__, 'cleanup_stray_industry_terms'], 20);
         add_action('init', [__CLASS__, 'repair_listing_category_assignments'], 21);
+        add_action('init', [__CLASS__, 'add_listing_industry_terms'], 22);
         add_action('rest_api_init', [__CLASS__, 'register_query_vars']);
         add_action('rest_api_init', [__CLASS__, 'register_listing_category_hierarchy_field']);
         add_filter('posts_search', [__CLASS__, 'expand_listing_search'], 10, 2);
@@ -127,6 +136,89 @@ class C767_Post_Types
         }, $terms);
     }
 
+    private static function listing_category_data()
+    {
+        static $data = null;
+        if ($data === null) {
+            $file = C767_PLUGIN_DIR . 'data/category-taxonomy.json';
+            $decoded = is_readable($file) ? json_decode(file_get_contents($file), true) : null;
+            $data = is_array($decoded) ? $decoded : [];
+        }
+        return $data;
+    }
+
+    /**
+     * Add the approved industry expansion after an in-place plugin update.
+     * Existing terms and any legacy slug differences are left as they are.
+     */
+    public static function add_listing_industry_terms()
+    {
+        if (get_option(self::LISTING_INDUSTRY_EXPANSION_OPTION)) {
+            return;
+        }
+
+        $taxonomy = self::listing_category_data();
+        if (!$taxonomy) {
+            return;
+        }
+        $terms = get_terms([
+            'taxonomy' => 'listing_category',
+            'hide_empty' => false,
+            'update_term_meta_cache' => false,
+        ]);
+        if (is_wp_error($terms)) {
+            return;
+        }
+
+        $ids_by_slug = [];
+        foreach ($terms as $term) {
+            $ids_by_slug[$term->slug] = (int) $term->term_id;
+        }
+
+        $remaining = array_fill_keys(self::NEW_LISTING_INDUSTRIES, true);
+        foreach ($taxonomy as $category) {
+            $industries = array_filter($category['industries'], static function ($industry) use ($remaining) {
+                return isset($remaining[$industry['slug']]);
+            });
+            if (!$industries) {
+                continue;
+            }
+            $parent_id = $ids_by_slug[$category['slug']] ?? 0;
+            if (!$parent_id) {
+                $parent_id = self::insert_listing_category_term($category);
+                if ($parent_id && !empty($category['icon'])) {
+                    update_term_meta($parent_id, 'c767_icon', $category['icon']);
+                }
+            }
+            if (!$parent_id) {
+                continue;
+            }
+            foreach ($industries as $industry) {
+                if (isset($ids_by_slug[$industry['slug']]) || self::insert_listing_category_term($industry, $parent_id)) {
+                    unset($remaining[$industry['slug']]);
+                }
+            }
+        }
+        if (!$remaining) {
+            update_option(self::LISTING_INDUSTRY_EXPANSION_OPTION, 1, false);
+        }
+    }
+
+    private static function insert_listing_category_term(array $term, $parent_id = 0)
+    {
+        $created = wp_insert_term($term['label'], 'listing_category', [
+            'slug' => $term['slug'],
+            'parent' => $parent_id,
+        ]);
+        if (!is_wp_error($created)) {
+            return (int) $created['term_id'];
+        }
+
+        // Another request can add the same term while the upgrade is running.
+        $existing = get_term_by('slug', $term['slug'], 'listing_category');
+        return $existing && !is_wp_error($existing) ? (int) $existing->term_id : 0;
+    }
+
     /**
      * One-time data migration (option-flagged so it only ever runs once).
      *
@@ -150,12 +242,8 @@ class C767_Post_Types
             return;
         }
         // Don't burn the one-shot flag before the taxonomy JSON is readable.
-        $taxonomy_file = C767_PLUGIN_DIR . 'data/category-taxonomy.json';
-        if (!file_exists($taxonomy_file)) {
-            return;
-        }
-        $taxonomy = json_decode(file_get_contents($taxonomy_file), true);
-        if (!is_array($taxonomy)) {
+        $taxonomy = self::listing_category_data();
+        if (!$taxonomy) {
             return;
         }
 
@@ -234,9 +322,8 @@ class C767_Post_Types
         if (get_option('c767_listing_category_assignment_repair_1')) {
             return;
         }
-        $taxonomy_file = C767_PLUGIN_DIR . 'data/category-taxonomy.json';
-        $taxonomy = file_exists($taxonomy_file) ? json_decode(file_get_contents($taxonomy_file), true) : null;
-        if (!is_array($taxonomy)) {
+        $taxonomy = self::listing_category_data();
+        if (!$taxonomy) {
             return;
         }
         $industry_parent_slugs = [];
@@ -544,7 +631,7 @@ class C767_Post_Types
 
     /**
      * Expand /wp/v2/listing?search=... to all public profile text stored in
-     * post meta plus listing-category names/slugs. Each word must occur
+     * post meta plus listing-category names, slugs, and aliases. Each word must occur
      * somewhere in the profile, while punctuation in phones, email addresses,
      * URLs, and other values is preserved and searchable.
      */
@@ -565,11 +652,33 @@ class C767_Post_Types
             return "'" . esc_sql($key) . "'";
         }, $searchable_meta));
 
+        $industry_aliases = [];
+        foreach (self::listing_category_data() as $category) {
+            foreach ($category['industries'] as $industry) {
+                if (!empty($industry['searchAliases'])) {
+                    $industry_aliases[$industry['slug']] = $industry['searchAliases'];
+                }
+            }
+        }
         $terms = preg_split('/\s+/u', trim($raw_search), -1, PREG_SPLIT_NO_EMPTY);
         $term_clauses = [];
 
         foreach ($terms as $term) {
             $like = '%' . $wpdb->esc_like($term) . '%';
+            $alias_slugs = [];
+            foreach ($industry_aliases as $slug => $aliases) {
+                foreach ($aliases as $alias) {
+                    if (stripos($alias, $term) !== false) {
+                        $alias_slugs[] = $slug;
+                        break;
+                    }
+                }
+            }
+            $alias_sql = '';
+            if ($alias_slugs) {
+                $placeholders = implode(', ', array_fill(0, count($alias_slugs), '%s'));
+                $alias_sql = " OR c767_t.slug IN ({$placeholders})";
+            }
 
             // Boolean values are stored as 1/0, but visitors search for the
             // visible meaning of those attributes rather than the digit 1.
@@ -614,15 +723,9 @@ class C767_Post_Types
                             ON c767_t.term_id = c767_tt.term_id
                         WHERE c767_tr.object_id = {$wpdb->posts}.ID
                           AND c767_tt.taxonomy = 'listing_category'
-                          AND (c767_t.name LIKE %s OR c767_t.slug LIKE %s)
+                          AND (c767_t.name LIKE %s OR c767_t.slug LIKE %s{$alias_sql})
                     ){$semantic_sql})",
-                $like,
-                $like,
-                $like,
-                $like,
-                $like,
-                $like,
-                $like
+                array_merge(array_fill(0, 7, $like), $alias_slugs)
             );
         }
 

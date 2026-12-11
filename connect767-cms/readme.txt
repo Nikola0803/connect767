@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.3 =
+* Add 13 industries across Services, Rentals, and Events, including Music Artiste, DJ Services, and Mechanic.
+* Make performer and mechanic search aliases available in directory searches and support daily booking for event venues and event equipment.
+
 = 2.17.2 =
 * Show the Shop order email date after the order number in MM/DD/YYYY format without parentheses.
 

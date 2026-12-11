@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vitest";
+import cmsTaxonomy from "../../connect767-cms/data/category-taxonomy.json";
 import { canonicalDirectoryCategories, canonicalHomeCategories } from "./directory";
-import { findCategory } from "./industries";
+import { categoryTaxonomy, findCategory, findIndustry } from "./industries";
+
+describe("listing industry taxonomy", () => {
+  it("keeps the website and WordPress categories and industry metadata in sync", () => {
+    expect(categoryTaxonomy).toEqual(cmsTaxonomy);
+  });
+
+  it.each([
+    ["services", "music-artiste", "Music Artiste"],
+    ["services", "dj-services", "DJ Services"],
+    ["services", "live-bands-and-musicians", "Live Bands & Musicians"],
+    ["services", "mcs-and-event-hosts", "MCs & Event Hosts"],
+    ["services", "event-photography-and-videography", "Event Photography & Videography"],
+    ["services", "sound-and-lighting-services", "Sound & Lighting Services"],
+    ["services", "tour-guides-and-excursions", "Tour Guides & Excursions"],
+    ["services", "home-and-commercial-cleaning", "Home & Commercial Cleaning"],
+    ["services", "ac-and-refrigeration-repair", "AC & Refrigeration Repair"],
+    ["services", "mechanic", "Mechanic"],
+    ["rentals", "event-venues", "Event Venues"],
+    ["rentals", "tents-tables-and-chairs", "Tents, Tables & Chairs"],
+    ["events", "live-music-and-concerts", "Live Music & Concerts"],
+  ])("assigns %s industry %s the exact label %s", (categorySlug, slug, label) => {
+    expect(findIndustry(slug)).toMatchObject({ categorySlug, slug, label });
+    expect(categoryTaxonomy.flatMap((category) => category.industries).filter((industry) => industry.slug === slug)).toHaveLength(1);
+  });
+});
 
 describe("canonicalDirectoryCategories", () => {
   it("keeps the functional Eat & Drink term and removes its legacy duplicate", () => {

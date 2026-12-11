@@ -4,11 +4,8 @@
  * taxonomy — this is the single source of truth all of them read from).
  *
  * 7 top-level categories (Services, Products, Rentals, Eat & Drink, Events,
- * Fitness, Other), 191 industries nested under them — regenerated from the
- * client's updated spreadsheet. A few typos in the source were corrected
- * ("Immegration" -> "Immigration", "Dacing" -> "Dancing", "Fitneess" -> "Fitness").
- * `Other` had no industries listed in the source, so it gets a single generic
- * "General" entry rather than an empty dropdown group.
+ * Fitness, Other) with industries nested under each one. Search aliases
+ * extend discovery without creating additional Industry options.
  */
 export const categoryTaxonomy = [
   {
@@ -16,6 +13,7 @@ export const categoryTaxonomy = [
     label: "Services",
     icon: "ri-briefcase-4-line",
     industries: [
+      { slug: "ac-and-refrigeration-repair", label: "AC & Refrigeration Repair" },
       { slug: "accommodation-services", label: "Accommodation Services" },
       { slug: "account-management", label: "Account Management" },
       { slug: "accounting-and-bookkeeping", label: "Accounting & Bookkeeping" },
@@ -56,6 +54,7 @@ export const categoryTaxonomy = [
       { slug: "data-science-and-analytics", label: "Data Science & Analytics" },
       { slug: "digital-illustration", label: "Digital Illustration" },
       { slug: "digital-media-ads", label: "Digital Media Ads" },
+      { slug: "dj-services", label: "DJ Services", searchAliases: ["deejay", "disc jockey"] },
       { slug: "ecommerce", label: "Ecommerce" },
       { slug: "educational-administration", label: "Educational Administration" },
       { slug: "electrical-construction", label: "Electrical Construction" },
@@ -65,6 +64,7 @@ export const categoryTaxonomy = [
       { slug: "entertainment", label: "Entertainment" },
       { slug: "environmental-engineer", label: "Environmental Engineer" },
       { slug: "event-management", label: "Event Management" },
+      { slug: "event-photography-and-videography", label: "Event Photography & Videography" },
       { slug: "executive-assistance", label: "Executive Assistance" },
       { slug: "family-law", label: "Family Law" },
       { slug: "farming", label: "Farming" },
@@ -81,6 +81,7 @@ export const categoryTaxonomy = [
       { slug: "health-and-wellness-services", label: "Health & Wellness Services" },
       { slug: "health-care", label: "Health Care" },
       { slug: "higher-education", label: "Higher Education" },
+      { slug: "home-and-commercial-cleaning", label: "Home & Commercial Cleaning" },
       { slug: "hospital", label: "Hospital" },
       { slug: "hotel-management", label: "Hotel Management" },
       { slug: "human-resource-management", label: "Human Resource Management" },
@@ -96,11 +97,14 @@ export const categoryTaxonomy = [
       { slug: "legal-administration", label: "Legal Administration" },
       { slug: "legal-services", label: "Legal Services" },
       { slug: "life-sciences", label: "Life Sciences" },
+      { slug: "live-bands-and-musicians", label: "Live Bands & Musicians" },
       { slug: "logistics-management", label: "Logistics Management" },
       { slug: "makeup-artistry", label: "Makeup Artistry" },
       { slug: "manufacturing-operations", label: "Manufacturing Operations" },
       { slug: "marketing", label: "Marketing" },
       { slug: "material-handling", label: "Material Handling" },
+      { slug: "mcs-and-event-hosts", label: "MCs & Event Hosts" },
+      { slug: "mechanic", label: "Mechanic", searchAliases: ["auto mechanic", "auto repair", "car mechanic", "vehicle repair"] },
       { slug: "mechanical-engineer", label: "Mechanical Engineer" },
       { slug: "media-production", label: "Media Production" },
       { slug: "medical-administration", label: "Medical Administration" },
@@ -108,6 +112,7 @@ export const categoryTaxonomy = [
       { slug: "medical-technology", label: "Medical Technology" },
       { slug: "mental-health-services", label: "Mental Health Services" },
       { slug: "mining-operations", label: "Mining Operations" },
+      { slug: "music-artiste", label: "Music Artiste", searchAliases: ["music artist", "singer", "vocalist"] },
       { slug: "music-production", label: "Music Production" },
       { slug: "network-administration", label: "Network Administration" },
       { slug: "nonprofit-management", label: "NonProfit Management" },
@@ -141,6 +146,7 @@ export const categoryTaxonomy = [
       { slug: "skincare-and-esthetics", label: "Skincare & Esthetics" },
       { slug: "social-services", label: "Social Services" },
       { slug: "software-development", label: "Software Development" },
+      { slug: "sound-and-lighting-services", label: "Sound & Lighting Services" },
       { slug: "spa-services", label: "Spa Services" },
       { slug: "supply-chain-and-logistics", label: "Supply Chain & Logistics" },
       { slug: "surveillance-systems", label: "Surveillance Systems" },
@@ -148,6 +154,7 @@ export const categoryTaxonomy = [
       { slug: "technical-services", label: "Technical Services" },
       { slug: "television-production", label: "Television Production" },
       { slug: "temporary-work", label: "Temporary Work" },
+      { slug: "tour-guides-and-excursions", label: "Tour Guides & Excursions" },
       { slug: "tourism-services", label: "Tourism Services" },
       { slug: "trade-services", label: "Trade Services" },
       { slug: "transportation-engineer", label: "Transportation Engineer" },
@@ -189,12 +196,14 @@ export const categoryTaxonomy = [
       { slug: "audio-equipment", label: "Audio Equipment" },
       { slug: "boats", label: "Boats" },
       { slug: "electronics", label: "Electronics" },
+      { slug: "event-venues", label: "Event Venues" },
       { slug: "heavy-equipment", label: "Heavy Equipment" },
       { slug: "hotels", label: "Hotels" },
       { slug: "jet-ski", label: "Jet Ski" },
       { slug: "long-term-rental-housing", label: "Long Term Rental-Housing" },
       { slug: "musical-equipment", label: "Musical Equipment" },
       { slug: "short-term-rental-housing", label: "Short Term Rental-Housing" },
+      { slug: "tents-tables-and-chairs", label: "Tents, Tables & Chairs" },
       { slug: "tools", label: "Tools" },
       { slug: "vehicles", label: "Vehicles" },
       { slug: "video-equipment", label: "Video Equipment" },
@@ -226,6 +235,7 @@ export const categoryTaxonomy = [
       { slug: "dancing-events", label: "Dancing" },
       { slug: "education", label: "Education" },
       { slug: "fitness-events", label: "Fitness" },
+      { slug: "live-music-and-concerts", label: "Live Music & Concerts" },
       { slug: "party", label: "Party" },
       { slug: "political", label: "Political" },
       { slug: "professional", label: "Professional" },

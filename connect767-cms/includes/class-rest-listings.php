@@ -17,7 +17,7 @@ class C767_REST_Listings
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
         'musical-equipment', 'short-term-rental-housing', 'tools', 'vehicles',
-        'video-equipment', 'video-games',
+        'video-equipment', 'video-games', 'event-venues', 'tents-tables-and-chairs',
     ];
 
     private static function sanitize_booking_type($value)
