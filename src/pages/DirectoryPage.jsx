@@ -243,7 +243,7 @@ export default function DirectoryPage() {
       </section>
 
       <section className="relative z-10 -mt-14 w-full px-4 md:-mt-16 md:px-8 lg:px-12">
-        <div className="max-w-7xl mx-auto rounded-[1.75rem] border border-background-200/80 bg-background-50 p-3 md:p-5 shadow-[0_24px_70px_rgba(24,48,36,0.16)]">
+        <div className="raised-panel mx-auto max-w-[84rem] bg-background-50 p-3 md:p-5">
           <div className="relative">
             <i className="ri-search-line absolute left-4 top-1/2 -translate-y-1/2 text-primary-700 text-lg pointer-events-none" />
             <input
@@ -472,8 +472,8 @@ export default function DirectoryPage() {
         </div>
       )}
 
-      <div className="w-full px-4 md:px-8 lg:px-12 pt-10 pb-14 md:pt-12">
-        <div className="max-w-7xl mx-auto">
+      <div className="w-full px-4 pb-14 pt-6 md:px-8 md:pt-8 lg:px-12">
+        <div className="raised-panel mx-auto max-w-[84rem]">
           <div className="mb-7 flex flex-col gap-4 border-b border-background-200/80 pb-5 sm:flex-row sm:items-end">
             <div>
               <h2 className="font-heading text-2xl md:text-4xl font-light text-foreground-950">
@@ -555,7 +555,7 @@ export default function DirectoryPage() {
 
           {totalPages > 1 && (
             <div className="mt-10">
-              <nav aria-label="Pagination" className="flex items-center justify-center gap-1">
+              <nav aria-label="Pagination" className="flex flex-wrap items-center justify-center gap-1">
                 <button
                   aria-label="Previous page"
                   type="button"

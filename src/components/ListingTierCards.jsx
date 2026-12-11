@@ -235,7 +235,7 @@ export default function ListingTierCards({ selectedTier = "", onSelect, compact 
   if (!onSelect && !compact) {
     return (
       <section
-        className={`rounded-[1.75rem] border border-background-300 bg-background-100/60 p-4 shadow-[0_16px_42px_rgba(49,77,62,0.08)] md:p-6 ${className}`}
+        className={`px-4 md:px-6 ${className}`}
         data-visual-scale={scale}
         style={scale === 1 ? undefined : { "--listing-tier-scale": scale }}
         aria-label="Connect767 listing plans"

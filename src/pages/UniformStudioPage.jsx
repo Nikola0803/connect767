@@ -1902,7 +1902,7 @@ export default function UniformStudioPage() {
     return (
       <div data-testid="uniform-entry-page" className="min-h-[100dvh] bg-[linear-gradient(145deg,#f8f3e9_0%,#fffdf8_48%,#eef8f1_100%)] pt-16 text-foreground-950 md:pt-20">
         <Header showQuickNavigation={false} />
-        <main className="mx-auto max-w-7xl px-5 py-6 md:px-8 md:py-8">
+        <main className="mx-auto max-w-[84rem] px-3 py-6 md:px-8 md:py-8">
           <section className="mb-4 flex justify-end">
             <ol className="grid grid-cols-3 overflow-hidden rounded-xl border border-background-300/80 bg-background-50/80 shadow-[0_8px_24px_rgba(69,48,30,.05)] backdrop-blur-sm">
               {["Design", "Team roster", "Review & quote"].map((label, index) => (
@@ -1919,7 +1919,7 @@ export default function UniformStudioPage() {
             </ol>
           </section>
 
-          <section className="rounded-[24px] border border-background-300/70 bg-background-50/90 p-3 shadow-[0_18px_48px_rgba(69,48,30,0.06)] backdrop-blur-sm sm:p-4">
+          <section className="raised-panel">
             <div data-testid="studio-entry-brand" className="flex items-center justify-center gap-3 pb-3 sm:pb-4">
               <img
                 data-testid="studio-entry-ai-logo"
