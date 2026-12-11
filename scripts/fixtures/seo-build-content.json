@@ -1,0 +1,39 @@
+{
+  "listings": [
+    {
+      "slug": "sample-design-and-print",
+      "modified": "2026-01-01T12:00:00",
+      "title": { "rendered": "Sample Design &amp; Print" },
+      "acf": {
+        "description": "<p>Print and design services for local businesses.</p>",
+        "category_slug": "graphic-design",
+        "location_display": "Roseau, Dominica",
+        "years_experience": 5,
+        "tags": ["design", "printing"],
+        "sell_products": true
+      }
+    }
+  ],
+  "posts": [
+    {
+      "slug": "sample-community-story",
+      "modified": "2026-01-01T12:00:00",
+      "title": { "rendered": "Sample Community Story" },
+      "excerpt": { "rendered": "<p>A story from the Connect767 community.</p>" },
+      "content": { "rendered": "<p>A local business shares how it started.</p>" }
+    }
+  ],
+  "products": [
+    {
+      "id": 1001,
+      "slug": "sample-shirt",
+      "name": "Sample Shirt",
+      "date_modified": "2026-01-01T12:00:00",
+      "short_description": "<p>A cotton T-shirt.</p>",
+      "price": "25.00",
+      "stock_status": "instock",
+      "images": [{ "src": "https://example.test/sample-shirt.png", "alt": "Sample Shirt" }],
+      "categories": [{ "name": "Apparel" }]
+    }
+  ]
+}

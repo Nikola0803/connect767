@@ -9,6 +9,7 @@ const pages = JSON.parse(await fs.readFile(path.join(root, "src/data/seo-pages.j
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
+const fixturePath = process.env.C767_SEO_CONTENT_FIXTURE;
 const maxFetchAttempts = 3;
 const retryableFetchStatuses = new Set([408, 429, 500, 502, 503, 504]);
 const retryableFetchErrors = new Set([
@@ -81,6 +82,10 @@ async function fetchJson(url) {
 }
 
 async function loadPublicContent() {
+  if (fixturePath) {
+    return JSON.parse(await fs.readFile(path.resolve(root, fixturePath), "utf8"));
+  }
+
   const [listings, posts, products] = await Promise.all([
     fetchJson(`${cmsUrl}/wp-json/wp/v2/listing?per_page=100&_fields=slug,modified,title,excerpt,content,acf`),
     fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&_fields=slug,modified,title,excerpt,content`),
@@ -317,4 +322,5 @@ for (const listing of listings) {
 }
 
 await fs.writeFile(path.join(dist, "sitemap.xml"), sitemapXml(uniquePublicEntries));
-console.log(`Generated ${uniquePublicEntries.length} indexable HTML entry points, ${privateRoutes.length} private entry points, and a live-content sitemap.`);
+const contentSource = fixturePath ? "local sample content" : "live WordPress content";
+console.log(`Generated ${uniquePublicEntries.length} indexable HTML entry points, ${privateRoutes.length} private entry points, and a sitemap from ${contentSource}.`);
