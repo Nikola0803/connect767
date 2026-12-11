@@ -8,25 +8,27 @@ import Blog from "../components/Blog";
 import CtaPartners from "../components/CtaPartners";
 import RecentlyViewed from "../components/RecentlyViewed";
 
+const deferredSection = "[content-visibility:auto] [overflow-clip-margin:3rem]";
+
 export default function HomePage() {
   return (
     <>
       <Hero />
       <RecentlyViewed />
       <Featured />
-      <div className="[content-visibility:auto] [contain-intrinsic-size:850px]">
+      <div className={`${deferredSection} [contain-intrinsic-size:850px]`}>
         <Categories />
       </div>
-      <div className="[content-visibility:auto] [contain-intrinsic-size:900px]">
+      <div className={`${deferredSection} [contain-intrinsic-size:900px]`}>
         <HowItWorks />
       </div>
-      <div className="[content-visibility:auto] [contain-intrinsic-size:850px]">
+      <div className={`${deferredSection} [contain-intrinsic-size:850px]`}>
         <Pricing />
       </div>
-      <div className="[content-visibility:auto] [contain-intrinsic-size:850px]">
+      <div className={`${deferredSection} [contain-intrinsic-size:850px]`}>
         <ShopTeaser />
       </div>
-      <div className="[content-visibility:auto] [contain-intrinsic-size:750px]">
+      <div className={`${deferredSection} [contain-intrinsic-size:750px]`}>
         <Blog />
       </div>
       <CtaPartners />

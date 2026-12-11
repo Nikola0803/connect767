@@ -72,6 +72,13 @@
   --color-foreground-950: oklch(.09 .006 36);
 }
 
+@layer components {
+  .raised-panel {
+    @apply rounded-2xl border border-background-200/80 bg-background-50/80 p-4 sm:rounded-3xl sm:p-6 md:p-8;
+    box-shadow: 0 18px 50px rgb(49 77 62 / 7%);
+  }
+}
+
 html {
   min-width: 320px;
   min-height: 100%;

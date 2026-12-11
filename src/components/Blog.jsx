@@ -9,8 +9,8 @@ export default function Blog() {
   const featured = (blogPosts || []).slice(0, 3);
 
   return (
-    <section className="w-full px-4 md:px-8 lg:px-12 py-16 md:py-24 bg-background-50">
-      <div className="max-w-7xl mx-auto">
+    <section className="w-full bg-background-50 px-3 py-4 md:px-8 lg:px-12">
+      <div className="raised-panel mx-auto max-w-[84rem]">
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-10 md:mb-14">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-100 text-primary-800 text-xs font-medium mb-4">

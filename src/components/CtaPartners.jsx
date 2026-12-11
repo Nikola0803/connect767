@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 
 export default function CtaPartners() {
   return (
-    <section className="w-full border-t border-background-200/70 bg-background-50 px-4 py-10 md:px-8 lg:px-12">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-3">
+    <section className="w-full bg-background-50 px-3 pb-8 pt-4 md:px-8 lg:px-12">
+      <div className="raised-panel mx-auto flex max-w-[84rem] flex-wrap items-center justify-center gap-3">
           <Link
             className="inline-flex max-w-full items-center justify-center gap-2 rounded-md bg-primary-500 px-6 py-3 text-center text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
             to="/auth/register"

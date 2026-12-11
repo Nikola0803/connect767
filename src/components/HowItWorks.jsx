@@ -2,8 +2,8 @@ import { steps } from "../data/content";
 
 export default function HowItWorks() {
   return (
-    <section className="hidden w-full bg-background-50 px-4 py-8 md:block md:px-8 md:py-10 lg:px-12">
-      <div className="max-w-7xl mx-auto">
+    <section className="hidden w-full bg-background-50 px-3 py-4 md:block md:px-8 lg:px-12">
+      <div className="raised-panel mx-auto max-w-[84rem]">
         <div className="mb-8 grid grid-cols-1 gap-10 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-100 text-primary-800 text-xs font-medium mb-4">
