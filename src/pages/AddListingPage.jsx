@@ -68,7 +68,7 @@ import {
 
 const steps = [
   { n: 1, label: "Plan" },
-  { n: 2, label: "Business Details" },
+  { n: 2, label: "Listing Details" },
   { n: 3, label: "Contact & Photos" },
   { n: 4, label: "Preview & Submit" },
 ];
