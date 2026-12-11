@@ -8,6 +8,10 @@ on:
 jobs:
   responsive-browser-tests:
     runs-on: ubuntu-latest
+    container:
+      # Keep the bundled browsers aligned with @playwright/test in package.json.
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --user 1001 --ipc=host
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +20,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:mobile
       - uses: actions/upload-artifact@v4
         if: failure()
