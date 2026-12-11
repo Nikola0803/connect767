@@ -79,7 +79,6 @@ const steps = [
 ];
 
 const priceChoices = ["$", "$$", "$$$"];
-const raisedFormPanel = "rounded-2xl border border-background-200/80 bg-background-50/80 p-4 shadow-[0_18px_50px_rgba(49,77,62,0.07)] sm:rounded-3xl sm:p-6 md:p-8";
 const stepWidths = {
   1: "max-w-4xl",
   2: "max-w-3xl",
@@ -1292,7 +1291,7 @@ export default function AddListingPage() {
 
       <div className="w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12">
         {/* Keep room for ListingProfile's public max-w-7xl layout within the preview panel. */}
-        <div className={`mx-auto ${stepWidths[step]} ${raisedFormPanel}`}>
+        <div className={`raised-panel mx-auto ${stepWidths[step]}`}>
           {step === 1 && (
             <section>
               <h1 className="mb-2 font-heading text-2xl font-light leading-tight text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">

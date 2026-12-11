@@ -68,8 +68,8 @@ export default function Featured() {
   };
 
   return (
-    <section className="w-full bg-background-100/50 px-4 py-8 md:px-8 md:py-10 lg:px-12">
-      <div className="max-w-7xl mx-auto">
+    <section className="w-full bg-background-100/50 px-3 py-4 md:px-8 lg:px-12">
+      <div className="raised-panel mx-auto max-w-[84rem]">
         <div className="mb-8 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-accent-100 text-accent-900 text-xs font-medium mb-4">

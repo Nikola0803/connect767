@@ -18,8 +18,8 @@ export default function RecentlyViewed() {
   if (items.length === 0) return null;
 
   return (
-    <section className="bg-background-50 px-4 py-10 md:px-8 lg:px-12" aria-labelledby="recently-viewed-heading">
-      <div className="mx-auto max-w-7xl">
+    <section className="bg-background-50 px-3 pb-4 pt-6 md:px-8 lg:px-12" aria-labelledby="recently-viewed-heading">
+      <div className="raised-panel mx-auto max-w-[84rem]">
         <div className="mb-5 flex items-end justify-between gap-4">
           <div>
             <p className="font-label text-[10px] font-bold uppercase tracking-[0.2em] text-primary-700">Continue exploring</p>
