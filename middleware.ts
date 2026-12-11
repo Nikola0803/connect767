@@ -30,10 +30,11 @@ function htmlResponse(request: Request, status: number, markup: string) {
 }
 
 export default async function middleware(request: Request) {
+  const userAgent = request.headers.get("user-agent") ?? "";
   if ((request.method !== "GET" && request.method !== "HEAD") ||
       request.headers.has("authorization") ||
       request.headers.has("cookie") ||
-      !SOCIAL_CRAWLER.test(request.headers.get("user-agent") ?? "")) {
+      !SOCIAL_CRAWLER.test(userAgent)) {
     return next();
   }
 
@@ -42,11 +43,13 @@ export default async function middleware(request: Request) {
   if (!slug || slug === "submit" || slug === "new") return next();
 
   const endpoint = new URL(CMS_LISTINGS);
+  const forWhatsApp = /(?:^|[\s;(])whatsapp(?=[/\s;)]|$)/i.test(userAgent);
   endpoint.search = new URLSearchParams({
     slug,
     status: "publish",
     per_page: "1",
-    _fields: LISTING_SOCIAL_FIELDS,
+    _fields: forWhatsApp ? `${LISTING_SOCIAL_FIELDS},_links,_embedded` : LISTING_SOCIAL_FIELDS,
+    ...(forWhatsApp && { _embed: "wp:featuredmedia" }),
   }).toString();
 
   const controller = new AbortController();
@@ -70,7 +73,7 @@ export default async function middleware(request: Request) {
 </head><body><main><h1>Listing not found</h1><p><a href="${SITE_ORIGIN}/listings">Browse the directory</a></p></main></body></html>`);
     }
 
-    const meta = listingShareMetadata(listing);
+    const meta = listingShareMetadata(listing, { forWhatsApp });
     const canonical = `${SITE_ORIGIN}${route}`;
     return htmlResponse(request, 200, `<!doctype html><html lang="en"><head>
   <meta charset="utf-8">

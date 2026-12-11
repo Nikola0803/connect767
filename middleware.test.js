@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import middleware from "./middleware";
 
 const FACEBOOK = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)";
+const WHATSAPP = "WhatsApp/2.22.20.72 A";
 const PATH = "/listings/deejay-pro";
 const CANONICAL = "https://connect767.com" + PATH;
 const image = "https://admin.connect767.com/wp-content/uploads/2026/12/deejay-pro.jpg";
@@ -71,7 +72,7 @@ describe("public listing previews for social crawlers", () => {
 
   it("serves listing metadata to a WhatsApp share link without decorating the canonical URL", async () => {
     mockListings([published]);
-    const response = await middleware(request(`${PATH}?share=whatsapp`, { userAgent: "WhatsApp/2.22.20.72 A" }));
+    const response = await middleware(request(`${PATH}?share=whatsapp`, { userAgent: WHATSAPP }));
     const body = await response.text();
 
     expect(response.status).toBe(200);
@@ -79,6 +80,48 @@ describe("public listing previews for social crawlers", () => {
     expect(body).toContain(`property="og:image" content="${image}"`);
     expect(body).toContain(`property="og:url" content="${CANONICAL}"`);
     expect(body).not.toContain("share=whatsapp");
+  });
+
+  it.each([
+    ["WhatsApp with an oversized original", WHATSAPP, 1_200_000, "-1200x618", 1200, 618],
+    ["Facebook with the same oversized original", FACEBOOK, 1_200_000, "", 2400, 1260],
+    ["WhatsApp with an original under the limit", WHATSAPP, 599_999, "", 2400, 1260],
+  ])("serves the expected cover to %s", async (_label, userAgent, originalBytes, imageSuffix, width, height) => {
+    const resizedUrl = (suffix) => image.replace(".jpg", `${suffix}.jpg`);
+    const fetch = mockListings([{
+      ...published,
+      featured_image: { url: image, width: 2400, height: 1260 },
+      _embedded: {
+        "wp:featuredmedia": [{
+          source_url: image,
+          media_details: {
+            filesize: originalBytes,
+            sizes: {
+              medium: { source_url: resizedUrl("-800x420"), width: 800, height: 420, filesize: 180_000 },
+              large: { source_url: resizedUrl("-1200x618"), width: 1200, height: 618, filesize: 599_999 },
+              cropped: { source_url: resizedUrl("-1600x810"), width: 1600, height: 810, filesize: 450_000 },
+              atLimit: { source_url: resizedUrl("-1920x1008"), width: 1920, height: 1008, filesize: 600_000 },
+            },
+          },
+        }],
+      },
+    }]);
+
+    const response = await middleware(request(`${PATH}?share=whatsapp`, { userAgent }));
+    const body = await response.text();
+    const [url] = fetch.mock.calls[0];
+
+    expect(response.status).toBe(200);
+    expect(body).toContain(`property="og:image" content="${resizedUrl(imageSuffix)}"`);
+    expect(body).toContain(`property="og:image:width" content="${width}"`);
+    expect(body).toContain(`property="og:image:height" content="${height}"`);
+    expect(body).toContain(`property="og:url" content="${CANONICAL}"`);
+    if (userAgent === WHATSAPP) {
+      expect(url.searchParams.get("_embed")).toBe("wp:featuredmedia");
+      expect(url.searchParams.get("_fields").split(",")).toEqual(expect.arrayContaining(["_links", "_embedded"]));
+    } else {
+      expect(url.searchParams.has("_embed")).toBe(false);
+    }
   });
 
   it.each([
