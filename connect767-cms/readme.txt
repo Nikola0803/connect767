@@ -86,6 +86,20 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.2 =
+* Show the Shop order email date after the order number in MM/DD/YYYY format without parentheses.
+
+= 2.17.1 =
+* Remove square brackets from outgoing email subjects and body text, including WooCommerce plain-text emails.
+
+= 2.17.0 =
+* Share the cream-and-green Connect767 email layout across native Shop emails, Custom Uniform quote emails, and directory listing notifications.
+* Keep WooCommerce order content and plain-text email support, and preserve Uniform Studio quote PDF attachments.
+
+= 2.16.0 =
+* Automatically publish new Free listings after setup and new Classified listings after setup and verified payment. Send one administrator submission notice with a link to manage the listing.
+* Apply contact visibility rules to all public REST listing fields before and after publication.
+
 = 2.15.2 =
 * Send one administrator review notification for each new submitted listing. Business signup still sends a welcome email to the account owner.
 * Simplify the listing review email subject and remove the small label above the heading.

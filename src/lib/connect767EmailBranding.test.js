@@ -28,7 +28,7 @@ describe("Connect767 email branding", () => {
     );
     expect(notifications).toContain('data-c767-email="1"');
     expect(notifications).toContain('data-c767-email-title="1"');
-    expect(notifications).toContain("background:#007a4d");
+    expect(notifications).toContain("background:#f8f5ef");
     expect(notifications).toContain("brand_outgoing_mail");
     expect(notifications).toContain("woocommerce_email_styles");
     expect(notifications).toContain('data-c767-woocommerce-email="1"');

@@ -33,6 +33,7 @@ class C767_Meta_Fields
         // its field group has not yet been updated with newer Connect767
         // fields. The React mapper merges these registered values with ACF.
         add_action('rest_api_init', [__CLASS__, 'register_public_booking_fields']);
+        add_filter('rest_prepare_listing', [__CLASS__, 'redact_public_listing_contacts'], 99, 3);
 
         add_action('add_meta_boxes', [__CLASS__, 'add_meta_boxes']);
         add_action('save_post_listing', [__CLASS__, 'save_listing_meta']);
@@ -353,6 +354,31 @@ class C767_Meta_Fields
         self::register_fields_for('post', self::blog_fields());
     }
 
+    public static function redact_public_listing_contacts($response, $post, $request)
+    {
+        if ($request->get_param('context') === 'edit' && current_user_can('edit_post', $post->ID)) {
+            return $response;
+        }
+
+        $fields = ['email'];
+        if (get_post_meta($post->ID, 'hide_contact_info', true) === '1') {
+            $fields = ['phone', 'email', 'website', 'address', 'instagram', 'facebook', 'youtube', 'twitter', 'whatsapp'];
+        }
+        $data = $response->get_data();
+        foreach (['acf', 'meta'] as $group) {
+            if (!isset($data[$group]) || !is_array($data[$group])) {
+                continue;
+            }
+            foreach ($fields as $field) {
+                if (array_key_exists($field, $data[$group])) {
+                    $data[$group][$field] = '';
+                }
+            }
+        }
+        $response->set_data($data);
+        return $response;
+    }
+
     /**
      * Assembles a virtual `acf` object per post from the registered meta so
      * src/lib/mappers.js's `wp.acf || wp.meta` lookup works without ACF.
@@ -361,21 +387,7 @@ class C767_Meta_Fields
     {
         register_rest_field('listing', 'acf', [
             'get_callback' => function ($post) {
-                $acf = self::build_acf_object($post['id'], self::listing_fields());
-
-                // Email is always private because public visitors use the
-                // authenticated Message Listing Owner flow. Contact details
-                // remain stored and the owner-only booking endpoint returns the
-                // raw values so editing never erases them.
-                $acf['email'] = '';
-
-                if (!empty($acf['hide_contact_info'])) {
-                    foreach (['phone', 'email', 'website', 'address', 'instagram', 'facebook', 'youtube', 'twitter', 'whatsapp'] as $field) {
-                        $acf[$field] = '';
-                    }
-                }
-
-                return $acf;
+                return self::build_acf_object($post['id'], self::listing_fields());
             },
         ]);
 

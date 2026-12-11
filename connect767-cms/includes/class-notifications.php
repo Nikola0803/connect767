@@ -21,6 +21,8 @@ class C767_Notifications
 {
     const PROFILE_REMINDER_HOOK = 'c767_profile_completion_reminder';
     const PROFILE_REMINDER_SWEEP_HOOK = 'c767_profile_completion_reminder_sweep';
+    private const EMAIL_BRACKETS = '(?<opening_square_bracket>\[|&(?:lsqb;|lbrack;|#0*91(?:;|(?![0-9]))|#x0*5b(?:;|(?![0-9a-f]))))'
+        . '|\]|&(?:rsqb;|rbrack;|#0*93(?:;|(?![0-9]))|#x0*5d(?:;|(?![0-9a-f])))';
 
     /** Avoid duplicate approval emails when the review screen and the status transition fire together. */
     private static $approved_notifications_sent = [];
@@ -37,8 +39,9 @@ class C767_Notifications
         add_filter('wp_mail_from', [__CLASS__, 'mail_from'], PHP_INT_MAX);
         add_filter('wp_mail_from_name', [__CLASS__, 'mail_from_name'], PHP_INT_MAX);
         add_filter('wp_mail', [__CLASS__, 'brand_outgoing_mail'], PHP_INT_MAX);
+        add_filter('wp_mail', [__CLASS__, 'remove_mail_brackets'], PHP_INT_MAX);
+        add_action('phpmailer_init', [__CLASS__, 'remove_alternative_mail_brackets'], PHP_INT_MAX);
         add_filter('woocommerce_email_styles', [__CLASS__, 'woocommerce_email_styles'], PHP_INT_MAX, 2);
-        add_filter('woocommerce_email_footer_text', [__CLASS__, 'woocommerce_email_footer_text'], PHP_INT_MAX);
         add_action('wp_mail_failed', [__CLASS__, 'log_mail_failure']);
 
         add_action('c767_user_registered', [__CLASS__, 'on_user_registered'], 10, 2);
@@ -87,11 +90,11 @@ class C767_Notifications
         return $email && is_email($email) ? ['Reply-To: ' . $email] : [];
     }
 
-    private static function has_html_content_type($headers)
+    private static function has_email_content_type($headers, $type)
     {
         $headers = is_array($headers) ? $headers : preg_split('/\r\n|\r|\n/', (string) $headers);
         foreach ((array) $headers as $header) {
-            if (stripos((string) $header, 'content-type:') === 0 && stripos((string) $header, 'text/html') !== false) {
+            if (stripos((string) $header, 'content-type:') === 0 && stripos((string) $header, $type) !== false) {
                 return true;
             }
         }
@@ -101,7 +104,7 @@ class C767_Notifications
     private static function html_email_headers($headers = [])
     {
         $headers = is_array($headers) ? $headers : preg_split('/\r\n|\r|\n/', (string) $headers, -1, PREG_SPLIT_NO_EMPTY);
-        if (!self::has_html_content_type($headers)) {
+        if (!self::has_email_content_type($headers, 'text/html')) {
             $headers[] = 'Content-Type: text/html; charset=UTF-8';
         }
         return $headers;
@@ -130,11 +133,45 @@ class C767_Notifications
             || stripos($body, 'woocommerce-email') !== false;
     }
 
-    /**
-     * Render any plain-text or HTML fragment inside the same branded card used
-     * by the directory-profile follow-up email. This method is public so REST
-     * modules can share the exact template without duplicating markup.
-     */
+    /** Shared opening for Connect767 notifications and native Shop emails. */
+    public static function email_layout_open($heading, $args = [])
+    {
+        $logo_url = esc_url($args['logo_url'] ?? self::frontend_url('/connect767-favicon.png'));
+        $preheader = trim((string) ($args['preheader'] ?? ''));
+        return '<style>.c767-email-footer a{color:#006a46;}@media only screen and (max-width:600px){.c767-email-page{padding:14px 12px 24px!important;}.c767-email-message{padding:24px 22px 20px!important;}.c767-email-stripe{padding-right:22px!important;}.c767-email-footer{padding:22px 12px 0!important;}}</style>'
+            . '<div data-c767-email="1" style="margin:0;background:#eee9df;color:#172019;font-family:Arial,Helvetica,sans-serif;">'
+            . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' . esc_html($preheader) . '</div>' : '')
+            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eee9df"><tr>'
+            . '<td class="c767-email-page" align="center" style="padding:30px 16px 28px;">'
+            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;"><tr>'
+            . '<td class="c767-email-message" bgcolor="#f8f5ef" style="padding:32px 38px 26px;background:#f8f5ef;border:1px solid #e3dccf;border-bottom:0;">'
+            . ($logo_url !== '' ? '<img src="' . $logo_url . '" width="42" height="42" alt="Connect767 logo" style="display:block;width:42px;height:42px;border:0;margin:0 0 27px;" />' : '')
+            . '<div data-c767-email-title="1"><h1 style="margin:0 0 16px;color:#173e2d;font-family:Georgia,serif;font-size:25px;font-weight:700;line-height:1.23;">' . esc_html($heading) . '</h1></div>'
+            . '<div class="c767-email-content" style="font-size:15px;line-height:1.6;color:#172019;overflow-wrap:anywhere;">';
+    }
+
+    /** The listing-card colors also use solid cells for clients that strip gradients. */
+    public static function email_layout_close($args = [])
+    {
+        $footer_reason = trim((string) ($args['footer_reason'] ?? ''));
+        $footer_html = wp_kses_post((string) ($args['footer_html'] ?? ''));
+        $website_url = esc_url(self::frontend_url('/'));
+        return '</div></td></tr><tr>'
+            . '<td class="c767-email-stripe" align="right" bgcolor="#f8f5ef" style="padding-right:38px;border-right:1px solid #e3dccf;border-left:1px solid #e3dccf;">'
+            . '<table role="presentation" aria-hidden="true" width="132" cellspacing="0" cellpadding="0" border="0"><tr>'
+            . '<td width="44" height="4" bgcolor="#00834e" style="height:4px;font-size:0;line-height:0;background-image:linear-gradient(to right,#00834e,#49b587);">&nbsp;</td>'
+            . '<td width="44" height="4" bgcolor="#6fcea3" style="height:4px;font-size:0;line-height:0;background-image:linear-gradient(to right,#49b587,#6fcea3,#a7b88a);">&nbsp;</td>'
+            . '<td width="44" height="4" bgcolor="#f77b5a" style="height:4px;font-size:0;line-height:0;background-image:linear-gradient(to right,#a7b88a,#f77b5a);">&nbsp;</td>'
+            . '</tr></table></td></tr><tr>'
+            . '<td class="c767-email-footer" align="center" style="padding:26px 24px 0;font-size:12px;line-height:1.6;color:#5d675f;">'
+            . '<p style="margin:0 0 7px;color:#28503d;font-family:Georgia,serif;font-size:17px;font-weight:700;">Connect767</p>'
+            . ($footer_reason !== '' ? '<p style="margin:0 0 6px;">' . esc_html($footer_reason) . '</p>' : '')
+            . ($footer_html !== '' ? '<div style="margin:0 0 6px;">' . $footer_html . '</div>' : '')
+            . '<a href="' . $website_url . '" style="color:#006a46;text-decoration:underline;">connect767.com</a>'
+            . '</td></tr></table></td></tr></table></div>';
+    }
+
+    /** Render plain text or an HTML fragment in the shared email layout. */
     public static function branded_email_html($body, $subject = '', $args = [])
     {
         if (self::is_branded_email($body)) {
@@ -145,10 +182,8 @@ class C767_Notifications
             'heading' => '',
             'cta_url' => '',
             'cta_label' => 'Open Connect767',
-            'preheader' => '',
             'html' => false,
-            'footer_mark_as_text' => false,
-            'show_brand_label' => true,
+            'show_fallback_link' => true,
             'secondary_links' => [],
         ]);
         $plain_body = trim((string) $body);
@@ -176,11 +211,6 @@ class C767_Notifications
             $heading = $subject ?: 'Connect767 update';
         }
         $cta_url = $args['cta_url'] ? esc_url_raw($args['cta_url']) : self::first_url($plain_body);
-        $footer_mark = $args['footer_mark_as_text']
-            ? '<p style="margin:0 0 8px;font-size:15px;line-height:1.4;font-weight:700;color:#006a46;">Connect767</p>'
-            : '<p style="margin:0 0 8px;"><img src="' . esc_url(self::frontend_url('/connect767-favicon.png')) . '" alt="Connect767 C" width="34" height="34" style="display:inline-block;width:34px;height:34px;border:0;object-fit:contain;" /></p>';
-        $website_url = self::frontend_url('/');
-        $preheader = trim((string) $args['preheader']);
         $secondary_links = [];
         foreach ((array) $args['secondary_links'] as $label => $url) {
             $href = esc_url($url, ['https']);
@@ -189,29 +219,22 @@ class C767_Notifications
             }
         }
 
-        return '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#ffffff;font-family:Arial,sans-serif;color:#172019;">'
-            . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' . esc_html($preheader) . '</div>' : '')
-            . '<div style="max-width:620px;margin:0 auto;">'
-            . ($args['show_brand_label'] ? '<p style="margin:0 0 6px;padding-left:24px;color:#172019;font-size:12px;font-weight:700;">Connect767</p>' : '')
-            . '<div style="overflow:hidden;border:1px solid #ded7ca;border-radius:16px;background:#fffdf9;">'
-            . '<div data-c767-email-title="1" style="padding:13px 24px;background:#007a4d;">'
-            . '<h1 style="margin:0;font-family:Georgia,serif;font-size:28px;line-height:1.2;color:#ffffff;">' . esc_html($heading) . '</h1></div>'
-            . '<div style="padding:24px;">'
-            . '<div style="font-size:15px;line-height:1.65;color:#172019;">' . $content . '</div>'
+        return self::email_layout_open($heading, $args)
+            . $content
             . ($secondary_links ? '<p style="margin:14px 0 0;font-size:15px;line-height:1.6;">' . implode(' ', $secondary_links) . '</p>' : '')
-            . ($cta_url ? '<p style="margin:26px 0 0;"><a href="' . esc_url($cta_url) . '" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#006a46;color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;">' . esc_html($args['cta_label']) . ' &rarr;</a></p>' : '')
-            . ($cta_url ? '<p style="margin:20px 0 0;font-size:13px;line-height:1.6;color:#5d675f;">If the button does not open, copy this link into your browser:<br><a href="' . esc_url($cta_url) . '" style="color:#006a46;word-break:break-all;">' . esc_html($cta_url) . '</a></p>' : '')
-            . '</div></div>'
-            . '<div style="padding:22px 16px 0;text-align:center;">'
-            . $footer_mark
-            . '<p style="margin:0;font-size:12px;line-height:1.6;color:#5d675f;">The Connect767 Team &mdash; <a href="' . esc_url($website_url) . '" style="color:#006a46;text-decoration:none;">connect767.com</a></p>'
-            . '</div></div></div>';
+            . ($cta_url ? '<p style="margin:23px 0 0;"><a href="' . esc_url($cta_url) . '" style="color:#006a46;font-weight:700;text-decoration:underline;">' . esc_html($args['cta_label']) . '</a><span aria-hidden="true" style="color:#006a46;">&nbsp;&rarr;</span></p>' : '')
+            . ($cta_url && $args['show_fallback_link'] ? '<p style="margin:16px 0 0;font-size:13px;line-height:1.6;color:#5d675f;">If the link does not open, copy this address into your browser:<br><a href="' . esc_url($cta_url) . '" style="color:#006a46;word-break:break-all;">' . esc_html($cta_url) . '</a></p>' : '')
+            . self::email_layout_close($args);
     }
 
     /** Catch WordPress, WooCommerce extensions, and future plugin mail that bypasses the helpers below. */
     public static function brand_outgoing_mail($mail)
     {
         if (!is_array($mail) || empty($mail['message'])) {
+            return $mail;
+        }
+        $headers = $mail['headers'] ?? [];
+        if (self::is_branded_email($mail['message']) || self::has_email_content_type($headers, 'text/plain')) {
             return $mail;
         }
         if (self::is_woocommerce_email($mail['message'])) {
@@ -221,8 +244,8 @@ class C767_Notifications
             } else {
                 $mail['message'] = $style . $mail['message'];
             }
-        } elseif (!self::is_branded_email($mail['message'])) {
-            $is_html = self::has_html_content_type($mail['headers'] ?? []);
+        } else {
+            $is_html = self::has_email_content_type($headers, 'text/html');
             $mail['message'] = self::branded_email_html(
                 $mail['message'],
                 $mail['subject'] ?? '',
@@ -231,6 +254,68 @@ class C767_Notifications
             $mail['headers'] = self::html_email_headers($mail['headers'] ?? []);
         }
         return $mail;
+    }
+
+    private static function strip_email_brackets($text)
+    {
+        return preg_replace('~' . self::EMAIL_BRACKETS . '~i', '', $text) ?? $text;
+    }
+
+    private static function strip_email_body_brackets($message, $html)
+    {
+        $skip_markup = '';
+        if ($html) {
+            // Preserve tags (including quoted hrefs), CSS, scripts, and Outlook conditional comments.
+            $tag_attributes = '(?:[^<>"\']++|"[^"]*"|\'[^\']*\')*+';
+            $skip_markup = '(?:<!--.*?(?:-->|$)|<(?<raw_tag>style|script)(?=[\s/>])' . $tag_attributes
+                . '>.*?(?:</\k<raw_tag>\s*>|$)|<[a-z!/?]' . $tag_attributes . '>)(*SKIP)(*F)|';
+        }
+
+        // Percent-encode brackets in displayed URLs so links remain usable when copied.
+        $url = '(?<authority>https?://(?:\[[0-9a-f:.]+\]|[^\s/<>"\'\[\]?#]++))'
+            . '(?<path>(?:[^\s<>"\'\[\]]++|\[[^\s<>"\'\[\]]*\])*+)';
+        return preg_replace_callback(
+            '~' . $skip_markup . $url . '|' . self::EMAIL_BRACKETS . '~is',
+            static function ($match) {
+                if (empty($match['authority'])) {
+                    return '';
+                }
+                $path = preg_replace_callback(
+                    '~' . self::EMAIL_BRACKETS . '~i',
+                    static function ($bracket) {
+                        return isset($bracket['opening_square_bracket']) ? '%5B' : '%5D';
+                    },
+                    $match['path']
+                );
+                return $match['authority'] . ($path ?? $match['path']);
+            },
+            $message
+        ) ?? $message;
+    }
+
+    public static function remove_mail_brackets($mail)
+    {
+        if (!is_array($mail)) {
+            return $mail;
+        }
+        if (isset($mail['subject'])) {
+            $mail['subject'] = self::strip_email_brackets($mail['subject']);
+        }
+        if (empty($mail['message'])) {
+            return $mail;
+        }
+
+        $is_html = !self::has_email_content_type($mail['headers'] ?? [], 'text/plain');
+        $mail['message'] = self::strip_email_body_brackets($mail['message'], $is_html);
+        return $mail;
+    }
+
+    /** WooCommerce fills the text alternative after the wp_mail filters run. */
+    public static function remove_alternative_mail_brackets($mailer)
+    {
+        if ($mailer->AltBody !== '') {
+            $mailer->AltBody = self::strip_email_body_brackets($mailer->AltBody, false);
+        }
     }
 
     /** Bring native WooCommerce order and sales emails into the same palette and card treatment. */
@@ -242,20 +327,15 @@ class C767_Notifications
     /** Final-stage CSS also covers WooCommerce's newer email-improvement markup. */
     private static function woocommerce_email_css()
     {
-        return 'body,#wrapper,.email-wrapper{background:#ffffff!important;color:#172019!important;font-family:Arial,sans-serif!important;}'
-            . '#template_container,.email-container{max-width:620px!important;border:1px solid #ded7ca!important;border-radius:16px!important;background:#fffdf9!important;box-shadow:none!important;overflow:hidden!important;}'
-            . '#template_header,.email-header,.email-heading{background:#007a4d!important;border-radius:16px 16px 0 0!important;}'
-            . '#template_header h1,.email-header h1,.email-heading h1{margin:0!important;font-family:Georgia,serif!important;font-size:28px!important;line-height:1.2!important;color:#ffffff!important;}'
-            . '#body_content,#body_content_inner,.email-body,.email-content{background:#fffdf9!important;color:#172019!important;font-size:15px!important;line-height:1.65!important;}'
-            . '#body_content a,#template_footer a,.email-footer a{color:#006a46!important;}'
+        return 'body,#wrapper,.email-wrapper{background:#eee9df!important;color:#172019!important;font-family:Arial,sans-serif!important;}'
+            . '#template_container,.email-container{max-width:600px!important;border:1px solid #e3dccf!important;border-radius:0!important;background:#f8f5ef!important;box-shadow:none!important;}'
+            . '#template_header,.email-header,.email-heading{background:#f8f5ef!important;border-radius:0!important;}'
+            . '#template_header h1,.email-header h1,.email-heading h1{margin:0!important;font-family:Georgia,serif!important;font-size:25px!important;line-height:1.23!important;color:#173e2d!important;}'
+            . '#body_content,#body_content_inner,.email-body,.email-content{background:#f8f5ef!important;color:#172019!important;font-size:15px!important;line-height:1.6!important;}'
+            . '#body_content a,#template_footer a,.email-footer a,.c767-email-footer a{color:#006a46!important;}'
             . '#body_content h2,#body_content h3,.email-body h2,.email-body h3{font-family:Georgia,serif!important;color:#111a14!important;}'
             . '.button,a.button,.email-button{background:#006a46!important;border-radius:999px!important;color:#ffffff!important;font-weight:700!important;}'
             . '#template_footer,.email-footer{color:#5d675f!important;text-align:center!important;}';
-    }
-
-    public static function woocommerce_email_footer_text($text)
-    {
-        return 'The Connect767 Team — connect767.com';
     }
 
     private static function directory_mail_from()
@@ -850,7 +930,7 @@ class C767_Notifications
 
         // Businesses generate their admin notice when they submit a listing.
         if (!$is_business) {
-            $admin_subject = sprintf('[Connect767] New customer account — %s', $user->user_email);
+            $admin_subject = sprintf('Connect767 — New customer account — %s', $user->user_email);
             $admin_body = sprintf(
                 "Name: %s\nEmail: %s\nAccount type: Customer\nRegistered: %s\n\nView user: %s",
                 $user->display_name ?: $user->user_login,
@@ -897,27 +977,36 @@ class C767_Notifications
         ]);
     }
 
-    // ---------- Listing submitted (pending review) ----------
+    // ---------- Listing submitted ----------
 
     public static function on_listing_submitted($post_id, $user_id, $tier)
     {
         $post = get_post($post_id);
-        if (!$post || $post->post_type !== 'listing' || $post->post_status !== 'pending') {
+        if (!$post || $post->post_type !== 'listing' || !in_array($post->post_status, ['pending', 'publish'], true)) {
             return;
         }
         self::clear_profile_completion_reminders($user_id);
         $user = get_userdata($user_id);
 
-        // Admin: something is waiting in the review queue.
-        $admin_subject = sprintf('Connect767 — New listing submitted for review — %s', $post->post_title);
-        $review_url = admin_url('admin.php?page=connect767-review-listings');
-        $admin_body = sprintf(
-            "Business: %s\nTier: %s\nSubmitted by: %s\n\nReview it here: %s",
-            $post->post_title,
-            $tier,
-            $user ? $user->user_email : 'Unknown',
-            $review_url
+        $is_published = $post->post_status === 'publish';
+        $admin_subject = sprintf(
+            $is_published ? 'Connect767 — New listing submitted and published — %s' : 'Connect767 — New listing submitted for review — %s',
+            $post->post_title
         );
+        $listing_admin_url = $is_published
+            ? admin_url('post.php?post=' . (int) $post_id . '&action=edit')
+            : admin_url('admin.php?page=connect767-review-listings');
+        $submitter = $user && is_email($user->user_email)
+            ? '<a href="' . esc_url('mailto:' . $user->user_email) . '" style="color:#006a46;text-decoration:underline;">' . esc_html($user->user_email) . '</a>'
+            : 'Unknown';
+        $admin_body = '<p style="margin:0 0 12px;">Hello,</p>'
+            . '<p style="margin:0 0 23px;"><strong>' . esc_html($post->post_title) . '</strong> '
+            . ($is_published ? 'was submitted and is now live in the Connect767 directory.' : 'was submitted and is awaiting review.')
+            . '</p><h2 style="margin:0 0 8px;font-size:15px;color:#173e2d;">Listing details</h2>'
+            . '<p style="margin:0;line-height:1.75;"><strong>Business</strong> &nbsp; ' . esc_html($post->post_title)
+            . '<br><strong>Tier</strong> &nbsp; ' . esc_html($tier)
+            . '<br><strong>Status</strong> &nbsp; ' . ($is_published ? 'Published' : 'Awaiting review')
+            . '<br><strong>Submitted by</strong> &nbsp; ' . $submitter . '</p>';
         $admin_headers = self::reply_to($user ? $user->user_email : '');
         foreach (self::listing_notification_recipients() as $recipient) {
             // The unique option name claims this delivery across concurrent payment callbacks.
@@ -926,16 +1015,20 @@ class C767_Notifications
                 continue;
             }
             if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, $admin_headers, [
-                'cta_url' => $review_url,
-                'show_brand_label' => false,
+                'heading' => $is_published ? 'New listing published' : 'New listing awaiting review',
+                'html' => true,
+                'cta_url' => $listing_admin_url,
+                'cta_label' => $is_published ? 'Manage listing' : 'Review listings',
+                'show_fallback_link' => false,
+                'footer_reason' => 'You’re receiving this email because you receive Connect767 listing notifications.',
             ])) {
                 delete_option($delivery_key);
                 error_log('Connect767 listing review notice could not be sent for listing ' . $post_id . '.');
             }
         }
 
-        // Submitter: confirmation their listing is in the queue.
-        if ($user) {
+        // The publication hook already sends the owner their live listing.
+        if ($user && !$is_published) {
             $owner_subject = sprintf('We received your listing — %s', $post->post_title);
             $owner_body = sprintf(
                 "Hi %s,\n\nThanks for submitting \"%s\" (%s tier) to %s. It's now waiting for a quick review before it goes live in the directory — we'll let you know as soon as that's done.\n\nYou can check its status any time from your dashboard:\n%s",
@@ -989,7 +1082,7 @@ class C767_Notifications
 
         $subject = sprintf('Your Connect767 listing has been approved — %s', $post->post_title);
         $body = sprintf(
-            "Hi %s,\n\nGood news — the website administrator approved \"%s\" and it is now live in the Connect767 directory.\n\nView your live listing:\n%s\n\nYou can update and manage it any time from your dashboard:\n%s\n\nThank you for being part of Connect767.",
+            "Hi %s,\n\nGood news — \"%s\" has been approved and is now live in the Connect767 directory.\n\nView your live listing:\n%s\n\nYou can update and manage it any time from your dashboard:\n%s\n\nThank you for being part of Connect767.",
             $owner->display_name ?: $owner->user_login,
             $post->post_title,
             self::frontend_url('/listings/' . $post->post_name),
@@ -1050,7 +1143,7 @@ class C767_Notifications
         }
 
         // Admin: payment for an existing listing.
-        $admin_subject = sprintf('[Connect767] %s payment confirmed — %s', $tier, $post->post_title);
+        $admin_subject = sprintf('Connect767 — %s payment confirmed — %s', $tier, $post->post_title);
         $admin_body = sprintf(
             "Listing: %s\nTier: %s\nOwner: %s\n\nView in wp-admin: %s",
             $post->post_title,
@@ -1097,7 +1190,7 @@ class C767_Notifications
 
         $amount_cents = (int) get_post_meta($booking_id, 'owner_payout_amount_cents', true);
         $method = (string) get_post_meta($booking_id, 'owner_payout_method', true);
-        $subject = sprintf('[Connect767] Cash-out request — %s', $listing->post_title);
+        $subject = sprintf('Connect767 — Cash-out request — %s', $listing->post_title);
         $body = sprintf(
             "Listing: %s\nOwner: %s\nOwner email: %s\nPayout amount: $%s USD\nPayout method: %s\nBooking ID: %d\n\nVerify the saved destination and process this payout from the Connect767 payment account.\n\nOpen booking: %s",
             $listing->post_title,
@@ -1187,7 +1280,7 @@ class C767_Notifications
 
         self::send_directory_mail(
             get_option('admin_email'),
-            sprintf('[Connect767] Paid storefront order #%d — %s', $order_id, $product->post_title),
+            sprintf('Connect767 — Paid storefront order #%d — %s', $order_id, $product->post_title),
             sprintf(
                 "Listing: %s\nOwner: %s\nGross: $%s USD\nConnect767 fee retained: $%s USD\nOwner payout due: $%s USD\n\nManage storefront payouts:\n%s",
                 $listing->post_title,

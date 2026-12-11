@@ -31,12 +31,22 @@ class C767_WooCommerce
     const STORE_AVAILABILITY_META = '_c767_store_availability';
     const SHOP_CACHE_VERSION_OPTION = 'c767_shop_cache_version';
     const SHOP_CACHE_TTL = 300;
+    private const EMAIL_ORDER_DETAILS_TEMPLATES = [
+        'emails/email-order-details.php' => false,
+        'emails/plain/email-order-details.php' => true,
+    ];
+
+    private static $email_order_details_buffers = [];
 
     public static function init()
     {
         if (!class_exists('WooCommerce')) {
             return;
         }
+
+        add_filter('wc_get_template', [__CLASS__, 'branded_email_template'], 20, 2);
+        add_action('woocommerce_before_template_part', [__CLASS__, 'start_email_order_details'], PHP_INT_MAX, 4);
+        add_action('woocommerce_after_template_part', [__CLASS__, 'finish_email_order_details'], PHP_INT_MIN);
 
         add_action('woocommerce_before_order_object_save', [__CLASS__, 'hold_unverified_shipping'], 20);
         add_action('woocommerce_before_pay_action', [__CLASS__, 'validate_order_pay_address']);
@@ -76,6 +86,65 @@ class C767_WooCommerce
         add_action('woocommerce_order_status_changed', [__CLASS__, 'link_paid_hosted_order'], 10, 4);
 
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
+    }
+
+    /** Use the common layout while WooCommerce renders the native message body. */
+    public static function branded_email_template($template, $template_name)
+    {
+        if (!in_array($template_name, ['emails/email-header.php', 'emails/email-footer.php'], true)
+            || !is_callable(['C767_Notifications', 'email_layout_open'])
+            || !is_callable(['C767_Notifications', 'email_layout_close'])
+        ) {
+            return $template;
+        }
+
+        $base = C767_PLUGIN_DIR . 'templates/woocommerce/';
+        if (!is_readable($base . 'emails/email-header.php') || !is_readable($base . 'emails/email-footer.php')) {
+            return $template;
+        }
+
+        return $base . $template_name;
+    }
+
+    /** Format just the date in WooCommerce's native order heading. */
+    public static function start_email_order_details($template_name, $template_path, $located, $args)
+    {
+        if (!isset(self::EMAIL_ORDER_DETAILS_TEMPLATES[$template_name])) {
+            return;
+        }
+
+        $order = $args['order'] ?? null;
+        $date = $order instanceof WC_Order ? $order->get_date_created() : null;
+        if (!$date) {
+            self::$email_order_details_buffers[] = null;
+            return;
+        }
+
+        $formatted_date = wc_format_datetime($date, 'm/d/Y');
+        if (self::EMAIL_ORDER_DETAILS_TEMPLATES[$template_name]) {
+            $number = preg_quote((string) $order->get_order_number(), '~');
+            $old_date = preg_quote(wc_format_datetime($date), '~');
+            $pattern = '~^([^\r\n]*' . $number . '\]?) \(' . $old_date . '\)(?=\r?$)~imu';
+            $replacement = '${1} — ' . $formatted_date;
+        } else {
+            $timestamp = preg_quote($date->format('c'), '~');
+            $pattern = '~ \((<time datetime="' . $timestamp . '">)[^<]*(</time>)\)~i';
+            $replacement = ' — ${1}' . $formatted_date . '${2}';
+        }
+
+        ob_start(static function ($output) use ($pattern, $replacement) {
+            return preg_replace($pattern, $replacement, $output, 1) ?? $output;
+        });
+        self::$email_order_details_buffers[] = ob_get_level();
+    }
+
+    public static function finish_email_order_details($template_name)
+    {
+        if (isset(self::EMAIL_ORDER_DETAILS_TEMPLATES[$template_name])
+            && array_pop(self::$email_order_details_buffers) === ob_get_level()
+        ) {
+            ob_end_flush();
+        }
     }
 
     public static function invalidate_shop_cache()

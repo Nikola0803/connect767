@@ -1,9 +1,7 @@
 <?php
 /**
- * Moderation queue for listings submitted through the Add Listing wizard
- * (they land as `pending` — see class-rest-listings.php). Lets an admin
- * see what's waiting and Approve (publish) or Reject (trash) without
- * having to know WordPress's default post-status filters exist.
+ * Manage listings that still require a manual decision. Completed new
+ * submissions publish automatically through class-rest-listings.php.
  */
 
 if (!defined('ABSPATH')) {

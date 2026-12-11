@@ -101,7 +101,7 @@ class C767_REST_Product_Quotes
 
         $user = get_user_by('id', get_current_user_id());
         $to = get_option('admin_email');
-        $subject = sprintf('[Connect767] New custom product order — %s x%d', $product_type ?: 'product', $quantity);
+        $subject = sprintf('Connect767 — New custom product order — %s x%d', $product_type ?: 'product', $quantity);
         $body = sprintf(
             "Product: %s\nQuantity: %d\nContact: %s\nSubmitted by: %s\n\nView in wp-admin: %s",
             $product_type ?: 'Custom product',

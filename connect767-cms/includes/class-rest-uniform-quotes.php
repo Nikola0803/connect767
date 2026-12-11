@@ -56,9 +56,7 @@ class C767_REST_Uniform_Quotes
     }
 
     /**
-     * Customer-facing confirmation for a newly submitted quote request.
-     * Kept separate from the general notification shell because quote mail
-     * benefits from a scannable request reference and order summary.
+     * Quote request and official quote details inside the shared email shell.
      */
     public static function customer_quote_request_email_html($args = [])
     {
@@ -82,6 +80,7 @@ class C767_REST_Uniform_Quotes
             'next_steps' => null,
             'cta_label' => 'Return to Uniform Studio',
             'footer_reason' => 'You received this email because you requested an official uniform quote from Connect767.',
+            'preheader' => 'Your Connect767 uniform quote request has been received.',
         ]);
 
         $customer_name = trim((string) $args['customer_name']) ?: 'there';
@@ -92,10 +91,7 @@ class C767_REST_Uniform_Quotes
         $sport = ucwords(str_replace(['-', '_'], ' ', $sport));
         $template = trim((string) $args['template']) ?: 'Custom design';
         $club = trim((string) $args['club']);
-        $studio_url = esc_url((string) $args['studio_url']);
-        $logo_url = esc_url((string) $args['logo_url']);
-        $website_url = esc_url(c767_frontend_url('/'));
-        $support_url = 'mailto:support@connect767.com';
+        $studio_url = (string) $args['studio_url'];
         $heading = trim((string) $args['heading']) ?: 'Connect767 uniform quote';
         $greeting = $args['greeting'] === null
             ? 'Hi ' . $customer_name . ','
@@ -129,59 +125,43 @@ class C767_REST_Uniform_Quotes
 
         $summary_html = '';
         foreach ($summary_rows as $index => $row) {
-            $border = $index === count($summary_rows) - 1 ? '' : 'border-bottom:1px solid #d9dee3;';
+            $border = $index === count($summary_rows) - 1 ? '' : 'border-bottom:1px solid #ded7ca;';
             $summary_html .= '<tr>'
-                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;color:#5c6670;">' . esc_html($row[0]) . '</td>'
-                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;font-weight:700;color:#101820;text-align:right;">' . esc_html($row[1]) . '</td>'
+                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;color:#526159;">' . esc_html($row[0]) . '</td>'
+                . '<td style="padding:11px 14px;' . $border . 'font-size:13px;font-weight:700;color:#172019;text-align:right;overflow-wrap:anywhere;">' . esc_html($row[1]) . '</td>'
                 . '</tr>';
         }
 
         $next_steps_html = '';
         foreach ($next_steps as $index => $step) {
             $margin = $index === count($next_steps) - 1 ? '0' : '0 0 7px';
-            $next_steps_html .= '<p style="margin:' . $margin . ';font-size:14px;line-height:1.55;color:#26313a;"><strong>' . ($index + 1) . '.</strong> ' . esc_html($step) . '</p>';
+            $next_steps_html .= '<p style="margin:' . $margin . ';font-size:14px;line-height:1.55;color:#26372d;"><strong style="color:#006a46;">' . ($index + 1) . '.</strong> ' . esc_html($step) . '</p>';
         }
 
-        return '<div data-c767-email="1" style="margin:0;padding:26px 12px;background:#dfe4ea;font-family:Arial,Helvetica,sans-serif;color:#101820;">'
-            . '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Your Connect767 uniform quote request has been received.</div>'
-            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;"><tr><td align="center">'
-            . '<table role="presentation" width="560" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:560px;border-collapse:collapse;background:#ffffff;">'
-            . '<tr><td style="padding:10px;">'
-            . '<div style="padding:26px 20px;border-radius:10px;background:#e9edf1;text-align:center;">'
-            . ($logo_url !== '' ? '<img src="' . $logo_url . '" width="58" height="58" alt="Connect767" style="display:inline-block;width:58px;height:58px;border:0;object-fit:contain;vertical-align:middle;" />' : '')
-            . '<div style="margin-top:8px;font-family:Georgia,Times New Roman,serif;font-size:28px;line-height:1.1;font-weight:700;color:#0b2418;">Connect767</div>'
-            . '<div style="margin-top:5px;font-size:10px;line-height:1.4;font-weight:700;letter-spacing:2px;color:#007a4d;">CUSTOM UNIFORMS</div>'
-            . '</div></td></tr>'
-            . '<tr><td style="padding:18px 36px 8px;">'
-            . '<h1 style="margin:0 0 12px;font-family:Georgia,Times New Roman,serif;font-size:24px;line-height:1.25;color:#101820;">' . esc_html($heading) . '</h1>'
-            . ($greeting !== '' ? '<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#26313a;">' . esc_html($greeting) . '</p>' : '')
-            . ($intro !== '' ? '<p style="margin:0;font-size:15px;line-height:1.6;color:#26313a;">' . esc_html($intro) . '</p>' : '')
-            . ($attachment_note !== '' ? '<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">' . esc_html($attachment_note) . '</p>' : '')
-            . '</td></tr>'
-            . '<tr><td style="padding:16px 10px 0;">'
-            . '<div style="padding:17px;border-radius:9px;background:#e9edf1;text-align:center;">'
-            . '<div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#5c6670;">' . esc_html($reference_label) . '</div>'
-            . '<div style="margin-top:7px;padding:12px 16px;border-radius:7px;background:#ffffff;font-family:Georgia,Times New Roman,serif;font-size:23px;font-weight:700;letter-spacing:2px;color:#006a46;">' . esc_html($reference) . '</div>'
-            . '</div></td></tr>'
-            . '<tr><td style="padding:18px 36px 0;">'
-            . '<h2 style="margin:0 0 10px;font-size:15px;line-height:1.4;color:#101820;">' . esc_html($summary_heading) . '</h2>'
-            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border:1px solid #d9dee3;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;background:#f9fafb;">' . $summary_html . '</table>'
-            . '</td></tr>'
-            . '<tr><td style="padding:20px 36px 0;">'
-            . ($next_steps_heading !== '' && $next_steps_html !== '' ? '<h2 style="margin:0 0 8px;font-size:15px;line-height:1.4;color:#101820;">' . esc_html($next_steps_heading) . '</h2>' : '')
+        $body = ($greeting !== '' ? '<p style="margin:0 0 12px;">' . esc_html($greeting) . '</p>' : '')
+            . ($intro !== '' ? '<p style="margin:0;">' . esc_html($intro) . '</p>' : '')
+            . ($attachment_note !== '' ? '<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#526159;">' . esc_html($attachment_note) . '</p>' : '')
+            . '<div style="margin:20px 0;padding:13px 16px;border:1px solid #ded7ca;border-radius:8px;background:#f7f3eb;text-align:center;">'
+            . '<div style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:#526159;">' . esc_html($reference_label) . '</div>'
+            . '<div style="margin-top:4px;font-family:Georgia,serif;font-size:23px;line-height:1.35;font-weight:700;letter-spacing:1px;color:#006a46;overflow-wrap:anywhere;">' . esc_html($reference) . '</div>'
+            . '</div>'
+            . '<h2 style="margin:0 0 10px;font-size:15px;line-height:1.4;color:#172019;">' . esc_html($summary_heading) . '</h2>'
+            . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:0 0 20px;border:1px solid #ded7ca;border-radius:8px;border-collapse:separate;border-spacing:0;background:#fffdf9;">' . $summary_html . '</table>'
+            . ($next_steps_heading !== '' && $next_steps_html !== '' ? '<h2 style="margin:0 0 8px;font-size:15px;line-height:1.4;color:#172019;">' . esc_html($next_steps_heading) . '</h2>' : '')
             . $next_steps_html
-            . ($studio_url !== '' ? '<p style="margin:20px 0 0;"><a href="' . $studio_url . '" style="display:inline-block;padding:12px 20px;border-radius:7px;background:#006a46;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">' . esc_html($cta_label) . '</a></p>' : '')
-            . '<p style="margin:18px 0 0;font-size:13px;line-height:1.55;color:#5c6670;">Questions? Reply to this email or contact <a href="' . esc_url($support_url) . '" style="color:#006a46;">support@connect767.com</a>.</p>'
-            . '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#26313a;">Regards,<br><strong>The Connect767 Team</strong></p>'
-            . '</td></tr>'
-            . '<tr><td style="padding:24px 10px 10px;">'
-            . '<div style="padding:18px 24px;border-radius:9px;background:#e9edf1;text-align:left;">'
-            . ($footer_reason !== '' ? '<p style="margin:0 0 7px;font-size:11px;line-height:1.5;color:#5c6670;">' . esc_html($footer_reason) . '</p>' : '')
-            . '<p style="margin:0 0 12px;font-size:11px;line-height:1.5;color:#5c6670;">Need help? <a href="' . esc_url($support_url) . '" style="color:#006a46;">Email support</a> &nbsp;|&nbsp; <a href="' . $website_url . '" style="color:#006a46;">Visit Connect767</a></p>'
-            . '<div style="font-family:Georgia,Times New Roman,serif;font-size:20px;font-weight:700;color:#6d7781;">Connect767</div>'
-            . '<p style="margin:10px 0 0;font-size:10px;line-height:1.5;color:#6d7781;">&copy; ' . esc_html(wp_date('Y')) . ' Connect767. All rights reserved.</p>'
-            . '</div></td></tr>'
-            . '</table></td></tr></table></div>';
+            . '<p style="margin:18px 0 0;font-size:13px;line-height:1.55;color:#526159;">Questions? Reply to this email or contact <a href="mailto:support@connect767.com" style="color:#006a46;">support@connect767.com</a>.</p>'
+            . '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#26372d;">Regards,<br><strong>The Connect767 Team</strong></p>';
+
+        return C767_Notifications::branded_email_html($body, $heading, [
+            'html' => true,
+            'heading' => $heading,
+            'logo_url' => $args['logo_url'],
+            'cta_url' => $studio_url,
+            'cta_label' => $cta_label,
+            'footer_reason' => $footer_reason,
+            'preheader' => $args['preheader'],
+            'show_fallback_link' => false,
+        ]);
     }
 
     private static function pdf_ascii($value)
@@ -579,10 +559,10 @@ class C767_REST_Uniform_Quotes
                     ],
                     'cta_label' => 'Open Uniform Studio',
                     'footer_reason' => 'You received this email because an official Connect767 uniform quote was generated for review.',
+                    'preheader' => 'The official Connect767 quote PDF is attached.',
                 ]),
                 $headers,
                 [
-                    'preheader' => 'The official Connect767 quote PDF is attached.',
                     'attachments' => [$pdf['path']],
                 ]
             );
@@ -714,7 +694,7 @@ class C767_REST_Uniform_Quotes
             $to = sanitize_email(get_option('admin_email'));
         }
         $subject = sprintf(
-            '[Connect767] Uniform quote — %s — %d design%s / %d kits',
+            'Connect767 — Uniform quote — %s — %d design%s / %d kits',
             $contact['club'] !== '' ? $contact['club'] : ($contact['name'] !== '' ? $contact['name'] : 'New request'),
             count($quote_designs),
             count($quote_designs) === 1 ? '' : 's',

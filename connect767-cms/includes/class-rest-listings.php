@@ -1,9 +1,8 @@
 <?php
 /**
  * POST /connect767/v1/listings — authenticated write endpoint for
- * src/pages/AddListingPage.jsx. Creates the listing as `pending` rather
- * than writing directly to wp/v2/listing, so submissions go through
- * moderation before appearing in the public directory.
+ * src/pages/AddListingPage.jsx. A new listing stays private until contact
+ * visibility and booking settings are saved and any required fee is paid.
  */
 
 if (!defined('ABSPATH')) {
@@ -13,6 +12,7 @@ if (!defined('ABSPATH')) {
 class C767_REST_Listings
 {
     const NAMESPACE_ = 'connect767/v1';
+    private const SUBMISSION_SETUP_META = '_c767_listing_submission_setup';
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
@@ -420,6 +420,7 @@ class C767_REST_Listings
             wp_update_post(['ID' => $post_id, 'post_status' => 'draft']);
         } elseif (!$wants_classified && $post->post_status === 'draft') {
             wp_update_post(['ID' => $post_id, 'post_status' => 'pending']);
+            self::publish_completed_submission($post_id);
         }
 
         return rest_ensure_response([
@@ -566,8 +567,15 @@ class C767_REST_Listings
         update_post_meta($post_id, '_booking_payout_method', $payout['method']);
         update_post_meta($post_id, '_booking_payout_details', $encrypted_payout);
 
+        if (get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'awaiting_booking_settings') {
+            update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'ready', 'awaiting_booking_settings');
+        }
+        $listing_status = self::publish_completed_submission($post_id) ?? get_post_status($post_id);
+
         return rest_ensure_response([
             'id' => $post_id,
+            'listingStatus' => $listing_status,
+            'slug' => $listing_status === 'publish' ? get_post_field('post_name', $post_id) : '',
             'bookingEnabled' => $enabled,
             'hideContactInfo' => $hide_contact_info,
             'bookingType' => $booking_type,
@@ -1033,17 +1041,72 @@ class C767_REST_Listings
         }
         self::sync_user_profile_photo($post_id, $user->ID);
 
-        if ($tier !== 'Classified') {
-            do_action('c767_listing_submitted', $post_id, $user->ID, $tier);
-        }
+        update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
 
         return rest_ensure_response([
             'id' => $post_id,
             'status' => $post_status,
             'message' => $tier === 'Classified'
                 ? 'Your Classified listing is saved as a private draft until payment is verified.'
-                : 'Your listing was submitted and is awaiting review.',
+                : 'Your listing was saved and will publish once setup is complete.',
         ]);
+    }
+
+    /**
+     * Publish a new submission after the wizard has saved its booking settings.
+     * Returns null for existing listings handled by the legacy payment flow.
+     */
+    public static function publish_completed_submission($post_id)
+    {
+        $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
+        if ($setup === '' || $setup === 'finished') {
+            return null;
+        }
+        if ($setup !== 'ready') {
+            return get_post_status($post_id);
+        }
+
+        // Serialize the two paths that can finish a paid new submission.
+        $lock = 'c767_listing_publication_' . $post_id;
+        if (!add_option($lock, '1', '', false)) {
+            return get_post_status($post_id);
+        }
+        try {
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
+            $post = get_post($post_id);
+            $status = $post ? $post->post_status : false;
+            if (
+                !$post
+                || $post->post_type !== 'listing'
+                || !in_array($status, ['pending', 'draft'], true)
+                || get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) !== 'ready'
+            ) {
+                return $status;
+            }
+
+            $tier = get_post_meta($post_id, 'tier', true);
+            if ($tier === 'Classified' && get_post_meta($post_id, 'payment_status', true) !== 'paid') {
+                return $status;
+            }
+
+            $published = wp_update_post(['ID' => $post_id, 'post_status' => 'publish'], true);
+            $status = get_post_status($post_id);
+            if (is_wp_error($published) || $status !== 'publish') {
+                error_log('Connect767 could not publish listing ' . $post_id . ' automatically.');
+                if ($status === 'draft') {
+                    wp_update_post(['ID' => $post_id, 'post_status' => 'pending'], true);
+                    $status = get_post_status($post_id);
+                }
+            }
+            if (in_array($status, ['publish', 'pending'], true)) {
+                update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'finished');
+                do_action('c767_listing_submitted', $post_id, (int) $post->post_author, $tier);
+            }
+            return $status;
+        } finally {
+            delete_option($lock);
+        }
     }
 
     /**
