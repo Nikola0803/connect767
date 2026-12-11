@@ -85,9 +85,9 @@ describe("Customer booking management", () => {
     expect(await screen.findByRole("heading", { name: "Island consulting" })).toBeInTheDocument();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(/^\/my-bookings$/);
     expect(getCustomerBooking).toHaveBeenCalledWith("23", "guest-capability");
+    expect(await screen.findByText("Verified")).toBeInTheDocument();
     expect(getCustomerBookingNotifications).toHaveBeenCalledWith(23, "guest-capability");
     expect(getCustomerBookings).not.toHaveBeenCalled();
-    expect(await screen.findByText("Verified")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Connect767 in-app" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Cancel reminder/ }));
     expect(await screen.findByText("Reminder canceled.")).toBeInTheDocument();
