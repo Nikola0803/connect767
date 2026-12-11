@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  contactEmailForNextStep,
   hasCompleteListingLocation,
   listingLocationFields,
   listingLocationParts,
   listingLocationValue,
   listingSubmissionConfirmation,
   missingBusinessRequiredFieldIds,
+  prefillListingFromAccount,
   savedBookingSelection,
   savedIndustrySelection,
   savedSellProductsSelection,
@@ -27,17 +27,25 @@ describe("listing submission confirmation", () => {
   });
 });
 
-describe("contactEmailForNextStep", () => {
-  it("copies the new account email into a blank contact email", () => {
-    expect(contactEmailForNextStep("", "owner@example.com", "")).toBe("owner@example.com");
+describe("prefillListingFromAccount", () => {
+  const account = { name: " Jordan Example ", email: " owner@example.com " };
+
+  it("fills a blank listing name and contact email from the account", () => {
+    expect(prefillListingFromAccount({ businessName: "", email: " ", tier: "free" }, account)).toEqual({
+      businessName: "Jordan Example", email: "owner@example.com", tier: "free",
+    });
   });
 
-  it("uses the authenticated account email when no new account is being created", () => {
-    expect(contactEmailForNextStep("", "", "member@example.com")).toBe("member@example.com");
+  it("keeps the edited listing name and fills a blank contact email", () => {
+    expect(prefillListingFromAccount({ businessName: "Island Design", email: "" }, account)).toEqual({
+      businessName: "Island Design", email: "owner@example.com",
+    });
   });
 
-  it("preserves an explicitly entered contact email", () => {
-    expect(contactEmailForNextStep("contact@example.com", "owner@example.com", "member@example.com")).toBe("contact@example.com");
+  it("keeps the saved contact email and fills a blank listing name", () => {
+    expect(prefillListingFromAccount({ businessName: "", email: "contact@example.com" }, account)).toEqual({
+      businessName: "Jordan Example", email: "contact@example.com",
+    });
   });
 });
 

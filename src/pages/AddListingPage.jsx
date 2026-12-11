@@ -43,6 +43,11 @@ import { register } from "../lib/authClient";
 import { useAuth } from "../hooks/useAuth";
 import { imageCropStyle } from "../lib/imagePosition";
 import {
+  LISTING_SOCIAL_LINK_PREFIXES,
+  listingSocialInputValue,
+  normalizeListingSocialLink,
+} from "../lib/listingSocialLinks";
+import {
   coverPhotoDimensionError,
   coverPhotoFileError,
   readImageDimensions,
@@ -74,6 +79,16 @@ const steps = [
 ];
 
 const priceChoices = ["$", "$$", "$$$"];
+const socialPlatformLabels = {
+  instagram: "Instagram",
+  facebook: "Facebook",
+  youtube: "YouTube",
+  twitter: "X / Twitter",
+};
+const socialPlatforms = Object.keys(socialPlatformLabels);
+const socialInputValues = (contact) => Object.fromEntries(
+  socialPlatforms.map((platform) => [platform, listingSocialInputValue(platform, contact?.[platform])]),
+);
 const hasValidRequiredYears = (value) => /^\d+$/.test(String(value)) && Number(value) <= 80;
 const requiresDegreeType = (form) => Boolean(String(form.education ?? "").trim());
 const isDegreeTypeMissing = (form) => requiresDegreeType(form) && !String(form.degreeType ?? "").trim();
@@ -147,9 +162,12 @@ export function missingBusinessRequiredFieldIds(form) {
 }
 const hasValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value).trim());
 
-export function contactEmailForNextStep(formEmail, accountEmail, authenticatedEmail) {
-  if (String(formEmail || "").trim()) return formEmail;
-  return String(accountEmail || authenticatedEmail || "").trim();
+export function prefillListingFromAccount(form, account) {
+  return {
+    ...form,
+    businessName: form.businessName?.trim() ? form.businessName : String(account.name || "").trim(),
+    email: form.email?.trim() ? form.email : String(account.email || "").trim(),
+  };
 }
 
 export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, paymentStatus }) {
@@ -288,7 +306,7 @@ const demoForm = {
   phone: "+1 (767) 555-0148",
   email: "hello@jameslocalfruits.dm",
   website: "jameslocalfruits.dm",
-  instagram: "instagram.com/jameslocalfruits",
+  instagram: "jameslocalfruits",
   photoPreview: "/uploads/hero.webp",
 };
 
@@ -544,6 +562,26 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
   );
 }
 
+function SocialHandleInput({ prefix, value, ...props }) {
+  const text = value ?? "";
+  const showPrefix = !/[:/]/.test(text);
+  const visiblePrefix = text.startsWith("@") ? prefix.replace(/@$/, "") : prefix;
+  return (
+    <div className={`flex min-w-0 items-center rounded-lg border bg-background-50 transition-colors focus-within:border-primary-400 ${props["aria-invalid"] ? "border-red-500 ring-4 ring-red-100" : "border-background-300"}`}>
+      {showPrefix && <span aria-hidden="true" className="shrink-0 pl-3.5 text-sm text-foreground-500 sm:pl-4">{visiblePrefix}</span>}
+      <Input
+        {...props}
+        value={text}
+        placeholder="username"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        className={`!border-0 !bg-transparent !shadow-none !ring-0 ${showPrefix ? "!pl-1" : ""}`}
+      />
+    </div>
+  );
+}
+
 export default function AddListingPage() {
   const navigate = useNavigate();
   const { slug: editSlug } = useParams();
@@ -596,6 +634,7 @@ export default function AddListingPage() {
   const [coverPhotoError, setCoverPhotoError] = useState("");
   const [listingId, setListingId] = useState(null);
   const [savedTier, setSavedTier] = useState(null);
+  const [savedContact, setSavedContact] = useState(null);
   const [loadingExisting, setLoadingExisting] = useState(isEditing);
   const [loadError, setLoadError] = useState(null);
   // Set once a Classified submission successfully creates the (unpaid)
@@ -606,6 +645,13 @@ export default function AddListingPage() {
   const [listingResult, setListingResult] = useState(null);
   const [paymentResult, setPaymentResult] = useState(null);
   const listingStarted = useRef(false);
+  const socialLinks = Object.fromEntries(socialPlatforms.map((platform) => {
+    const value = form[platform];
+    const saved = savedContact?.[platform];
+    const retainedLegacyLink = value === saved && /^https?:\/\//i.test(saved);
+    return [platform, normalizeListingSocialLink(platform, value) ?? (retainedLegacyLink ? saved : null)];
+  }));
+  const invalidSocialPlatforms = socialPlatforms.filter((platform) => socialLinks[platform] === null);
 
   const noteListingStarted = () => {
     if (isEditing || listingStarted.current) return;
@@ -636,6 +682,7 @@ export default function AddListingPage() {
           return;
         }
         setListingId(data.id);
+        setSavedContact(data.contact);
         const savedSellProducts = savedSellProductsSelection(data, ownedListings || []);
         const savedBookingEnabled = savedBookingSelection(data, ownedListings || []);
         const savedIndustry = savedIndustrySelection(data, ownedListings || []);
@@ -661,10 +708,7 @@ export default function AddListingPage() {
           phone: data.contact?.phone || "",
           email: data.contact?.email || "",
           website: data.contact?.website || "",
-          instagram: data.contact?.instagram || "",
-          facebook: data.contact?.facebook || "",
-          youtube: data.contact?.youtube || "",
-          twitter: data.contact?.twitter || "",
+          ...socialInputValues(data.contact),
           whatsapp: data.contact?.whatsapp || "",
           logoPreview: data.logo || "",
           logoPosition: data.logoPosition || "center",
@@ -696,6 +740,10 @@ export default function AddListingPage() {
         getBookingSettings(data.id)
           .then((settings) => {
             if (cancelled) return;
+            const contact = Object.fromEntries(socialPlatforms.map((platform) => [
+              platform, settings[platform] ?? data.contact?.[platform],
+            ]));
+            setSavedContact(contact);
             setForm((f) => ({
               ...f,
               bookingEnabled: Boolean(settings.bookingEnabled),
@@ -703,10 +751,7 @@ export default function AddListingPage() {
               phone: settings.phone ?? f.phone,
               email: settings.email ?? f.email,
               website: settings.website ?? f.website,
-              instagram: settings.instagram ?? f.instagram,
-              facebook: settings.facebook ?? f.facebook,
-              youtube: settings.youtube ?? f.youtube,
-              twitter: settings.twitter ?? f.twitter,
+              ...socialInputValues(contact),
               whatsapp: settings.whatsapp ?? f.whatsapp,
               bookingType: normalizeBookingType(settings.bookingType),
               bookingPrice: ((settings.bookingPriceCents || 0) / 100).toFixed(2),
@@ -787,6 +832,12 @@ export default function AddListingPage() {
       setSubmitError("Enter a valid email address.");
       return;
     }
+    if (invalidSocialPlatforms.length) {
+      setStep(3);
+      setRequiredAttentionStep(3);
+      setSubmitError("Check the highlighted social profile details.");
+      return;
+    }
     if (coverPhotoError) {
       setStep(3);
       setSubmitError("Choose a valid cover photo before submitting.");
@@ -821,9 +872,10 @@ export default function AddListingPage() {
       }
     }
     setSubmitting(true);
+    const listing = { ...form, ...socialLinks };
     try {
       if (isEditing) {
-        await updateListing(listingId, form);
+        await updateListing(listingId, listing);
         if (savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
           setSavedTier(form.tier);
@@ -845,7 +897,7 @@ export default function AddListingPage() {
         requireListingOnboarding();
         setAccountCreated(true);
       }
-      const result = await submitListing(form);
+      const result = await submitListing(listing);
       setListingResult(result);
       if (result?.id) {
         setListingId(result.id);
@@ -876,8 +928,12 @@ export default function AddListingPage() {
   };
 
   const update = (field) => (e) => {
+    const { value } = e.target;
     noteListingStarted();
-    setForm((f) => ({ ...f, [field]: e.target.value }));
+    setForm((current) => {
+      const copyToWhatsApp = !isEditing && field === "phone" && current.whatsapp === current.phone;
+      return { ...current, [field]: value, ...(copyToWhatsApp && { whatsapp: value }) };
+    });
   };
 
   const updateMinimumMeetingLength = (event) => {
@@ -1014,8 +1070,10 @@ export default function AddListingPage() {
       return planIsSelected && accountIsComplete;
     }
     if (step === 2) return missingBusinessRequiredFieldIds(form).length === 0;
-    if (step === 3)
-      return hasValidEmail(form.email) && !coverPhotoError && !meetingMaximumError && hasCompletePayoutDetails(form);
+    if (step === 3) {
+      return hasValidEmail(form.email) && !invalidSocialPlatforms.length &&
+        !coverPhotoError && !meetingMaximumError && hasCompletePayoutDetails(form);
+    }
     return true;
   };
 
@@ -1042,6 +1100,7 @@ export default function AddListingPage() {
     if (step === 3) {
       return [
         !hasValidEmail(form.email) && "contactEmail",
+        ...invalidSocialPlatforms,
         coverPhotoError && "coverPhoto",
         meetingMaximumError && "bookingCustomMaximum",
         ...missingPayoutFieldIds(form),
@@ -1064,11 +1123,8 @@ export default function AddListingPage() {
     }
     setRequiredAttentionStep(null);
     setSubmitError(null);
-    if (step === 1 && !form.email.trim()) {
-      const contactEmail = contactEmailForNextStep(form.email, account.email, auth.email);
-      if (contactEmail) {
-        setForm((current) => ({ ...current, email: contactEmail }));
-      }
+    if (step === 1 && !isEditing) {
+      setForm((current) => prefillListingFromAccount(current, auth.isAuthenticated ? auth : account));
     }
     setStep((s) => Math.min(4, s + 1));
   };
@@ -1501,6 +1557,21 @@ export default function AddListingPage() {
                       onChange={update("phone")}
                     />
                   </FormField>
+                  <FormField
+                    label="WhatsApp"
+                    htmlFor="whatsapp"
+                    hint={isEditing ? "Shown as a WhatsApp chat link." : "Uses your phone number by default. You can change or clear it."}
+                  >
+                    <Input
+                      id="whatsapp"
+                      type="tel"
+                      placeholder="+1 (767) 555-0100"
+                      value={form.whatsapp}
+                      onChange={update("whatsapp")}
+                    />
+                  </FormField>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
                   <FormField label="Email" htmlFor="contactEmail" required error={contactEmailIsInvalid ? "Enter a valid contact email address." : ""}>
                     <Input
                       id="contactEmail"
@@ -1515,67 +1586,49 @@ export default function AddListingPage() {
                       required
                     />
                   </FormField>
-                </div>
-                <FormField label="Website" htmlFor="website">
-                  <Input
-                    id="website"
-                    name="website"
-                    inputMode="url"
-                    autoComplete="section-listing url"
-                    placeholder="yourbusiness.com"
-                    value={form.website}
-                    onChange={update("website")}
-                  />
-                </FormField>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
-                  <FormField label="Instagram" htmlFor="instagram">
+                  <FormField label="Website" htmlFor="website">
                     <Input
-                      id="instagram"
-                      placeholder="instagram.com/yourbusiness"
-                      value={form.instagram}
-                      onChange={update("instagram")}
-                    />
-                  </FormField>
-                  <FormField label="Facebook" htmlFor="facebook">
-                    <Input
-                      id="facebook"
-                      placeholder="facebook.com/yourbusiness"
-                      value={form.facebook}
-                      onChange={update("facebook")}
+                      id="website"
+                      name="website"
+                      inputMode="url"
+                      autoComplete="section-listing url"
+                      placeholder="yourbusiness.com"
+                      value={form.website}
+                      onChange={update("website")}
                     />
                   </FormField>
                 </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
-                  <FormField label="YouTube" htmlFor="youtube">
-                    <Input
-                      id="youtube"
-                      placeholder="youtube.com/@yourbusiness"
-                      value={form.youtube}
-                      onChange={update("youtube")}
-                    />
-                  </FormField>
-                  <FormField label="Twitter / X" htmlFor="twitter">
-                    <Input
-                      id="twitter"
-                      placeholder="x.com/yourbusiness"
-                      value={form.twitter}
-                      onChange={update("twitter")}
-                    />
-                  </FormField>
-                </div>
-                <FormField
-                  label="WhatsApp"
-                  htmlFor="whatsapp"
-                  hint="Phone number — shown as a WhatsApp chat link"
-                >
-                  <Input
-                    id="whatsapp"
-                    type="tel"
-                    placeholder="+1 (767) 555-0100"
-                    value={form.whatsapp}
-                    onChange={update("whatsapp")}
-                  />
-                </FormField>
+                <fieldset className="space-y-3">
+                  <legend className="text-sm font-semibold text-foreground-950">Social profiles</legend>
+                  <p className="text-xs text-foreground-600">Enter a username or paste a profile link.</p>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
+                    {socialPlatforms.map((platform) => {
+                      const label = socialPlatformLabels[platform];
+                      return (
+                        <FormField
+                          key={platform}
+                          label={label}
+                          htmlFor={platform}
+                          error={requiredAttentionStep === 3 && socialLinks[platform] === null ? `Enter a valid ${label} username or profile link.` : ""}
+                        >
+                          <SocialHandleInput
+                            id={platform}
+                            prefix={LISTING_SOCIAL_LINK_PREFIXES[platform]}
+                            value={form[platform]}
+                            onChange={update(platform)}
+                            onBlur={() => setForm((current) => ({
+                              ...current,
+                              [platform]: listingSocialInputValue(
+                                platform,
+                                normalizeListingSocialLink(platform, current[platform]) ?? current[platform],
+                              ),
+                            }))}
+                          />
+                        </FormField>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
                 <FormField label="Storefront products">
                   <div className="rounded-xl border border-background-300 bg-background-50 p-4">
@@ -2227,7 +2280,7 @@ export default function AddListingPage() {
                   redesign only collapses it until the owner chooses to view
                   it; no preview behavior or data mapping is replaced. */}
               <div className="mt-4 overflow-hidden rounded-2xl border border-background-200/70 bg-background-50">
-                <ListingProfile data={buildPreviewData(form)} isPreview />
+                <ListingProfile data={buildPreviewData({ ...form, ...socialLinks })} isPreview />
               </div>
             </details>
           )}
