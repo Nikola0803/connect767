@@ -79,6 +79,13 @@ const steps = [
 ];
 
 const priceChoices = ["$", "$$", "$$$"];
+const raisedFormPanel = "rounded-2xl border border-background-200/80 bg-background-50/80 p-4 shadow-[0_18px_50px_rgba(49,77,62,0.07)] sm:rounded-3xl sm:p-6 md:p-8";
+const stepWidths = {
+  1: "max-w-4xl",
+  2: "max-w-3xl",
+  3: "max-w-[52rem]",
+  4: "max-w-[46rem] has-[>details[open]]:max-w-[84rem]",
+};
 const socialPlatformLabels = {
   instagram: "Instagram",
   facebook: "Facebook",
@@ -1284,17 +1291,10 @@ export default function AddListingPage() {
       </div>
 
       <div className="w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12">
-        {/* Step 4 (Preview) renders the real ListingProfile component, which
-            expects the same max-w-7xl grid it gets on the live /listings/:slug
-            page. Keeping this wrapper at the wizard's narrower max-w-3xl for
-            that step squeezed the cover photo into a much smaller box than it
-            actually gets on the live page, so the preview cropped/framed the
-            image differently than reality — this wrapper now matches
-            ListingProfile's own width on step 4 only, every other step keeps
-            the narrower column that suits a form. */}
-        <div className={step === 4 ? "max-w-7xl mx-auto" : step === 1 ? "max-w-4xl mx-auto" : "max-w-3xl mx-auto"}>
+        {/* Keep room for ListingProfile's public max-w-7xl layout within the preview panel. */}
+        <div className={`mx-auto ${stepWidths[step]} ${raisedFormPanel}`}>
           {step === 1 && (
-            <section className="mb-4 rounded-2xl border border-background-200/80 bg-background-50/80 p-4 shadow-[0_18px_50px_rgba(49,77,62,0.07)] sm:mb-6 sm:rounded-3xl sm:p-6 md:p-8">
+            <section>
               <h1 className="mb-2 font-heading text-2xl font-light leading-tight text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">
                 Create your <span className="text-accent-500 italic">listing</span>
               </h1>
@@ -1333,7 +1333,7 @@ export default function AddListingPage() {
           )}
 
           {step === 2 && (
-            <section className="rounded-2xl border border-background-200/80 bg-background-50/80 p-4 shadow-[0_18px_50px_rgba(49,77,62,0.07)] sm:rounded-3xl sm:p-6 md:p-8">
+            <section>
               <h1 className="mb-2 font-heading text-2xl font-light leading-tight text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">
                 Tell us about your <span className="text-accent-500 italic">listing</span>
               </h1>
@@ -1526,7 +1526,7 @@ export default function AddListingPage() {
           )}
 
           {step === 3 && (
-            <section className="rounded-2xl border border-background-200/80 bg-background-50/80 p-4 shadow-[0_18px_50px_rgba(49,77,62,0.07)] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+            <section>
               <h1 className="mb-2 font-heading text-2xl font-light text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">
                 Help customers <span className="text-accent-500 italic">connect</span>
               </h1>
