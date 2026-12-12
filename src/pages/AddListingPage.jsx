@@ -599,18 +599,19 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
           </p>
         </div>
       </div>
+      {/* Native autofill can skip change events. Keep those values through rerenders until Continue reads the controls. */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         <FormField label="Account name" htmlFor="accountName" required error={nameIsMissing ? "Enter an account name." : ""}>
-          <Input id="accountName" name="accountName" autoComplete="section-account name" placeholder="Personal or business name" value={account.name} onChange={onChange("name")} error={nameIsMissing} aria-invalid={nameIsMissing || undefined} required />
+          <Input id="accountName" name="accountName" autoComplete="section-account name" placeholder="Personal or business name" defaultValue={account.name} onChange={onChange("name")} error={nameIsMissing} aria-invalid={nameIsMissing || undefined} required />
         </FormField>
         <FormField label="Account email" htmlFor="accountEmail" required error={emailIsInvalid ? "Enter a valid email address." : ""}>
-          <Input id="accountEmail" name="accountEmail" type="email" autoComplete="section-account email" placeholder="owner@email.com" value={account.email} onChange={onChange("email")} error={emailIsInvalid} aria-invalid={emailIsInvalid || undefined} required />
+          <Input id="accountEmail" name="accountEmail" type="email" autoComplete="section-account email" placeholder="owner@email.com" defaultValue={account.email} onChange={onChange("email")} error={emailIsInvalid} aria-invalid={emailIsInvalid || undefined} required />
         </FormField>
         <FormField label="Password" htmlFor="accountPassword" hint="At least 8 characters" required error={passwordIsInvalid ? "Use at least 8 characters." : ""}>
-          <Input id="accountPassword" name="accountPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} value={account.password} onChange={onChange("password")} error={passwordIsInvalid} aria-invalid={passwordIsInvalid || undefined} required />
+          <Input id="accountPassword" name="accountPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} defaultValue={account.password} onChange={onChange("password")} error={passwordIsInvalid} aria-invalid={passwordIsInvalid || undefined} required />
         </FormField>
         <FormField label="Confirm password" htmlFor="accountConfirmPassword" required error={confirmationIsInvalid ? "Passwords must match." : ""}>
-          <Input id="accountConfirmPassword" name="accountConfirmPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} value={account.confirmPassword} onChange={onChange("confirmPassword")} error={confirmationIsInvalid} aria-invalid={confirmationIsInvalid || undefined} required />
+          <Input id="accountConfirmPassword" name="accountConfirmPassword" type="password" autoComplete="section-account new-password" placeholder="••••••••" minLength={8} defaultValue={account.confirmPassword} onChange={onChange("confirmPassword")} error={confirmationIsInvalid} aria-invalid={confirmationIsInvalid || undefined} required />
         </FormField>
       </div>
       <label className={`mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition-all ${termsAreMissing ? "border-2 border-red-500 bg-red-50 text-red-900 ring-4 ring-red-200 shadow-[0_0_0_6px_rgba(254,202,202,0.45),0_10px_24px_rgba(220,38,38,0.12)]" : "border-transparent text-foreground-700"}`}>

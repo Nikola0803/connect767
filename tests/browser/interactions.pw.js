@@ -71,8 +71,11 @@ test("mobile in-app browser autofill is accepted even without React input events
     setValue.call(document.querySelector("#accountEmail"), "mobile-autofill@example.test");
     setValue.call(document.querySelector("#accountPassword"), "OnlyALocalFixture123");
     setValue.call(document.querySelector("#accountConfirmPassword"), "OnlyALocalFixture123");
-    document.querySelector("#accountTerms").checked = true;
   });
+
+  // Accepting the terms redraws the account panel after the browser fills it.
+  await page.getByRole("checkbox", { name: /Terms and Privacy Policy/ }).check();
+  await expect(page.getByLabel("Account email")).toHaveValue("mobile-autofill@example.test");
 
   await page.getByRole("button", { name: /Continue/ }).click();
   await expect(page.locator("#businessName")).toBeVisible();
