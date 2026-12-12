@@ -82,15 +82,15 @@ describe("uniform design controls", () => {
     expect(screen.getByRole("button", { name: /^Full Kit/ })).toHaveTextContent(`Team order · Min Qnty ${minimum}`);
     expect(screen.getByRole("button", { name: /^Full Kit/ })).toHaveTextContent(price);
     expect(screen.getByRole("button", { name: /^Full Kit/ })).toHaveTextContent(includes);
-    expect(screen.getByRole("button", { name: /^Shirt Only/ })).toHaveTextContent("Extra team and supporter jerseys use this price");
-    expect(screen.getByRole("button", { name: /^Shirt Only/ })).toHaveTextContent("$15.00");
+    expect(screen.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveTextContent("Extra team and supporter jerseys use this price");
+    expect(screen.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveTextContent("$15.00");
   });
   it("keeps extra-shirt quantities out of Step 2", () => {
     const setKitType = vi.fn();
     const options = { fitType: "Men", setFitType: vi.fn(), kitType: "Shirt", setKitType, logoApplication: "Sublimated", setLogoApplication: vi.fn(), insideCollarMessage: false, setInsideCollarMessage: vi.fn(), insideCollarText: "", setInsideCollarText: vi.fn() };
     render(<OptionsPanel {...options} section="fit" />);
     expect(screen.getByRole("button", { name: /^Full Kit/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /^Shirt Only/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Add extra shirts to your full-kit team order.")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Extra shirt quantity 1")).not.toBeInTheDocument();
   });
@@ -303,14 +303,14 @@ describe("uniform design controls", () => {
     expect(screen.getByText(/never recolors the garment/i)).toBeInTheDocument();
   });
 
-  it("keeps backgrounds out of kit options and offers only Full Kit and Shirt Only", () => {
+  it("keeps backgrounds out of kit options and offers only Full Kit and Additional Supporter Jerseys", () => {
     const setKitType = vi.fn();
     render(<OptionsPanel fitType="Men" setFitType={vi.fn()} kitType="Full" setKitType={setKitType} logoApplication="Sublimated" setLogoApplication={vi.fn()} insideCollarMessage={false} setInsideCollarMessage={vi.fn()} insideCollarText="" setInsideCollarText={vi.fn()} />);
     expect(screen.queryByText("Studio background")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Both" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Full Kit/ })).toHaveTextContent("$35.00");
-    expect(screen.getByRole("button", { name: /^Shirt Only/ })).toHaveTextContent("$15.00");
-    fireEvent.click(screen.getByRole("button", { name: /^Shirt Only/ }));
+    expect(screen.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveTextContent("$15.00");
+    fireEvent.click(screen.getByRole("button", { name: /^Additional Supporter Jerseys/ }));
     expect(setKitType).toHaveBeenCalledWith("Shirt");
   });
 });
