@@ -30,6 +30,29 @@ test("long listing names wrap in the public profile heading", async ({ page }) =
   }
 });
 
+test("Services scrolls to the service description when the listing has amenities", async ({ page }) => {
+  const slug = "service-navigation-profile";
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 202,
+      slug,
+      title: { rendered: "Island Design" },
+      content: { rendered: "Custom clothing and accessories for special occasions. ".repeat(40) },
+      acf: { amenities: ["Available on weekends"] },
+    }],
+  });
+  await openRoute(page, `${mockCmsUrl}/listings/${slug}`);
+
+  const about = page.getByRole("heading", { name: "About our Services" });
+  await expect(page.getByRole("heading", { name: "Amenities", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "Profile sections" }).getByRole("button", { name: "Services", exact: true }).click();
+
+  await expect.poll(() => about.evaluate((heading) => {
+    const offset = parseFloat(getComputedStyle(heading).scrollMarginTop);
+    return Math.abs(heading.getBoundingClientRect().top - offset);
+  })).toBeLessThanOrEqual(2);
+});
+
 test("every mobile share option is reachable above the bottom navigation", async ({ page }) => {
   const slug = "dj-share-profile";
   await page.addInitScript(() => {
