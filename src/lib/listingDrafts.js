@@ -9,6 +9,8 @@ const excludedFields = [
 ];
 
 let database;
+const savedFiles = new WeakMap();
+const pendingWrites = new Map();
 
 function openDrafts() {
   if (!database) {
@@ -48,12 +50,46 @@ export function isListingDraftId(value) {
   return typeof value === "string" && /^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(value);
 }
 
+function serializeFile(file) {
+  if (!file) return null;
+  if (!savedFiles.has(file)) {
+    // Store bytes rather than asking IndexedDB to clone the browser's upload file.
+    const encoded = file.arrayBuffer().then((bytes) => ({
+      bytes, name: file.name, type: file.type, lastModified: file.lastModified,
+    })).catch((error) => {
+      savedFiles.delete(file);
+      throw error;
+    });
+    savedFiles.set(file, encoded);
+  }
+  return savedFiles.get(file);
+}
+
+function queueWrite(id, write) {
+  const previous = pendingWrites.get(id) || Promise.resolve();
+  const next = previous.catch(() => {}).then(write);
+  pendingWrites.set(id, next);
+  const clear = () => {
+    if (pendingWrites.get(id) === next) pendingWrites.delete(id);
+  };
+  next.then(clear, clear);
+  return next;
+}
+
 export function saveListingDraft(owner, id, form, progress) {
   const values = { ...form };
   excludedFields.forEach((field) => delete values[field]);
-  return draftOperation("readwrite", (store) => store.put({
-    id, owner, form: values, progress, updatedAt: Date.now(),
-  }));
+  const updatedAt = Date.now();
+  return queueWrite(id, async () => {
+    const [logoFile, photoFile, galleryFiles] = await Promise.all([
+      serializeFile(form.logoFile),
+      serializeFile(form.photoFile),
+      Promise.all((form.galleryFiles || []).map(serializeFile)),
+    ]);
+    return draftOperation("readwrite", (store) => store.put({
+      id, owner, form: { ...values, logoFile, photoFile, galleryFiles }, progress, updatedAt,
+    }));
+  });
 }
 
 export async function getListingDraft(owner, id) {
@@ -74,16 +110,28 @@ export async function getListingDrafts(owner) {
 }
 
 export function removeListingDraft(id) {
-  return draftOperation("readwrite", (store) => store.delete(id));
+  return queueWrite(id, () => draftOperation("readwrite", (store) => store.delete(id)));
 }
 
 export function restoreListingDraftForm(form) {
-  const preview = (file) => file instanceof Blob ? URL.createObjectURL(file) : "";
+  const restoreFile = (saved) => {
+    if (saved instanceof Blob) return saved;
+    return saved?.bytes instanceof ArrayBuffer ? new File([saved.bytes], saved.name, {
+      type: saved.type, lastModified: saved.lastModified,
+    }) : null;
+  };
+  const preview = (file) => file ? URL.createObjectURL(file) : "";
+  const logoFile = restoreFile(form.logoFile);
+  const photoFile = restoreFile(form.photoFile);
+  const galleryFiles = (form.galleryFiles || []).map(restoreFile).filter(Boolean);
   return {
     ...form,
-    logoPreview: preview(form.logoFile),
-    photoPreview: preview(form.photoFile),
-    galleryPreviews: (form.galleryFiles || []).map(preview),
+    logoFile,
+    photoFile,
+    galleryFiles,
+    logoPreview: preview(logoFile),
+    photoPreview: preview(photoFile),
+    galleryPreviews: galleryFiles.map(preview),
   };
 }
 

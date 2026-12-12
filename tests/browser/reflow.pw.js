@@ -18,6 +18,7 @@ const routeCases = [
   ["/saved", "/saved", /Saved Listings/i],
   ["/auth/login", "/auth/login", /Sign in/i],
   ["/auth/register", "/auth/register", /Register|Create your listing|Choose your listing/i],
+  ["/auth/register/buyer", "/auth/register/buyer?redirect=%2Fcheckout%3Fstep%3Droster", "Create your buyer account"],
   ["/auth/forgot-password", "/auth/forgot-password", /Forgot|Reset|Send/i],
   ["/auth/reset-password", "/auth/reset-password", /Reset|Invalid/i],
   ["/dashboard", "/dashboard", /Sign in/i],

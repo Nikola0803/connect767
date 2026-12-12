@@ -9,6 +9,7 @@ const product = {
   price: "25.00",
   featured: true,
   stock_status: "instock",
+  store_availability: "both",
   categories: [{ name: "T-Shirts", slug: "t-shirts" }],
   images: [{ src: "/favicon.png", width: 256, height: 256 }],
   attributes: [{ name: "Color", options: ["Green", "Gold"], variation: true }],
@@ -84,13 +85,18 @@ test("a product variation reaches the cart, address verification, coupon and loc
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByText("AUDIT applied")).toBeVisible();
   await page.locator("#shipping-country").selectOption("DM");
-  const localPickup = page.getByRole("button", { name: "Choose Local Pickup & Pay in Dominica" });
-  await expect(localPickup).toBeVisible();
-  const bounds = await localPickup.boundingBox();
+  const localPickup = page.getByRole("radio", { name: "Local pickup in Dominica" });
+  const reserve = page.getByRole("button", { name: "Reserve order and pay in person" });
+  await expect(page.getByRole("radio", { name: "Delivery" })).toBeChecked();
+  await expect(reserve).toHaveCount(0);
+  await localPickup.check();
+  await expect(reserve).toBeVisible();
+  expect(order).toBeUndefined();
+  const bounds = await reserve.boundingBox();
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth + 1));
   await expectReflow(page, "checkout");
   await capture(page, testInfo, "checkout-local-pickup");
-  await localPickup.click();
+  await reserve.click();
   await expect(page.getByRole("heading", { name: "Order reserved" })).toBeVisible();
   expect(order).toMatchObject({
     items: [{ slug: product.slug, qty: 1, variationId: 412 }],
