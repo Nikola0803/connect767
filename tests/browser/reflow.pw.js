@@ -49,6 +49,59 @@ for (const [pattern, path, ready] of routeCases) {
   });
 }
 
+test("shows the full listing photo in Recently viewed", async ({ page }) => {
+  const coverUrl = "/recent-cover-test.svg";
+  await page.route(`**${coverUrl}`, (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700"><rect width="1600" height="700" fill="#006a46"/></svg>',
+  }));
+  await page.addInitScript((image) => {
+    localStorage.setItem("c767_recently_viewed", JSON.stringify([
+      { type: "listing", slug: "cover-test", title: "Test listing", image },
+    ]));
+  }, coverUrl);
+  await openRoute(page, "/", /Dominica.s Online Directory/i);
+
+  const card = page.getByRole("link", { name: "Test listing Directory" });
+  await card.scrollIntoViewIfNeeded();
+  const cover = card.locator("img").first();
+  await expect(cover).toHaveCSS("object-fit", "contain");
+  await expect.poll(() => cover.evaluate((image) => image.naturalWidth)).toBe(1600);
+  const frameSize = await cover.evaluate((image) => ({
+    width: image.parentElement.getBoundingClientRect().width,
+    frame: image.parentElement.getBoundingClientRect().height,
+    image: image.getBoundingClientRect().height,
+    backdrop: parseFloat(getComputedStyle(image.nextElementSibling).height),
+  }));
+  expect(frameSize.width / frameSize.frame).toBeCloseTo(16 / 9);
+  expect(frameSize.image).toBeCloseTo(frameSize.frame);
+  expect(frameSize.backdrop).toBeCloseTo(frameSize.frame);
+  await expectReflow(page, "Recently viewed with a wide listing cover");
+});
+
+test("fills the photo frame for an existing saved listing", async ({ page }) => {
+  const coverUrl = "/saved-cover-test.svg";
+  await page.route(`**${coverUrl}`, (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="350"><rect width="1600" height="350" fill="#006a46"/></svg>',
+  }));
+  await page.addInitScript((image) => {
+    localStorage.setItem("c767_saved_listings", JSON.stringify([
+      { slug: "saved-cover-test", title: "Saved test listing", category: "Services", image },
+    ]));
+  }, coverUrl);
+  await openRoute(page, "/saved", "Your saved listings");
+
+  const cover = page.getByRole("img", { name: "Saved test listing" });
+  await expect.poll(() => cover.evaluate((image) => image.naturalWidth)).toBe(1600);
+  const frameSize = await cover.evaluate((image) => ({
+    frame: image.parentElement.getBoundingClientRect().height,
+    image: image.getBoundingClientRect().height,
+  }));
+  expect(frameSize.image).toBeCloseTo(frameSize.frame);
+  await expectReflow(page, "Saved listings with a wide listing cover");
+});
+
 for (const [, path, ready] of routeCases.filter(([pattern]) => ["/", "/listings", "/listings/submit", "/shop", "/community", "/uniforms"].includes(pattern))) {
   test(`reflows ${path} through phone, foldable and tablet widths`, async ({ page }, testInfo) => {
     test.skip(!["android-chromium", "iphone-webkit"].includes(testInfo.project.name), "Width sweep runs on the two mobile engines");
