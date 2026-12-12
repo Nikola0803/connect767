@@ -233,8 +233,8 @@ describe("required uniform fit selection", () => {
     expect(setup.getByRole("heading", { name: "Uniform & order setup" })).toBeVisible();
     const productionExtras = screen.getByRole("region", { name: "Uniform options" });
     expect(setup.getByRole("button", { name: /^Full Kit/ })).toHaveTextContent("$35.00");
-    expect(setup.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveTextContent("$15.00");
-    expect(setup.getByRole("button", { name: /^Additional Supporter Jerseys/ })).toHaveTextContent("supporter jerseys use this price");
+    expect(setup.getByRole("button", { name: /^Add Supporter Jerseys/ })).toHaveTextContent("$15.00");
+    expect(setup.getByRole("button", { name: /^Add Supporter Jerseys/ })).toHaveTextContent("supporter jerseys use this price");
     expect(within(productionExtras).getByRole("group", { name: "Collar options" })).toBeVisible();
     expect(within(productionExtras).getByRole("group", { name: "Sleeve options" })).toBeVisible();
     expect(within(productionExtras).getByRole("checkbox", { name: /Embroidered team logo/ })).toBeVisible();
@@ -422,7 +422,7 @@ describe("required uniform fit selection", () => {
   it("moves supporter jersey quantities to Team roster and uses the Step 2 supporter jersey price", () => {
     const progress = openStudio("design");
     const setup = openUniformSetup();
-    const shirtOnlyButton = setup.getByRole("button", { name: /^Additional Supporter Jerseys/ });
+    const shirtOnlyButton = setup.getByRole("button", { name: /^Add Supporter Jerseys/ });
     expect(shirtOnlyButton).toHaveTextContent("$15.00");
     expect(shirtOnlyButton).toHaveTextContent("supporter jerseys use this price");
     expect(setup.queryByText("Add extra shirts to your full-kit team order.")).not.toBeInTheDocument();
@@ -436,7 +436,7 @@ describe("required uniform fit selection", () => {
     const socksHeading = screen.getAllByText("Socks")[0];
     const supporterHeading = screen.getAllByText("Add Fan/Supporter Jerseys")[0];
     expect(socksHeading.compareDocumentPosition(supporterHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getAllByText("Additional Supporter Jerseys · $15.00 each").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Add Supporter Jerseys · $15.00 each").length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole("checkbox", { name: /Add Fan\/Supporter Jerseys/ })[0]);
     expect(screen.getAllByRole("combobox", { name: "Supporter jersey size 1" }).length).toBeGreaterThan(0);
 
@@ -451,7 +451,7 @@ describe("required uniform fit selection", () => {
   it("does not add a hidden extra-shirt charge when supporter jersey pricing is viewed", () => {
     const progress = openStudio("design");
     const setup = openUniformSetup();
-    fireEvent.click(setup.getByRole("button", { name: /^Additional Supporter Jerseys/ }));
+    fireEvent.click(setup.getByRole("button", { name: /^Add Supporter Jerseys/ }));
     fireEvent.click(setup.getByRole("button", { name: "Men", exact: true }));
     fireEvent.click(progress.getByRole("button", { name: /Team roster/ }));
 
