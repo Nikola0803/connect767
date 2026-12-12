@@ -73,6 +73,36 @@ describe("Connect767 email branding", () => {
     expect(quotes).toContain("$contact['email']");
   });
 
+  it("only sends directory profile reminders to business listing accounts", () => {
+    const notifications = fs.readFileSync(
+      path.join(cmsRoot, "includes/class-notifications.php"),
+      "utf8",
+    );
+    const buyerRegistration = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/AuthPage.jsx"),
+      "utf8",
+    );
+    const listingRegistration = fs.readFileSync(
+      path.join(cmsRoot, "includes/class-rest-listings.php"),
+      "utf8",
+    );
+    const listingPage = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/AddListingPage.jsx"),
+      "utf8",
+    );
+
+    expect(notifications).toContain(
+      "get_user_meta($user->ID, 'c767_account_type', true) === 'business'",
+    );
+    expect(notifications).toContain("if ($is_business) {");
+    expect(notifications).toContain("self::clear_profile_completion_reminders($user_id);");
+    expect(notifications).toContain("Account type: Buyers Account (shopping and orders only)");
+    expect(buyerRegistration).toContain('accountType: "customer"');
+    expect(listingRegistration).toContain("insert_registration_user($account, 'business')");
+    expect(listingRegistration).toContain("registration_session($user_id, 'business')");
+    expect(listingPage).toContain("Your Listing Account Details");
+  });
+
   it("sends quote requests through a dedicated protected-file confirmation email", () => {
     const commerce = fs.readFileSync(
       path.join(cmsRoot, "includes/class-woocommerce.php"),

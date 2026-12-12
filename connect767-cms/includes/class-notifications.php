@@ -489,12 +489,13 @@ class C767_Notifications
         return !empty($listing_ids);
     }
 
-    /** Directory reminders are for registered customers, not site administrators. */
+    /** Directory reminders are only for business/listing accounts, never Buyers Accounts. */
     private static function user_can_receive_profile_reminder($user)
     {
         return $user instanceof WP_User
             && is_email($user->user_email)
-            && !user_can($user, 'manage_options');
+            && !user_can($user, 'manage_options')
+            && get_user_meta($user->ID, 'c767_account_type', true) === 'business';
     }
 
     private static function schedule_profile_completion_reminders($user_id)
@@ -948,9 +949,9 @@ class C767_Notifications
 
         // Businesses generate their admin notice when they submit a listing.
         if (!$is_business) {
-            $admin_subject = sprintf('Connect767 — New customer account — %s', $user->user_email);
+            $admin_subject = sprintf('Connect767 — New Buyers Account — %s', $user->user_email);
             $admin_body = sprintf(
-                "Name: %s\nEmail: %s\nAccount type: Customer\nRegistered: %s\n\nView user: %s",
+                "Name: %s\nEmail: %s\nAccount type: Buyers Account (shopping and orders only)\nRegistered: %s\n\nView user: %s",
                 $user->display_name ?: $user->user_login,
                 $user->user_email,
                 current_time('mysql'),
@@ -963,7 +964,11 @@ class C767_Notifications
             }
         }
 
-        self::schedule_profile_completion_reminders($user_id);
+        if ($is_business) {
+            self::schedule_profile_completion_reminders($user_id);
+        } else {
+            self::clear_profile_completion_reminders($user_id);
+        }
     }
 
     /**

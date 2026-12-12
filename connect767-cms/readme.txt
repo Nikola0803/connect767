@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.8 =
+* Restrict directory profile reminders to business listing accounts so Buyers Accounts never receive listing-onboarding reminders.
+
 = 2.17.7 =
 * Create a business account only after its first listing and settings have been saved during final submission.
 * Keep incomplete listing submissions private and require final confirmation before moving them out of draft.

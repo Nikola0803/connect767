@@ -595,7 +595,7 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
         <div>
           <h2 className="font-heading text-lg font-semibold text-primary-950 sm:text-xl">Your Listing Account Details</h2>
           <p className="mt-1 text-xs leading-relaxed text-foreground-600">
-            We’ll create your account when you submit your completed listing.
+            We’ll create your business listing account when you submit your completed listing.
           </p>
         </div>
       </div>
