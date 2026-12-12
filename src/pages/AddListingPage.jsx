@@ -630,6 +630,31 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
   );
 }
 
+/**
+ * Mobile in-app browsers (notably Instagram and Messenger on iOS) can paint
+ * autofilled values without dispatching the input/change events React needs
+ * to update controlled state. Read the visible controls before validating so
+ * the value the owner sees is the value the wizard submits.
+ */
+export function accountFromVisibleControls(account, scope = globalThis.document) {
+  if (!scope?.getElementById) return account;
+  const nameControl = scope.getElementById("accountName");
+  const emailControl = scope.getElementById("accountEmail");
+  const passwordControl = scope.getElementById("accountPassword");
+  const confirmationControl = scope.getElementById("accountConfirmPassword");
+  const checkbox = scope.getElementById("accountTerms");
+  if (!nameControl && !emailControl && !passwordControl && !confirmationControl && !checkbox) return account;
+  const value = (id, fallback) => scope.getElementById(id)?.value ?? fallback;
+  return {
+    ...account,
+    name: value("accountName", account.name),
+    email: value("accountEmail", account.email),
+    password: value("accountPassword", account.password),
+    confirmPassword: value("accountConfirmPassword", account.confirmPassword),
+    agree: checkbox ? checkbox.checked : account.agree,
+  };
+}
+
 function SocialHandleInput({ prefix, value, ...props }) {
   const text = value ?? "";
   const showPrefix = !/[:/]/.test(text);
@@ -961,7 +986,12 @@ export default function AddListingPage() {
   }, [isManagingBookings, loadingExisting, step]);
 
   const handleSubmit = async () => {
+    if (submitting) return;
     setSubmitError(null);
+    const submittedAccount = !isEditing && !auth.isAuthenticated
+      ? accountFromVisibleControls(account)
+      : account;
+    if (submittedAccount !== account) setAccount(submittedAccount);
     const missingBusinessFields = [
       [form.tier, "Listing plan"],
       [form.businessName.trim(), "Listing name"],
@@ -1008,17 +1038,17 @@ export default function AddListingPage() {
       return;
     }
     if (!isEditing && !auth.isAuthenticated) {
-      if (!account.name.trim() || !hasValidEmail(account.email)) {
+      if (!submittedAccount.name.trim() || !hasValidEmail(submittedAccount.email)) {
         setStep(1);
         setSubmitError("Enter your account name and a valid account email.");
         return;
       }
-      if (account.password.length < 8 || account.password !== account.confirmPassword) {
+      if (submittedAccount.password.length < 8 || submittedAccount.password !== submittedAccount.confirmPassword) {
         setStep(1);
         setSubmitError("Use a password of at least 8 characters and confirm it correctly.");
         return;
       }
-      if (!account.agree) {
+      if (!submittedAccount.agree) {
         setStep(1);
         setSubmitError("Accept the Terms and Privacy Policy to create your account.");
         return;
@@ -1047,7 +1077,7 @@ export default function AddListingPage() {
       }
       const result = createdListingId.current
         ? await updateListing(createdListingId.current, listing, { completeDraft: true })
-        : await submitListing(listing, { account: auth.isAuthenticated ? undefined : account, onCreated: ({ id }) => {
+        : await submitListing(listing, { account: auth.isAuthenticated ? undefined : submittedAccount, onCreated: ({ id }) => {
           createdListingId.current = id;
           const owner = String(getStoredUser()?.id || "");
           if (owner && draftStarted && !previewStep) {
@@ -1210,13 +1240,15 @@ export default function AddListingPage() {
     event.target.value = "";
   };
 
-  const updateAccount = (field) => (e) =>
-    setAccount((current) => ({
-      ...current,
-      [field]: e.target.type === "checkbox" ? e.target.checked : e.target.value,
-    }));
+  const updateAccount = (field) => (event) => {
+    const control = event.currentTarget;
+    const nextValue = control.type === "checkbox" ? control.checked : control.value;
+    setAccount((current) => ({ ...current, [field]: nextValue }));
+    setSubmitError(null);
+    if (requiredAttentionStep === 1) setRequiredAttentionStep(null);
+  };
 
-  const canContinue = () => {
+  const canContinue = (accountValue = account) => {
     // Description is required — it's the part of a listing that actually
     // sells the business, and an empty one makes the profile look abandoned.
     if (step === 1) {
@@ -1224,11 +1256,11 @@ export default function AddListingPage() {
       const accountIsComplete =
         isEditing ||
         auth.isAuthenticated ||
-        (account.name.trim() &&
-          hasValidEmail(account.email) &&
-          account.password.length >= 8 &&
-          account.password === account.confirmPassword &&
-          account.agree);
+        (accountValue.name.trim() &&
+          hasValidEmail(accountValue.email) &&
+          accountValue.password.length >= 8 &&
+          accountValue.password === accountValue.confirmPassword &&
+          accountValue.agree);
       return planIsSelected && accountIsComplete;
     }
     if (step === 2) return missingBusinessRequiredFieldIds(form).length === 0;
@@ -1239,17 +1271,17 @@ export default function AddListingPage() {
     return true;
   };
 
-  const missingRequiredFieldIds = () => {
+  const missingRequiredFieldIds = (accountValue = account) => {
     if (step === 1) {
       const accountFields =
         isEditing || auth.isAuthenticated
           ? []
           : [
-              !account.name.trim() && "accountName",
-              !hasValidEmail(account.email) && "accountEmail",
-              account.password.length < 8 && "accountPassword",
-              (!account.confirmPassword || account.password !== account.confirmPassword) && "accountConfirmPassword",
-              !account.agree && "accountTerms",
+              !accountValue.name.trim() && "accountName",
+              !hasValidEmail(accountValue.email) && "accountEmail",
+              accountValue.password.length < 8 && "accountPassword",
+              (!accountValue.confirmPassword || accountValue.password !== accountValue.confirmPassword) && "accountConfirmPassword",
+              !accountValue.agree && "accountTerms",
             ].filter(Boolean);
       return [
         !form.tier && "listingTier",
@@ -1272,8 +1304,12 @@ export default function AddListingPage() {
   };
 
   const goNext = () => {
-    if (!canContinue()) {
-      const missingFields = missingRequiredFieldIds();
+    const accountForValidation = step === 1 && !isEditing && !auth.isAuthenticated
+      ? accountFromVisibleControls(account)
+      : account;
+    if (accountForValidation !== account) setAccount(accountForValidation);
+    if (!canContinue(accountForValidation)) {
+      const missingFields = missingRequiredFieldIds(accountForValidation);
       setRequiredAttentionStep(step);
       setSubmitError("Complete the highlighted required fields before continuing.");
       window.requestAnimationFrame(() => {
@@ -1287,7 +1323,7 @@ export default function AddListingPage() {
     setSubmitError(null);
     noteListingStarted();
     if (step === 1 && !isEditing) {
-      setForm((current) => prefillListingFromAccount(current, auth.isAuthenticated ? auth : account));
+      setForm((current) => prefillListingFromAccount(current, auth.isAuthenticated ? auth : accountForValidation));
     }
     setStep((s) => Math.min(4, s + 1));
   };

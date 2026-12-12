@@ -58,6 +58,28 @@ test("listing plan selection and the draft survive changing orientation", async 
   await expectReflow(page, "listing form in landscape");
 });
 
+test("mobile in-app browser autofill is accepted even without React input events", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openRoute(page, "/listings/submit", /listing plan|Create your listing/i);
+  await page.getByRole("button", { name: "Select Free Listing" }).click();
+
+  // Instagram and Messenger on iOS can update the native controls without
+  // dispatching the events controlled React inputs normally receive.
+  await page.evaluate(() => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setValue.call(document.querySelector("#accountName"), "Mobile Autofill Owner");
+    setValue.call(document.querySelector("#accountEmail"), "mobile-autofill@example.test");
+    setValue.call(document.querySelector("#accountPassword"), "OnlyALocalFixture123");
+    setValue.call(document.querySelector("#accountConfirmPassword"), "OnlyALocalFixture123");
+    document.querySelector("#accountTerms").checked = true;
+  });
+
+  await page.getByRole("button", { name: /Continue/ }).click();
+  await expect(page.locator("#businessName")).toBeVisible();
+  await expect(page.locator("#businessName")).toHaveValue("Mobile Autofill Owner");
+  await expect(page.locator("#contactEmail")).toHaveCount(0);
+});
+
 test("the signed-out dashboard preserves its destination on sign-in", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/auth\/login/);

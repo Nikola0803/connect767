@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountFromVisibleControls,
   hasCompleteListingLocation,
   listingLocationFields,
   listingLocationParts,
@@ -11,6 +12,44 @@ import {
   savedIndustrySelection,
   savedSellProductsSelection,
 } from "./AddListingPage";
+
+describe("mobile account autofill", () => {
+  it("uses values visibly autofilled by an in-app browser even when React state is stale", () => {
+    document.body.innerHTML = `
+      <input id="accountName" value="Loccedinbyalii">
+      <input id="accountEmail" value="loccedinbyalii@gmail.com">
+      <input id="accountPassword" value="MobilePass123!">
+      <input id="accountConfirmPassword" value="MobilePass123!">
+      <input id="accountTerms" type="checkbox" checked>
+    `;
+
+    expect(accountFromVisibleControls({
+      name: "",
+      email: "",
+      password: "",
+      confirmPassword: "",
+      agree: false,
+    })).toEqual({
+      name: "Loccedinbyalii",
+      email: "loccedinbyalii@gmail.com",
+      password: "MobilePass123!",
+      confirmPassword: "MobilePass123!",
+      agree: true,
+    });
+  });
+
+  it("keeps the saved values after the account controls are unmounted on later steps", () => {
+    const account = {
+      name: "Loccedinbyalii",
+      email: "loccedinbyalii@gmail.com",
+      password: "MobilePass123!",
+      confirmPassword: "MobilePass123!",
+      agree: true,
+    };
+    document.body.innerHTML = "";
+    expect(accountFromVisibleControls(account)).toBe(account);
+  });
+});
 
 describe("listing submission confirmation", () => {
   it.each([

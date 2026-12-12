@@ -717,6 +717,12 @@ export async function getRelatedBlogPosts(post, limit = 3) {
 
 // ---------- Write endpoints (auth / submissions) ----------
 
+// Photo-heavy listing submissions routinely exceed the generic 30-second API
+// timeout on mobile connections because WordPress also creates image sizes
+// before responding. Give uploads enough time to finish without changing the
+// faster timeout used by ordinary API calls.
+const LISTING_UPLOAD_TIMEOUT_MS = 180000;
+
 /**
  * Add Listing wizard submission. Signed-in owners save a private listing
  * before completing its settings. A new owner's final submission saves
@@ -782,12 +788,17 @@ export async function submitListing(form, { onCreated, account } = {}) {
     payload.append("registrationPassword", account.password);
     payload.append("registrationAgreed", account.agree ? "1" : "0");
     payload.append("bookingSettings", JSON.stringify(listingBookingPayload(form)));
-    const result = await customClient.post("/listings/register", payload, { anonymous: true });
+    const result = await customClient.post("/listings/register", payload, {
+      anonymous: true,
+      timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
+    });
     applyAuthResponse(result);
     return result;
   }
 
-  const created = await customClient.post("/listings", payload).catch((error) => {
+  const created = await customClient.post("/listings", payload, {
+    timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
+  }).catch((error) => {
     const id = error.payload?.data?.listingId;
     if (id) onCreated?.({ id });
     throw error;
@@ -1021,7 +1032,9 @@ export async function updateListing(id, form, { completeDraft = false } = {}) {
   if (form.photoFile) payload.append("coverPhoto", form.photoFile);
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
-  const updated = await customClient.post(`/listings/${id}`, payload);
+  const updated = await customClient.post(`/listings/${id}`, payload, {
+    timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
+  });
   const settings = await saveBookingSettings(id, form, { completeDraft });
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
