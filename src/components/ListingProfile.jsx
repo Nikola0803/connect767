@@ -622,7 +622,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                 </div>
 
                 <div id="listing-overview" className="scroll-mt-28 rounded-2xl border border-background-200/80 bg-background-50 p-6 shadow-[0_10px_30px_rgba(29,42,35,0.05)] sm:p-8">
-                  <h2 className="mb-4 font-heading text-2xl font-medium text-foreground-950">About</h2>
+                  <h2 className="mb-4 font-heading text-2xl font-medium text-foreground-950">About our Services</h2>
                   <p className="text-foreground-700 leading-relaxed whitespace-pre-line">
                     {data.description}
                   </p>
@@ -654,7 +654,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                 {(data.amenities.length > 0 || data.hours.length > 0) && (
                   <div className="mt-5 rounded-2xl border border-background-200/80 bg-background-50 p-6 shadow-[0_10px_30px_rgba(29,42,35,0.05)] sm:p-8">
                     <h3 className="font-heading text-2xl font-medium text-foreground-950 mb-5">
-                      Services & amenities
+                      Amenities
                     </h3>
                     {data.amenities.length > 0 && (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
