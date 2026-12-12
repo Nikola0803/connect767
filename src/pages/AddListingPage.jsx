@@ -44,12 +44,12 @@ import { getStoredUser } from "../lib/apiClient";
 import {
   createListingDraftId,
   getListingDraft,
+  getListingDrafts,
   isListingDraftId,
   removeListingDraft,
   restoreListingDraftForm,
   saveListingDraft,
 } from "../lib/listingDrafts";
-import { register } from "../lib/authClient";
 import { useAuth } from "../hooks/useAuth";
 import { imageCropStyle } from "../lib/imagePosition";
 import {
@@ -77,8 +77,9 @@ import {
 import {
   completeListingOnboarding,
   getListingOnboardingDraft,
-  requireListingOnboarding,
 } from "../lib/listingOnboarding";
+
+const GUEST_DRAFT_OWNER = "guest";
 
 const steps = [
   { n: 1, label: "Plan" },
@@ -257,6 +258,9 @@ export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, 
         ? "Your Classified listing will stay private until payment is verified."
         : "Payment is still required for the Classified plan.",
     };
+  }
+  if (listingStatus === "draft") {
+    return { title: "Listing saved as draft", message: "Resume your listing from your dashboard." };
   }
   return {
     title: "Listing submitted",
@@ -589,9 +593,9 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
           <i className="ri-user-add-line text-lg" />
         </span>
         <div>
-          <h2 className="font-heading text-lg font-semibold text-primary-950 sm:text-xl">Create your account</h2>
-          <p className="mt-1 hidden text-xs leading-relaxed text-foreground-600 sm:block">
-            This account will own the listing and let you update it after submission.
+          <h2 className="font-heading text-lg font-semibold text-primary-950 sm:text-xl">Your business account details</h2>
+          <p className="mt-1 text-xs leading-relaxed text-foreground-600">
+            We’ll create your account when you submit your completed listing.
           </p>
         </div>
       </div>
@@ -655,7 +659,7 @@ export default function AddListingPage() {
   const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
   const savedDraftId = /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
   const isEditing = Boolean(editSlug || savedDraftId);
-  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || "") : "";
+  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || "") : GUEST_DRAFT_OWNER;
   const [entryDraftId] = useState(createListingDraftId);
   const activeDraftId = localDraftId || entryDraftId;
   const requestedTier = searchParams.get("tier");
@@ -697,7 +701,6 @@ export default function AddListingPage() {
     confirmPassword: previewStep ? "Preview123!" : "",
     agree: Boolean(previewStep),
   }));
-  const [accountCreated, setAccountCreated] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
@@ -721,6 +724,7 @@ export default function AddListingPage() {
   const [draftSaveStatus, setDraftSaveStatus] = useState("");
   const [localDraftError, setLocalDraftError] = useState("");
   const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
+  const [guestDrafts, setGuestDrafts] = useState([]);
   const draftFinished = useRef(false);
   const createdListingId = useRef(null);
   const latestForm = useRef(form);
@@ -732,6 +736,8 @@ export default function AddListingPage() {
     return [platform, normalizeListingSocialLink(platform, value) ?? (retainedLegacyLink ? saved : null)];
   }));
   const invalidSocialPlatforms = socialPlatforms.filter((platform) => socialLinks[platform] === null);
+  const draftOwnerChanged = Boolean(draftStarted && localDraftOwner
+    && localDraftOwner !== GUEST_DRAFT_OWNER && localDraftOwner !== draftOwner);
 
   const noteListingStarted = () => {
     if (isEditing || listingStarted.current || previewStep) return;
@@ -741,10 +747,24 @@ export default function AddListingPage() {
   };
 
   useEffect(() => {
-    if (isEditing || previewStep || !localDraftId || localDraftId === entryDraftId || !draftOwner) return;
+    if (isEditing || previewStep || auth.isAuthenticated || localDraftId || draftStarted) return;
+    let active = true;
+    getListingDrafts(GUEST_DRAFT_OWNER).then((drafts) => {
+      if (active) setGuestDrafts(drafts);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [auth.isAuthenticated, draftStarted, isEditing, localDraftId, previewStep]);
+
+  useEffect(() => {
+    if (isEditing || previewStep || !localDraftId || localDraftId === entryDraftId
+      || localDraftId === loadedLocalDraft || !draftOwner || draftOwnerChanged) return;
     let active = true;
     setLocalDraftError("");
+    // An explicitly opened guest draft can follow its owner through sign-in in this browser.
     getListingDraft(draftOwner, localDraftId).then((draft) => {
+      if (!draft && draftOwner !== GUEST_DRAFT_OWNER) return getListingDraft(GUEST_DRAFT_OWNER, localDraftId);
+      return draft;
+    }).then((draft) => {
       if (!active) return;
       if (!draft) {
         setLocalDraftError("This draft is unavailable in this browser or belongs to a different account.");
@@ -754,7 +774,7 @@ export default function AddListingPage() {
       setForm(restored);
       setStep(listingDraftProgress(restored, draft.progress?.step || 1, false, false).step);
       setLoadedLocalDraft(localDraftId);
-      setLocalDraftOwner(draftOwner);
+      setLocalDraftOwner(draft.owner);
       setDraftSaveStatus("saved");
       createdListingId.current = draft.progress?.savedListingId || null;
       listingStarted.current = true;
@@ -764,12 +784,12 @@ export default function AddListingPage() {
       if (active) setLocalDraftError("We couldn't open your listing draft in this browser.");
     });
     return () => { active = false; };
-  }, [draftOwner, entryDraftId, isEditing, localDraftId, previewStep]);
+  }, [draftOwner, draftOwnerChanged, entryDraftId, isEditing, loadedLocalDraft, localDraftId, previewStep]);
 
   useEffect(() => {
     if (isEditing || previewStep || !draftStarted || !draftOwner || draftFinished.current
       || (localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId)
-      || (localDraftOwner && localDraftOwner !== draftOwner)) return;
+      || draftOwnerChanged) return;
     let active = true;
     setDraftSaveStatus("saving");
     saveListingDraft(draftOwner, activeDraftId, form, {
@@ -778,7 +798,7 @@ export default function AddListingPage() {
     }).then(() => {
       if (!active) return;
       setDraftSaveStatus("saved");
-      if (!localDraftOwner) setLocalDraftOwner(draftOwner);
+      if (localDraftOwner !== draftOwner) setLocalDraftOwner(draftOwner);
       if (!localDraftId) {
         const params = new URLSearchParams(searchParams);
         params.set("draft", activeDraftId);
@@ -788,7 +808,7 @@ export default function AddListingPage() {
       if (active) setDraftSaveStatus("error");
     });
     return () => { active = false; };
-  }, [activeDraftId, coverPhotoError, draftOwner, draftStarted, entryDraftId, form, isEditing, loadedLocalDraft,
+  }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, entryDraftId, form, isEditing, loadedLocalDraft,
     localDraftId, localDraftOwner, meetingMaximumError, previewStep, searchParams, setSearchParams, step]);
 
   useEffect(() => () => {
@@ -987,7 +1007,7 @@ export default function AddListingPage() {
       setSubmitError("Complete the required payment and payout information before submitting.");
       return;
     }
-    if (!isEditing && !auth.isAuthenticated && !accountCreated) {
+    if (!isEditing && !auth.isAuthenticated) {
       if (!account.name.trim() || !hasValidEmail(account.email)) {
         setStep(1);
         setSubmitError("Enter your account name and a valid account email.");
@@ -1025,19 +1045,9 @@ export default function AddListingPage() {
         setSubmitted(true);
         return;
       }
-      if (!auth.isAuthenticated && !accountCreated) {
-        await register({
-          name: account.name.trim(),
-          email: account.email.trim(),
-          password: account.password,
-          accountType: "business",
-        });
-        requireListingOnboarding();
-        setAccountCreated(true);
-      }
       const result = createdListingId.current
         ? await updateListing(createdListingId.current, listing, { completeDraft: true })
-        : await submitListing(listing, { onCreated: ({ id }) => {
+        : await submitListing(listing, { account: auth.isAuthenticated ? undefined : account, onCreated: ({ id }) => {
           createdListingId.current = id;
           const owner = String(getStoredUser()?.id || "");
           if (owner && draftStarted && !previewStep) {
@@ -1061,6 +1071,7 @@ export default function AddListingPage() {
         setSubmitted(true);
       }
     } catch (err) {
+      if (err.payload?.code === "c767_email_exists") setStep(1);
       setSubmitError(err.message || "Something went wrong submitting your listing.");
     } finally {
       setSubmitting(false);
@@ -1213,7 +1224,6 @@ export default function AddListingPage() {
       const accountIsComplete =
         isEditing ||
         auth.isAuthenticated ||
-        accountCreated ||
         (account.name.trim() &&
           hasValidEmail(account.email) &&
           account.password.length >= 8 &&
@@ -1232,7 +1242,7 @@ export default function AddListingPage() {
   const missingRequiredFieldIds = () => {
     if (step === 1) {
       const accountFields =
-        isEditing || auth.isAuthenticated || accountCreated
+        isEditing || auth.isAuthenticated
           ? []
           : [
               !account.name.trim() && "accountName",
@@ -1284,14 +1294,14 @@ export default function AddListingPage() {
   const goBack = () => setStep((s) => Math.max(1, s - 1));
 
   const saveAndExit = async () => {
-    if (!draftOwner || draftFinished.current) return;
+    if (!draftOwner || draftOwnerChanged || draftFinished.current) return;
     setDraftSaveStatus("saving");
     try {
       await saveListingDraft(draftOwner, activeDraftId, form, {
         ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
         savedListingId: createdListingId.current,
       });
-      navigate("/dashboard");
+      navigate(auth.isAuthenticated ? "/dashboard" : "/listings");
     } catch {
       setDraftSaveStatus("error");
     }
@@ -1310,7 +1320,7 @@ export default function AddListingPage() {
   const locationAreaIsIncomplete = !String(locationFields.area || "").trim();
   const locationCountryIsIncomplete = !String(locationFields.country || "").trim();
 
-  if ((savedDraftId || localDraftId) && !auth.isAuthenticated) {
+  if ((savedDraftId || (localDraftId && localDraftError) || draftOwnerChanged) && !auth.isAuthenticated) {
     return (
       <div className="mx-auto max-w-lg px-4 pb-20 pt-28 text-center">
         <h1 className="mb-4 font-heading text-2xl text-foreground-950">Sign in to resume your listing</h1>
@@ -1319,7 +1329,7 @@ export default function AddListingPage() {
     );
   }
 
-  if (localDraftError || (requestedDraft && !localDraftId) || (localDraftOwner && draftOwner !== localDraftOwner && !isEditing)) {
+  if (localDraftError || (requestedDraft && !localDraftId) || (draftOwnerChanged && !isEditing)) {
     return (
       <div className="mx-auto max-w-lg px-4 pb-20 pt-28 text-center">
         <ErrorState message={localDraftError || "This listing draft is unavailable."} />
@@ -1465,10 +1475,22 @@ export default function AddListingPage() {
             </span>
           </div>
           <StepIndicator current={step} />
+          {!auth.isAuthenticated && !isEditing && !draftStarted && !localDraftId && guestDrafts.length > 0 && (
+            <section className="mt-4 rounded-xl border border-background-200 bg-background-50 p-3 text-sm" aria-labelledby="guest-listing-drafts">
+              <h2 id="guest-listing-drafts" className="font-semibold">Unfinished listings on this device</h2>
+              <ul className="mt-2 space-y-1">
+                {guestDrafts.map((draft) => (
+                  <li key={draft.id}>
+                    <Link to={draft.href} className="font-semibold text-primary-800 underline underline-offset-4">Resume {draft.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {draftOwner && draftStarted && !isEditing && !previewStep && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
               <p role="status">{draftSaveStatus === "error" ? "This browser could not save the draft. Keep this page open to finish." : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"}</p>
-              <button type="button" onClick={saveAndExit} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
+              <button type="button" onClick={saveAndExit} disabled={submitting} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
               {(form.bookingEnabled || form.sellProducts) && (
                 <p className="w-full">For privacy, re-enter unsaved payout details and private meeting details when you resume.</p>
               )}
@@ -1513,7 +1535,7 @@ export default function AddListingPage() {
                   <i className="ri-error-warning-fill" aria-hidden="true" /> Select a listing plan before continuing.
                 </p>
               )}
-              {!isEditing && !auth.isAuthenticated && !accountCreated && (
+              {!isEditing && !auth.isAuthenticated && (
                 <OwnerAccountPanel account={account} onChange={updateAccount} signInHref={signInHref} showRequiredErrors={showAccountRequiredErrors} />
               )}
             </section>

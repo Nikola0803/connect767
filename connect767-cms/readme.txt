@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.7 =
+* Create a business account only after its first listing and settings have been saved during final submission.
+* Keep incomplete listing submissions private and require final confirmation before moving them out of draft.
+
 = 2.17.6 =
 * Give Buyers Account registrations a Shop welcome email with a buyer-specific subject, greeting, and Shop link.
 

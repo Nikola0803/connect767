@@ -6,11 +6,12 @@
  * plugin install with zero extra configuration).
  *
  * Matches src/lib/authClient.js in the frontend:
- *   POST /connect767/v1/auth/register  { name, email, password, accountType }
+ *   POST /connect767/v1/auth/register  { name, email, password } for buyers
  *   POST /connect767/v1/auth/login     { email, password }
  *   POST /connect767/v1/auth/forgot-password { email }
  *   POST /connect767/v1/auth/reset-password  { login, key, password }
  *   GET  /connect767/v1/auth/me        (Authorization: Bearer <token>)
+ * Business registration is completed through the listing submission endpoint.
  */
 
 if (!defined('ABSPATH')) {
@@ -83,14 +84,38 @@ class C767_REST_Auth
 
     public static function register(WP_REST_Request $request)
     {
-        $limited = self::rate_limit('register', 5, HOUR_IN_SECONDS);
+        if (sanitize_key($request->get_param('accountType')) === 'business') {
+            return new WP_Error('c767_listing_required', 'Submit a completed listing to create a business account.', ['status' => 400]);
+        }
+
+        $limited = self::limit_registration_attempt();
         if (is_wp_error($limited)) {
             return $limited;
         }
-        $name = sanitize_text_field($request->get_param('name'));
-        $email = sanitize_email($request->get_param('email'));
-        $password = (string) $request->get_param('password');
-        $account_type = sanitize_key($request->get_param('accountType') ?: 'customer');
+
+        $fields = self::validate_registration($request->get_param('name'), $request->get_param('email'), $request->get_param('password'));
+        if (is_wp_error($fields)) {
+            return $fields;
+        }
+
+        $user_id = self::insert_registration_user($fields, 'customer');
+        if (is_wp_error($user_id)) {
+            return $user_id;
+        }
+
+        return rest_ensure_response(self::registration_session($user_id, 'customer'));
+    }
+
+    public static function limit_registration_attempt()
+    {
+        return self::rate_limit('register', 5, HOUR_IN_SECONDS);
+    }
+
+    public static function validate_registration($name, $email, $password)
+    {
+        $name = sanitize_text_field($name);
+        $email = sanitize_email(is_scalar($email) ? (string) $email : '');
+        $password = is_scalar($password) ? (string) $password : '';
 
         if (!$name || !$email || !$password) {
             return new WP_Error('c767_missing_fields', 'Name, email, and password are required.', ['status' => 400]);
@@ -105,31 +130,70 @@ class C767_REST_Auth
             return new WP_Error('c767_weak_password', 'Password must be at least 8 characters.', ['status' => 400]);
         }
 
-        $username = self::unique_username_from_email($email);
+        return ['name' => $name, 'email' => $email, 'password' => $password];
+    }
 
-        $user_id = wp_insert_user([
-            'user_login' => $username,
-            'user_email' => $email,
-            'user_pass' => $password,
-            'display_name' => $name,
-            'first_name' => $name,
-            'role' => 'subscriber',
-        ]);
+    /** Create the account without dispatching Connect767 registration notifications. */
+    public static function insert_registration_user(array $fields, $account_type)
+    {
+        global $wpdb;
 
-        if (is_wp_error($user_id)) {
-            return new WP_Error('c767_registration_failed', $user_id->get_error_message(), ['status' => 400]);
+        // WordPress does not enforce unique email addresses in the database.
+        // Claim a short lease on the unique option name across both registration routes.
+        $lock = 'c767_registration_lock_' . hash_hmac('sha256', strtolower($fields['email']), wp_salt('auth'));
+        $lease = (time() + 2 * MINUTE_IN_SECONDS) . ':' . wp_generate_uuid4();
+        $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value < %s",
+            $lock,
+            time() . ':'
+        ));
+        $claimed = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+            $lock,
+            $lease
+        ));
+        if ($claimed !== 1) {
+            return new WP_Error('c767_registration_in_progress', 'Please wait a moment and try again.', ['status' => 409]);
         }
 
-        $safe_account_type = in_array($account_type, ['customer', 'business'], true) ? $account_type : 'customer';
-        update_user_meta($user_id, 'c767_account_type', $safe_account_type);
+        try {
+            if (email_exists($fields['email'])) {
+                return new WP_Error('c767_email_exists', 'An account with that email already exists.', ['status' => 409]);
+            }
 
-        do_action('c767_user_registered', $user_id, $safe_account_type);
+            $user_id = wp_insert_user([
+                'user_login' => self::unique_username_from_email($fields['email']),
+                'user_email' => $fields['email'],
+                'user_pass' => $fields['password'],
+                'display_name' => $fields['name'],
+                'first_name' => $fields['name'],
+                'role' => 'subscriber',
+                'meta_input' => ['c767_account_type' => $account_type],
+            ]);
 
+            if (is_wp_error($user_id)) {
+                return new WP_Error('c767_registration_failed', $user_id->get_error_message(), ['status' => 400]);
+            }
+
+            return (int) $user_id;
+        } finally {
+            $wpdb->query($wpdb->prepare(
+                "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+                $lock,
+                $lease
+            ));
+        }
+    }
+
+    /** Complete registration only after the account can be returned to its owner. */
+    public static function registration_session($user_id, $account_type)
+    {
+        do_action('c767_user_registered', $user_id, $account_type);
         $user = get_user_by('id', $user_id);
-        return rest_ensure_response([
+        return [
             'token' => C767_JWT::issue(['user_id' => $user_id]),
             'user' => self::format_user($user),
-        ]);
+        ];
     }
 
     public static function login(WP_REST_Request $request)

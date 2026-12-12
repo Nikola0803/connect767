@@ -351,6 +351,12 @@ class C767_REST_Listings
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
+        register_rest_route(self::NAMESPACE_, '/listings/register', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'submit_and_register'],
+            'permission_callback' => '__return_true',
+        ]);
+
         register_rest_route(self::NAMESPACE_, '/listings/mine', [
             'methods' => 'GET',
             'callback' => [__CLASS__, 'mine'],
@@ -436,7 +442,7 @@ class C767_REST_Listings
         );
         if ($wants_classified && !$already_paid && $post->post_status !== 'draft') {
             wp_update_post(['ID' => $post_id, 'post_status' => 'draft']);
-        } elseif (!$wants_classified && $post->post_status === 'draft') {
+        } elseif (!$wants_classified && $post->post_status === 'draft' && !self::is_incomplete_submission($post_id)) {
             wp_update_post(['ID' => $post_id, 'post_status' => 'pending']);
             self::publish_completed_submission($post_id);
         }
@@ -531,7 +537,27 @@ class C767_REST_Listings
         }
 
         $post_id = $post->ID;
+        $complete = rest_sanitize_boolean($request->get_param('completeDraft'));
+        if ($complete && get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'awaiting_listing_details') {
+            return new WP_Error('c767_listing_setup_incomplete', 'Finish the listing details before submitting.', ['status' => 409]);
+        }
+        $settings = self::store_booking_settings($post_id, $request);
+        if (is_wp_error($settings)) {
+            return $settings;
+        }
 
+        $status = get_post_status($post_id);
+        if ($complete) {
+            $status = self::finish_listing_setup($post_id);
+        }
+        return rest_ensure_response(array_merge($settings, [
+            'listingStatus' => $status,
+            'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
+        ]));
+    }
+
+    private static function store_booking_settings($post_id, WP_REST_Request $request)
+    {
         $enabled = filter_var($request->get_param('enabled'), FILTER_VALIDATE_BOOLEAN);
         $booking_type = self::sanitize_booking_type($request->get_param('bookingType'));
         $rate_unit = self::sanitize_booking_rate_unit($request->get_param('bookingRentalRateUnit'), $booking_type);
@@ -617,15 +643,8 @@ class C767_REST_Listings
         }
         $payout_method = $payout['method'] ?? (string) get_post_meta($post_id, '_booking_payout_method', true);
 
-        if (get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'awaiting_booking_settings') {
-            update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'ready', 'awaiting_booking_settings');
-        }
-        $listing_status = self::publish_completed_submission($post_id) ?? get_post_status($post_id);
-
-        return rest_ensure_response([
+        return [
             'id' => $post_id,
-            'listingStatus' => $listing_status,
-            'slug' => $listing_status === 'publish' ? get_post_field('post_name', $post_id) : '',
             'bookingEnabled' => $enabled,
             'hideContactInfo' => $hide_contact_info,
             'bookingType' => $booking_type,
@@ -639,7 +658,32 @@ class C767_REST_Listings
             'bookingMeetingInstructions' => $meeting_instructions,
             'bookingPayoutMethod' => $payout_method,
             'bookingPayoutConfigured' => $payout_method !== '',
-        ]);
+        ];
+    }
+
+    public static function is_incomplete_submission($post_id)
+    {
+        return in_array(get_post_meta($post_id, self::SUBMISSION_SETUP_META, true), [
+            'awaiting_listing_details', 'awaiting_booking_settings',
+        ], true);
+    }
+
+    private static function mark_listing_ready($post_id)
+    {
+        $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
+        if ($setup === 'awaiting_booking_settings') {
+            update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'ready', 'awaiting_booking_settings');
+            $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
+        }
+        return $setup === 'ready';
+    }
+
+    private static function finish_listing_setup($post_id)
+    {
+        if (!self::mark_listing_ready($post_id)) {
+            return get_post_status($post_id);
+        }
+        return self::publish_completed_submission($post_id) ?? get_post_status($post_id);
     }
 
     /**
@@ -745,6 +789,9 @@ class C767_REST_Listings
             return '';
         }
         $setup = get_post_meta($post->ID, self::SUBMISSION_SETUP_META, true);
+        if ($setup === 'awaiting_listing_details') {
+            return 'details';
+        }
         if ($setup === 'awaiting_booking_settings') {
             return 'contact';
         }
@@ -1026,6 +1073,10 @@ class C767_REST_Listings
         if (!is_email($values['email'])) {
             return new WP_Error('c767_invalid_email', 'Enter a valid email address.', ['status' => 400]);
         }
+        if (self::sanitize_education($request->get_param('education')) !== ''
+            && trim(sanitize_text_field((string) $request->get_param('degreeType'))) === '') {
+            return new WP_Error('c767_missing_degree_type', 'Enter a Degree Type when you select a degree level.', ['status' => 400]);
+        }
         if (!self::resolve_category_term($values['category'])) {
             return new WP_Error('c767_invalid_category', 'Choose a valid industry from the listing form.', ['status' => 400]);
         }
@@ -1069,6 +1120,101 @@ class C767_REST_Listings
             return $user;
         }
 
+        $post_id = self::create_listing_draft($request, $user->ID);
+        if (is_wp_error($post_id)) {
+            return $post_id;
+        }
+        return rest_ensure_response([
+            'id' => $post_id,
+            'status' => 'draft',
+            'message' => 'Your listing was saved as a draft while setup is completed.',
+        ]);
+    }
+
+    public static function submit_and_register(WP_REST_Request $request)
+    {
+        $limited = C767_REST_Auth::limit_registration_attempt();
+        if (is_wp_error($limited)) {
+            return $limited;
+        }
+        if (!in_array($request->get_param('registrationAgreed'), [true, 1, '1'], true)) {
+            return new WP_Error('c767_registration_agreement_required', 'Accept the Terms and Privacy Policy before submitting your listing.', ['status' => 400]);
+        }
+        if (!in_array($request->get_param('tier'), ['free', 'classified'], true)) {
+            return new WP_Error('c767_listing_plan_required', 'Choose a listing plan before submitting.', ['status' => 400]);
+        }
+        $account = C767_REST_Auth::validate_registration(
+            $request->get_param('registrationName'),
+            $request->get_param('registrationEmail'),
+            $request->get_param('registrationPassword')
+        );
+        if (is_wp_error($account)) {
+            return $account;
+        }
+        $booking = json_decode((string) $request->get_param('bookingSettings'), true);
+        if (!is_array($booking) || !array_key_exists('enabled', $booking)) {
+            return new WP_Error('c767_booking_settings_required', 'Complete your listing settings before submitting.', ['status' => 400]);
+        }
+        $booking_request = new WP_REST_Request('POST');
+        $booking_request->set_body_params($booking);
+        $post_id = self::create_listing_draft($request, 0);
+        if (is_wp_error($post_id)) {
+            return $post_id;
+        }
+
+        $user_id = 0;
+        $accepted = false;
+        try {
+            $settings = self::store_booking_settings($post_id, $booking_request);
+            if (is_wp_error($settings)) {
+                return $settings;
+            }
+            $user_id = C767_REST_Auth::insert_registration_user($account, 'business');
+            if (is_wp_error($user_id)) {
+                return $user_id;
+            }
+            $attached = wp_update_post(['ID' => $post_id, 'post_author' => $user_id], true);
+            if (is_wp_error($attached) || !$attached || !self::mark_listing_ready($post_id)) {
+                return new WP_Error('c767_submit_failed', 'Your listing could not be submitted. Please try again.', ['status' => 500]);
+            }
+            $accepted = true;
+            self::sync_user_profile_photo($post_id, $user_id);
+            $status = self::publish_completed_submission($post_id) ?? get_post_status($post_id);
+            $response = rest_ensure_response(array_merge([
+                'id' => $post_id,
+                'status' => $status,
+                'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
+            ], C767_REST_Auth::registration_session($user_id, 'business')));
+            $response->header('Cache-Control', 'private, no-store');
+            return $response;
+        } finally {
+            if (!$accepted) {
+                self::discard_listing_draft($post_id);
+                if (is_int($user_id) && $user_id > 0) {
+                    require_once ABSPATH . 'wp-admin/includes/user.php';
+                    wp_delete_user($user_id);
+                }
+            }
+        }
+    }
+
+    private static function discard_listing_draft($post_id)
+    {
+        $attachments = get_posts([
+            'post_parent' => $post_id,
+            'post_type' => 'attachment',
+            'post_status' => 'inherit',
+            'fields' => 'ids',
+            'numberposts' => -1,
+        ]);
+        foreach ($attachments as $attachment_id) {
+            wp_delete_attachment($attachment_id, true);
+        }
+        wp_delete_post($post_id, true);
+    }
+
+    private static function create_listing_draft(WP_REST_Request $request, $author_id)
+    {
         $cover_validation = self::validate_cover_upload();
         if (is_wp_error($cover_validation)) {
             return $cover_validation;
@@ -1084,13 +1230,13 @@ class C767_REST_Listings
         $years_experience = $required['years_experience'];
 
         $tier = $request->get_param('tier') === 'classified' ? 'Classified' : 'Free';
-        $post_status = $tier === 'Classified' ? 'draft' : 'pending';
         $post_id = wp_insert_post([
             'post_type' => 'listing',
-            'post_status' => $post_status,
+            'post_status' => 'draft',
             'post_title' => $business_name,
             'post_content' => $required['description'],
-            'post_author' => $user->ID,
+            'post_author' => $author_id,
+            'meta_input' => [self::SUBMISSION_SETUP_META => 'awaiting_listing_details'],
         ], true);
 
         if (is_wp_error($post_id)) {
@@ -1160,21 +1306,22 @@ class C767_REST_Listings
         $amenities = array_filter(array_map('trim', explode(',', (string) $request->get_param('amenities'))));
         update_post_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
 
-        $upload_result = self::handle_uploads($post_id, $request);
+        $upload_result = self::handle_uploads($post_id, $request, true);
         if (is_wp_error($upload_result)) {
+            if ($author_id) {
+                $upload_result->add_data(array_merge((array) $upload_result->get_error_data(), ['listingId' => $post_id]));
+            } else {
+                self::discard_listing_draft($post_id);
+            }
             return $upload_result;
         }
-        self::sync_user_profile_photo($post_id, $user->ID);
+        if ($author_id) {
+            self::sync_user_profile_photo($post_id, $author_id);
+        }
 
         update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
 
-        return rest_ensure_response([
-            'id' => $post_id,
-            'status' => $post_status,
-            'message' => $tier === 'Classified'
-                ? 'Your Classified listing is saved as a private draft until payment is verified.'
-                : 'Your listing was saved and will publish once setup is complete.',
-        ]);
+        return $post_id;
     }
 
     /**
@@ -1271,11 +1418,14 @@ class C767_REST_Listings
         $location = $required['location'];
         $years_experience = $required['years_experience'];
 
-        wp_update_post([
+        $updated = wp_update_post([
             'ID' => $post_id,
             'post_title' => $business_name,
             'post_content' => $required['description'],
-        ]);
+        ], true);
+        if (is_wp_error($updated) || !$updated) {
+            return new WP_Error('c767_listing_update_failed', 'The listing details could not be saved. Please try again.', ['status' => 500]);
+        }
 
         $category_result = self::assign_category($post_id, $category);
         if (is_wp_error($category_result)) {
@@ -1318,15 +1468,15 @@ class C767_REST_Listings
         $amenities = array_filter(array_map('trim', explode(',', (string) $request->get_param('amenities'))));
         update_post_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
 
-        $upload_result = self::handle_uploads($post_id, $request);
+        $upload_result = self::handle_uploads($post_id, $request, rest_sanitize_boolean($request->get_param('completeDraft')));
         if (is_wp_error($upload_result)) {
             return $upload_result;
         }
         self::sync_user_profile_photo($post_id, $user->ID);
 
+        $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
         if (rest_sanitize_boolean($request->get_param('completeDraft'))
-            && self::listing_draft_stage($post) === 'details'
-            && get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === '') {
+            && ($setup === 'awaiting_listing_details' || ($setup === '' && self::listing_draft_stage($post) === 'details'))) {
             update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
         }
 
@@ -1352,7 +1502,7 @@ class C767_REST_Listings
      * listing can't silently wipe out gallery photos the owner never
      * touched, and so removing one in the UI actually removes it here too.
      */
-    private static function handle_uploads($post_id, WP_REST_Request $request)
+    private static function handle_uploads($post_id, WP_REST_Request $request, $submitting = false)
     {
         $existing_gallery_raw = $request->get_param('existingGallery');
         $existing_gallery = null;
@@ -1377,8 +1527,14 @@ class C767_REST_Listings
         require_once ABSPATH . 'wp-admin/includes/file.php';
         require_once ABSPATH . 'wp-admin/includes/media.php';
 
+        if ($submitting && !in_array($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE, [UPLOAD_ERR_OK, UPLOAD_ERR_NO_FILE], true)) {
+            return new WP_Error('c767_logo_processing_failed', 'The profile photo could not be uploaded. Choose the photo again and retry.', ['status' => 400]);
+        }
         if (!empty($_FILES['logo']['tmp_name'])) {
             $logo_id = media_handle_upload('logo', $post_id);
+            if ($submitting && is_wp_error($logo_id)) {
+                return new WP_Error('c767_logo_processing_failed', 'The profile photo could not be saved. Choose a different photo and retry.', ['status' => 400]);
+            }
             if (!is_wp_error($logo_id)) {
                 update_post_meta($post_id, 'logo', wp_get_attachment_url($logo_id));
             }
@@ -1393,7 +1549,9 @@ class C767_REST_Listings
                     ['status' => 400]
                 );
             }
-            set_post_thumbnail($post_id, $cover_id);
+            if (!set_post_thumbnail($post_id, $cover_id) && $submitting) {
+                return new WP_Error('c767_cover_processing_failed', 'The cover photo could not be saved. Choose a different photo and retry.', ['status' => 400]);
+            }
         }
 
         $gallery = $existing_gallery ?? [];
@@ -1401,6 +1559,9 @@ class C767_REST_Listings
             $count = count($_FILES['gallery']['name']);
             for ($i = 0; $i < $count; $i++) {
                 if ($_FILES['gallery']['error'][$i] !== UPLOAD_ERR_OK) {
+                    if ($submitting && $_FILES['gallery']['error'][$i] !== UPLOAD_ERR_NO_FILE) {
+                        return new WP_Error('c767_gallery_processing_failed', 'A gallery photo could not be uploaded. Choose the photo again and retry.', ['status' => 400]);
+                    }
                     continue;
                 }
                 $single_file = [
@@ -1411,6 +1572,9 @@ class C767_REST_Listings
                     'size' => $_FILES['gallery']['size'][$i],
                 ];
                 $attachment_id = media_handle_sideload($single_file, $post_id);
+                if ($submitting && is_wp_error($attachment_id)) {
+                    return new WP_Error('c767_gallery_processing_failed', 'A gallery photo could not be saved. Choose a different photo and retry.', ['status' => 400]);
+                }
                 if (!is_wp_error($attachment_id)) {
                     $gallery[] = [
                         'url' => wp_get_attachment_url($attachment_id),

@@ -18,6 +18,142 @@ async function signInFixture(page) {
   });
 }
 
+test("a guest can save and resume a listing without registering or submitting it", async ({ page }) => {
+  const writes = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && /\/connect767\/v1\/(?:auth\/register|listings(?:\/.*)?)$/.test(path)) {
+      writes.push(path);
+    }
+  });
+  await mockCms(page, {
+    "GET /wp/v2/listing": [],
+    "GET /wp/v2/listing_category": [],
+    "POST /connect767/v1/marketing/events": { recorded: true },
+  });
+  const wizard = mockCmsUrl + "/listings/submit";
+  await openRoute(page, wizard, /Create your listing/i);
+  await page.getByRole("button", { name: "Select Free Listing" }).click();
+  const accountPassword = page.locator("#accountPassword");
+  const testPassword = "local-preview-only-567";
+  if (await accountPassword.isVisible()) {
+    await page.locator("#accountName").fill("Guest Listing Owner");
+    await page.locator("#accountEmail").fill("guest-listing@example.test");
+    await accountPassword.fill(testPassword);
+    await page.locator("#accountConfirmPassword").fill(testPassword);
+    await page.locator("#accountTerms").check();
+  }
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#businessName").fill("Guest Photo Studio");
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page).toHaveURL(mockCmsUrl + "/listings");
+
+  await openRoute(page, wizard, /Create your listing/i);
+  await page.getByRole("link", { name: "Resume Guest Photo Studio" }).click();
+  await expect(page.locator("#businessName")).toHaveValue("Guest Photo Studio");
+  await page.reload();
+  await expect(page.locator("#businessName")).toHaveValue("Guest Photo Studio");
+
+  const storesPassword = await page.evaluate((password) => new Promise((resolve, reject) => {
+    const request = indexedDB.open("c767-listing-drafts");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const rows = database.transaction("drafts").objectStore("drafts").getAll();
+      rows.onerror = () => reject(rows.error);
+      rows.onsuccess = () => {
+        resolve(JSON.stringify(rows.result).includes(password));
+        database.close();
+      };
+    };
+  }), testPassword);
+  expect(storesPassword).toBe(false);
+  expect(writes).toEqual([]);
+});
+
+test("a guest submits listing, business account and booking settings together and can retry a rejected submission", async ({ page }) => {
+  const listingPath = "/wp-json/connect767/v1/listings/register";
+  const writes = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && /\/connect767\/v1\/(?:auth\/register|listings(?:\/.*)?)$/.test(path)) {
+      writes.push(path);
+    }
+  });
+  const newOwner = { ...owner, email: "guest-submit@example.test" };
+  const token = "guest-listing-submit-fixture-token";
+  const submitted = [];
+  await mockCms(page, {
+    "GET /connect767/v1/auth/me": { user: newOwner },
+    "GET /connect767/v1/account/state": {},
+    "POST /connect767/v1/account/state": {},
+    "POST /connect767/v1/marketing/events": { recorded: true },
+  });
+  await page.route(mockCmsUrl + listingPath, async (route) => {
+    const request = route.request();
+    const contentType = request.headers()["content-type"];
+    const parts = await new Request(request.url(), {
+      method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+    }).formData();
+    submitted.push({
+      mimeType: contentType?.split(";")[0],
+      authorization: request.headers().authorization,
+      fields: Object.fromEntries(parts),
+      booking: JSON.parse(parts.get("bookingSettings")),
+    });
+    if (submitted.length === 1) {
+      return route.fulfill({ status: 422, json: { message: "Listing could not be saved. Please try again." } });
+    }
+    return route.fulfill({ json: { id: 316, status: "publish", slug: "guest-test-listing", token, user: newOwner } });
+  });
+
+  await openRoute(page, mockCmsUrl + "/listings/submit?tier=free", /Create your listing/i);
+  await page.locator("#accountName").fill(newOwner.name);
+  await page.locator("#accountEmail").fill(newOwner.email);
+  await page.locator("#accountPassword").fill("fixture-submit-only-567");
+  await page.locator("#accountConfirmPassword").fill("fixture-submit-only-567");
+  await page.locator("#accountTerms").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#businessName").fill("Guest Test Listing");
+  await page.locator("#category").fill("Catering");
+  await page.locator("#category-industries-catering").click();
+  await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
+  await page.locator("#yearsExperience").fill("5");
+  await page.locator("#description").fill("A complete listing used to test submission.");
+  await page.locator("#locationCountry").fill("Dominica");
+  await page.locator("#locationArea").fill("Roseau");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#contactEmail").fill("contact-listing@example.test");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  const submit = page.getByRole("button", { name: /^Submit Listing\b/ });
+  await expect(submit).toBeVisible();
+  expect(writes).toEqual([]);
+  await submit.click();
+  await expect(page.getByText("Listing could not be saved. Please try again.")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("c767_auth_token"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("c767_auth_user"))).toBeNull();
+  await expect(submit).toBeEnabled();
+
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Listing published" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("c767_auth_token"))).toBe(token);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("c767_auth_user")))).toMatchObject(newOwner);
+  expect(writes).toEqual([listingPath, listingPath]);
+  expect(submitted[1]).toEqual(submitted[0]);
+  expect(submitted[0].mimeType).toBe("multipart/form-data");
+  expect(submitted[0].authorization).toBeUndefined();
+  expect(submitted[0].fields).toMatchObject({
+    businessName: "Guest Test Listing",
+    email: "contact-listing@example.test",
+    registrationName: newOwner.name,
+    registrationEmail: newOwner.email,
+    registrationAgreed: "1",
+    registrationPassword: "fixture-submit-only-567",
+  });
+  expect(submitted[0].booking).toMatchObject({ enabled: 0, hideContactInfo: 0 });
+});
+
 test("business owner resumes a listing, then chooses between two drafts", async ({ page }, testInfo) => {
   await signInFixture(page);
   await openRoute(page, mockCmsUrl + "/dashboard", "Dashboard");

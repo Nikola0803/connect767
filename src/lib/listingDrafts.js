@@ -3,6 +3,7 @@ const STORE = "drafts";
 
 const excludedFields = [
   "logoPreview", "photoPreview", "galleryPreviews",
+  "account", "password", "confirmPassword", "accountPassword", "accountConfirmPassword",
   "bookingPayoutAccountName", "bookingPayoutAccountNumber", "bookingPayoutRoutingNumber",
   "bookingPayoutSwiftCode", "bookingPayoutDigitalAccount", "bookingPayoutBankName",
   "bookingMeetingUrl", "bookingMeetingInstructions", "bookingMeetingDetails",
@@ -94,6 +95,7 @@ export function saveListingDraft(owner, id, form, progress) {
 
 export async function getListingDraft(owner, id) {
   if (!owner || !isListingDraftId(id)) return null;
+  await pendingWrites.get(id)?.catch(() => {});
   const draft = await draftOperation("readonly", (store) => store.get(id));
   return draft?.owner === owner ? draft : null;
 }

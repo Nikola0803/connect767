@@ -68,7 +68,7 @@ export async function register({ name, email, password, accountType }) {
   }
 }
 
-function applyAuthResponse(payload) {
+export function applyAuthResponse(payload) {
   if (payload?.verificationRequired === true && !payload.token) return { verificationRequired: true };
   if (!payload?.token || !payload.user) throw new AuthError("The sign-in session could not be started. Please try again.");
   setStoredUser(payload.user);

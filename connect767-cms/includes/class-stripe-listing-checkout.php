@@ -67,10 +67,7 @@ class C767_Stripe_Listing_Checkout
 
     /**
      * Loads the listing and checks it actually belongs to the requesting
-     * user and is genuinely a Classified submission — without this, any
-     * authenticated user could pass an arbitrary listingId and create a
-     * PaymentIntent tied to someone else's listing, or pay against a Free
-     * one that was never meant to be billed.
+     * user and is a completed Classified submission eligible for payment.
      */
     private static function get_owned_classified_listing($listing_id, $user_id)
     {
@@ -84,6 +81,9 @@ class C767_Stripe_Listing_Checkout
         $tier = get_post_meta($post->ID, 'tier', true);
         if ($tier !== 'Classified') {
             return new WP_Error('c767_not_classified', 'This listing is not a Classified submission.', ['status' => 400]);
+        }
+        if (C767_REST_Listings::is_incomplete_submission($listing_id)) {
+            return new WP_Error('c767_listing_setup_incomplete', 'Complete and submit the listing before paying for Classified.', ['status' => 409]);
         }
         return $post;
     }

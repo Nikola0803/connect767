@@ -13,7 +13,7 @@ import { hydrateMatchedListings, matchListingsLocally } from "../lib/matching";
 import { isFreeMeetingPricing, normalizeBookingPriceUnit, normalizeBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
 import { hasPaidBookingRate } from "../lib/payoutSettings";
 import { normalizeBookingRateRules } from "../lib/bookingRates";
-import { refreshCurrentUser } from "../lib/authClient";
+import { applyAuthResponse, refreshCurrentUser, register } from "../lib/authClient";
 import { allIndustries } from "./industries";
 import { createListingSearchText } from "../lib/listingSearch";
 import { AI_DESIGNER_FEE, uniformAiDesignerFee, uniformShippingRate } from "../lib/uniformShipping";
@@ -718,18 +718,19 @@ export async function getRelatedBlogPosts(post, limit = 3) {
 // ---------- Write endpoints (auth / submissions) ----------
 
 /**
- * Add Listing wizard submission. Requires auth — see connect767-cms's
- * class-rest-listings.php, which creates the listing as `pending` for
- * the backend to publish after booking and contact privacy settings are saved.
+ * Add Listing wizard submission. Signed-in owners save a private listing
+ * before completing its settings. A new owner's final submission saves
+ * the listing and starts their account session in one request.
  *
  * Builds real multipart/form-data (not JSON) whenever any files are
  * present, so the logo/cover photo/gallery images actually reach the
  * server as binary uploads — class-rest-listings.php stores them in the
  * WordPress Media Library via media_handle_upload()/media_handle_sideload().
  */
-export async function submitListing(form, { onCreated } = {}) {
+export async function submitListing(form, { onCreated, account } = {}) {
   if (!isLiveApi) {
     await new Promise((resolve) => setTimeout(resolve, 600));
+    if (account) await register({ ...account, accountType: "business" });
     return { id: "local-preview", status: "pending" };
   }
 
@@ -775,9 +776,24 @@ export async function submitListing(form, { onCreated } = {}) {
   if (form.photoFile) payload.append("coverPhoto", form.photoFile);
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
-  const created = await customClient.post("/listings", payload);
+  if (account) {
+    payload.append("registrationName", account.name.trim());
+    payload.append("registrationEmail", account.email.trim());
+    payload.append("registrationPassword", account.password);
+    payload.append("registrationAgreed", account.agree ? "1" : "0");
+    payload.append("bookingSettings", JSON.stringify(listingBookingPayload(form)));
+    const result = await customClient.post("/listings/register", payload, { anonymous: true });
+    applyAuthResponse(result);
+    return result;
+  }
+
+  const created = await customClient.post("/listings", payload).catch((error) => {
+    const id = error.payload?.data?.listingId;
+    if (id) onCreated?.({ id });
+    throw error;
+  });
   onCreated?.(created);
-  const settings = await saveBookingSettings(created?.id, form);
+  const settings = await saveBookingSettings(created?.id, form, { completeDraft: true });
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
     ? { ...created, status: settings.listingStatus, slug: settings.slug || created?.slug }
@@ -869,14 +885,13 @@ export async function setListingTier(listingId, tier) {
   return customClient.post(`/listings/${listingId}/tier`, { tier });
 }
 
-export async function saveBookingSettings(listingId, form) {
-  if (!listingId) return;
+function listingBookingPayload(form) {
   const dollars = Number(form.bookingPrice || 0);
   const bookingType = normalizeBookingType(form.bookingType);
   const bookingPriceUnit = normalizeBookingPriceUnit(form.bookingPriceUnit, bookingType);
   const freeMeeting = isFreeMeetingPricing(bookingType, bookingPriceUnit);
   const hasPaidRate = hasPaidBookingRate(form);
-  return customClient.post(`/listings/${listingId}/booking`, {
+  return {
     enabled: form.bookingEnabled ? 1 : 0,
     hideContactInfo: form.bookingEnabled && hasPaidRate ? 1 : 0,
     bookingType,
@@ -899,7 +914,14 @@ export async function saveBookingSettings(listingId, form) {
       bookingPayoutDigitalProvider: form.bookingPayoutDigitalProvider || "",
       bookingPayoutDigitalAccount: form.bookingPayoutDigitalAccount || "",
     } : {}),
-  });
+  };
+}
+
+export async function saveBookingSettings(listingId, form, { completeDraft = false } = {}) {
+  if (!listingId) return;
+  const payload = listingBookingPayload(form);
+  if (completeDraft) payload.completeDraft = true;
+  return customClient.post(`/listings/${listingId}/booking`, payload);
 }
 
 export async function getBookingSettings(listingId) {
@@ -1000,7 +1022,7 @@ export async function updateListing(id, form, { completeDraft = false } = {}) {
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
   const updated = await customClient.post(`/listings/${id}`, payload);
-  const settings = await saveBookingSettings(id, form);
+  const settings = await saveBookingSettings(id, form, { completeDraft });
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
     ? { ...updated, status: settings.listingStatus, slug: settings.slug || updated.slug }

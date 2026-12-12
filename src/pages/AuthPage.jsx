@@ -7,10 +7,7 @@ import { FormField, Input } from "../components/ui/FormField";
 import { login, register } from "../lib/authClient";
 import { isLiveApi } from "../lib/config";
 import { getMyListings } from "../data/repository";
-import {
-  listingOnboardingRequired,
-  requireListingOnboarding,
-} from "../lib/listingOnboarding";
+import { listingOnboardingRequired } from "../lib/listingOnboarding";
 import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
 import {
   authRedirectHref,
@@ -37,7 +34,7 @@ export default function AuthPage() {
   const registerPath = buyer && !redirect ? "/auth/register/buyer" : authRedirectHref("register", redirect, { buyer });
 
   const switchTab = (next) => {
-    setTab(next);
+    if (next === "login" || buyer) setTab(next);
     navigate(next === "login" ? loginPath : registerPath, { replace: true, state: location.state });
   };
 
@@ -81,7 +78,7 @@ export default function AuthPage() {
 
       {tab === "login"
         ? <LoginForm redirect={redirect} registerPath={registerPath} />
-        : <RegisterForm buyer={buyer} redirect={redirect} loginPath={loginPath} />}
+        : buyer && <RegisterForm redirect={redirect} loginPath={loginPath} />}
     </AuthLayout>
   );
 }
@@ -200,7 +197,7 @@ function LoginForm({ redirect, registerPath }) {
   );
 }
 
-function RegisterForm({ buyer, redirect, loginPath }) {
+function RegisterForm({ redirect, loginPath }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     name: "",
@@ -242,23 +239,14 @@ function RegisterForm({ buyer, redirect, loginPath }) {
     }
     setSubmitting(true);
     try {
-      const result = await register({ ...form, accountType: buyer ? "customer" : "business" });
+      const result = await register({ ...form, accountType: "customer" });
       if (result?.verificationRequired) {
         rememberPendingCheckout(redirect);
         setVerificationPending(true);
         return;
       }
       clearPendingCheckout();
-      if (redirect) {
-        navigate(redirect, { replace: true });
-        return;
-      }
-      if (buyer) {
-        navigate("/checkout", { replace: true });
-        return;
-      }
-      requireListingOnboarding();
-      navigate("/listings/submit?onboarding=1&tier=free", { replace: true });
+      navigate(redirect || "/checkout", { replace: true });
     } catch (err) {
       setEmailExists(err.code === "c767_email_exists");
       setError(err.message || "Something went wrong. Please try again.");
@@ -286,11 +274,11 @@ function RegisterForm({ buyer, redirect, loginPath }) {
         </div>
       )}
 
-      <FormField label={buyer ? "Full name" : "Account Name"} htmlFor="name">
+      <FormField label="Full name" htmlFor="name">
         <Input
           id="name"
           icon="ri-user-line"
-          placeholder={buyer ? "Your name" : "Personal or Business Name"}
+          placeholder="Your name"
           value={form.name}
           onChange={update("name")}
           required

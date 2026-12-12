@@ -919,13 +919,15 @@ class C767_Notifications
         $name = $user->display_name ?: $user->user_login;
         $mail_args = [];
         if ($is_business) {
-            $subject = sprintf('Welcome to %s!', self::site_name());
+            $subject = 'Welcome to your Connect767 business account';
             $body = sprintf(
-                "Hi %s,\n\nYour Connect767 account is ready. You can add your first listing here:\n%s\n\nManage everything (listings, bookings, orders) from your dashboard:\n%s\n\nThanks for joining us.",
+                "Hi %s,\n\nYour Connect767 business account is ready. We’ve received your listing details. Open your dashboard to see your listing status, complete any remaining steps, and manage bookings and orders.\n\nThanks for joining us.",
                 $name,
-                self::frontend_url('/listings/submit'),
-                self::frontend_url('/dashboard')
             );
+            $mail_args = [
+                'cta_url' => self::frontend_url('/dashboard'),
+                'cta_label' => 'Open your dashboard',
+            ];
         } else {
             $subject = 'Your Connect767 Buyers Account is ready';
             $body = sprintf(
