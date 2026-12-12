@@ -112,10 +112,6 @@ img, picture, video, canvas, svg {
 
 img, video, canvas {
   display: block;
-}
-
-/* Tailwind's base image height stays overridable by card sizing utilities. */
-video, canvas {
   height: auto;
 }
 
