@@ -19,11 +19,11 @@ describe("full-kit minimums", () => {
 
 describe("category and sleeve pricing", () => {
   it.each([
-    ["soccer", 35, 15, "Full Kit", "Shirt Only"],
-    ["basketball", 30, 15, "Full Kit", "Shirt Only"],
-    ["netball", 30, 15, "Full Kit", "Shirt Only"],
-    ["cricket", 40, 15, "Full Kit", "Shirt Only"],
-    ["goalkeeper", 45, 15, "Full Kit", "Shirt Only"],
+    ["soccer", 35, 15, "Full Kit", "Additional Supporter Jerseys"],
+    ["basketball", 30, 15, "Full Kit", "Additional Supporter Jerseys"],
+    ["netball", 30, 15, "Full Kit", "Additional Supporter Jerseys"],
+    ["cricket", 40, 15, "Full Kit", "Additional Supporter Jerseys"],
+    ["goalkeeper", 45, 15, "Full Kit", "Additional Supporter Jerseys"],
     ["other", 30, 15, "Top & Pants", "Top Only"],
   ])("uses %s category prices", (sport, fullPrice, shirtPrice, fullLabel, shirtLabel) => {
     expect(uniformPricingFor(sport)).toMatchObject({ fullPrice, shirtPrice, fullLabel, shirtLabel });

@@ -189,7 +189,7 @@ export const UNIFORM_CATEGORY_PRICING = {
     fullPrice: 35,
     shirtPrice: 15,
     fullLabel: "Full Kit",
-    shirtLabel: "Shirt Only",
+    shirtLabel: "Additional Supporter Jerseys",
     includes: "Includes shirt, shorts and socks",
     minimum: 22,
     checkoutLabel: "full kits (Shirt, Shorts & Socks)",
@@ -198,7 +198,7 @@ export const UNIFORM_CATEGORY_PRICING = {
     fullPrice: 30,
     shirtPrice: 15,
     fullLabel: "Full Kit",
-    shirtLabel: "Shirt Only",
+    shirtLabel: "Additional Supporter Jerseys",
     includes: "Includes shirt and shorts",
     minimum: 10,
     checkoutLabel: "full kits (Shirt & Shorts)",
@@ -207,7 +207,7 @@ export const UNIFORM_CATEGORY_PRICING = {
     fullPrice: 30,
     shirtPrice: 15,
     fullLabel: "Full Kit",
-    shirtLabel: "Shirt Only",
+    shirtLabel: "Additional Supporter Jerseys",
     includes: "Includes shirt and skirt or shorts",
     minimum: 10,
     checkoutLabel: "full kits (Shirt & Skirt/Shorts)",
@@ -216,7 +216,7 @@ export const UNIFORM_CATEGORY_PRICING = {
     fullPrice: 40,
     shirtPrice: 15,
     fullLabel: "Full Kit",
-    shirtLabel: "Shirt Only",
+    shirtLabel: "Additional Supporter Jerseys",
     includes: "Includes shirt and pants",
     minimum: 20,
     checkoutLabel: "full kits (Shirt & Pants)",
@@ -225,7 +225,7 @@ export const UNIFORM_CATEGORY_PRICING = {
     fullPrice: 45,
     shirtPrice: 15,
     fullLabel: "Full Kit",
-    shirtLabel: "Shirt Only",
+    shirtLabel: "Additional Supporter Jerseys",
     includes: "Padded or non-padded sleeves",
     minimum: 1,
     minimumNote: "Include with a soccer order",
@@ -279,7 +279,7 @@ export const ADD_ON_PRICES = {
   logoEmbroidery: 1.5, // Team Logo application: Embroidery (Sublimated included in base)
   goalkeeperPadded: 5, // Goal Keeper "Padded?" option — confirmed in the xlsx (Yes: +$5)
 };
-/** Kept for integrations that still read the legacy name; supporter jerseys use the Step 2 Shirt Only price. */
+/** Legacy export for integrations that read the supporter jersey price. */
 export const FAN_JERSEY_PRICE = SHIRT_ONLY_PRICE;
 
 export function kitUnitPrice({ sport = "soccer", sleeve, collar, insideCollarMessage, logoApplication }) {
