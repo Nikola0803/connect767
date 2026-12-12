@@ -1244,7 +1244,13 @@ export default function AddListingPage() {
   const updateAccount = (field) => (event) => {
     const control = event.currentTarget;
     const nextValue = control.type === "checkbox" ? control.checked : control.value;
-    setAccount((current) => ({ ...current, [field]: nextValue }));
+    // A checkbox click or another field interaction can be the first event
+    // Instagram/Messenger emits after native autofill. Snapshot every visible
+    // control before this update redraws the panel and loses those values.
+    setAccount((current) => ({
+      ...accountFromVisibleControls(current),
+      [field]: nextValue,
+    }));
     setSubmitError(null);
     if (requiredAttentionStep === 1) setRequiredAttentionStep(null);
   };
