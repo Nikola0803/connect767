@@ -24,6 +24,7 @@ import PaypalButton from "../components/PaypalButton";
 import DeliveryAddressReview from "../components/DeliveryAddressReview";
 import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "../components/UsShippingAddress";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
+import { readyMadeSockDisclosure } from "../lib/readyMadeSocks";
 import { getStoredToken } from "../lib/apiClient";
 import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus, readyMadeRosterStatus } from "../components/ReadyMadeCheckoutRoster";
 import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
@@ -34,6 +35,7 @@ import { uniformAddressRegions, validateUniformShippingAddress } from "../lib/un
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
 import { deliveryAddressSnapshot, deliveryAddressUsesPostalCode, deliveryPhoneValid } from "../lib/deliveryAddress";
+import { dominicaCheckoutOptions } from "../lib/dominicaCheckout";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -113,6 +115,11 @@ export default function CheckoutPage() {
     setReadyMadeRoster,
     readyMadeExtras,
     setReadyMadeExtras,
+    readyMadeDraftEntry,
+    setReadyMadeDraftEntry,
+    rosterDraftReady = true,
+    rosterDraftSaving = false,
+    rosterDraftStorageAvailable = true,
   } = useCart();
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -127,6 +134,7 @@ export default function CheckoutPage() {
   const [startingEmbeddedCheckout, setStartingEmbeddedCheckout] = useState(false);
   const [startingPaypalCheckout, setStartingPaypalCheckout] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
+  const [pickupRequested, setPickupRequested] = useState(false);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponLoading, setCouponLoading] = useState(false);
@@ -135,9 +143,8 @@ export default function CheckoutPage() {
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
   const [orderContact, setOrderContact] = useState(emptyOrderContact);
   const [additionalDetails, setAdditionalDetails] = useState("");
-  const [requestedCheckoutStep, setCheckoutStep] = useState(() => (
-    new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster"
-  ));
+  const requestedCheckoutStep = new URLSearchParams(location.search).get("step") === "review" ? "review" : "roster";
+  const setCheckoutStep = (step) => navigate(returnPathFor(location, { step }), { replace: true });
   const [guestCheckoutSelected, setGuestCheckoutSelected] = useState(false);
   const [shippingAddressOpen, setShippingAddressOpen] = useState(true);
   const firstNameRef = useRef(null);
@@ -152,6 +159,9 @@ export default function CheckoutPage() {
   const minimumIssues = readyMadeCartIssues(items);
   const hasReadyMadeDesigns = items.some((item) => item.readyMade);
   const needsShipping = hasReadyMadeDesigns || items.some((item) => item.needsShipping !== false);
+  const dominicaOptions = dominicaCheckoutOptions(items, shipping.country);
+  const pickupSelected = dominicaOptions.pickup && pickupRequested;
+  const canPayInPerson = dominicaOptions.payInPerson && (!needsShipping || pickupSelected);
   const canRequestQuote = cartAllowsQuoteRequest(items);
   const readyMadeItemKeys = items.filter((item) => item.readyMade).map((item) => item.key).sort().join("|");
   const { files: readyMadeArtwork, setFiles: setReadyMadeArtwork, ready: artworkReady, storageError: artworkStorageError } = useReadyMadeArtwork(readyMadeItemKeys);
@@ -165,7 +175,7 @@ export default function CheckoutPage() {
     : null;
   const extrasStatus = readyMadeExtrasStatus(items, readyMadeExtras, readyMadeRoster);
   const rosterValid = readyMadeRosterStatus(items, readyMadeRoster).valid;
-  const needsRosterReview = hasReadyMadeDesigns && requestedCheckoutStep === "review"
+  const needsRosterReview = hasReadyMadeDesigns && rosterDraftReady && requestedCheckoutStep === "review"
     && (!rosterValid || !extrasStatus.fitValid || !extrasStatus.socksValid || !extrasStatus.insideCollarValid);
   const checkoutStep = needsRosterReview ? "roster" : requestedCheckoutStep;
   const checkoutReturnPath = returnPathFor(location, hasReadyMadeDesigns ? { step: checkoutStep } : {});
@@ -174,7 +184,7 @@ export default function CheckoutPage() {
   const total = productTotal + extrasTotal;
   const readyMadeShippingUnits = items.filter((item) => item.readyMade).reduce((sum, item) => sum + Math.max(0, Number(item.qty) || 0), 0) + extrasStatus.supporterQuantity;
   const readyMadeShippingRate = hasReadyMadeDesigns ? uniformShippingRate(shipping.country, readyMadeShippingUnits, "shipping", "ready-made") : null;
-  const shippingCost = Number(readyMadeShippingRate?.amount || 0);
+  const shippingCost = pickupSelected ? 0 : Number(readyMadeShippingRate?.amount || 0);
   const orderTotal = total + shippingCost;
   const discount = Math.min(total, Number(appliedCoupon?.discount) || 0);
   const discountedOrderTotal = Math.max(0, orderTotal - discount);
@@ -258,13 +268,14 @@ export default function CheckoutPage() {
 
   const updateShipping = (field) => (event) => {
     const value = event.target.value;
+    if (field === "country") setPickupRequested(false);
     setShipping((current) => field === "country" ? { ...current, country: value, state: "", postcode: "" } : { ...current, [field]: value });
   };
 
   useEffect(() => {
     // Repairing a restored roster should still require the customer's Continue action.
-    if (needsRosterReview && !loading) setCheckoutStep("roster");
-  }, [needsRosterReview, loading]);
+    if (needsRosterReview && !loading) navigate(returnPathFor(location, { step: "roster" }), { replace: true });
+  }, [needsRosterReview, loading, location, navigate]);
 
   useEffect(() => {
     // Verification, suggestions and manual edits can all update the address.
@@ -437,7 +448,7 @@ export default function CheckoutPage() {
   };
 
   const placeLocalDominicaOrder = async () => {
-    if (orderStarting || !requireShipping() || shipping.country !== "DM") return;
+    if (orderActionsDisabled || !canPayInPerson || !requireShipping()) return;
     setPlacingLocalOrder(true);
     setError(null);
     try {
@@ -477,7 +488,7 @@ export default function CheckoutPage() {
     );
   }
 
-  if (loading) return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
+  if (loading || (hasReadyMadeDesigns && !rosterDraftReady)) return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
 
   return (
     <div className="pt-16 md:pt-20">
@@ -500,7 +511,7 @@ export default function CheckoutPage() {
         {accountRequired ? (
           <div role="alert" className="mb-6 rounded-xl border border-accent-300 bg-accent-50 p-4 text-sm text-accent-950">
             <p className="font-bold">Account required</p>
-            <p className="mt-1 text-xs leading-relaxed">Sign in or create an account to save and track your uniform order.</p>
+            <p className="mt-1 text-xs leading-relaxed">Sign in or create a buyer account to continue your uniform order. Your cart and saved roster will be here when you return.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button to={signInHref} variant="primary">Sign In</Button>
               <Button to={authRedirectHref("register", checkoutReturnPath)} variant="secondary">Create Account</Button>
@@ -538,8 +549,18 @@ export default function CheckoutPage() {
           </div>
         )}
 
+        {hasReadyMadeDesigns && !rosterDraftStorageAvailable && (
+          <p role="status" className="mb-4 rounded-xl bg-accent-50 px-4 py-3 text-sm text-accent-900">This browser could not securely save your roster. Keep this tab open to keep your progress.</p>
+        )}
+
+        {hasReadyMadeDesigns && rosterDraftStorageAvailable && (readyMadeRoster.length > 0 || readyMadeDraftEntry || Object.keys(readyMadeExtras).length > 0) && (
+          <p role="status" className="mb-3 text-xs text-foreground-600">
+            {rosterDraftSaving ? "Saving your roster draft…" : "Roster draft saved on this device."}
+          </p>
+        )}
+
         {hasReadyMadeDesigns && checkoutStep === "roster" && (
-          <ReadyMadeCheckoutRoster items={items} roster={readyMadeRoster} setRoster={setReadyMadeRoster} extras={readyMadeExtras} setExtras={setReadyMadeExtras} artwork={readyMadeArtwork} setArtwork={setReadyMadeArtwork} artworkReady={artworkReady} artworkStorageError={artworkStorageError} validateOnMount={needsRosterReview} onContinue={() => setCheckoutStep("review")} />
+          <ReadyMadeCheckoutRoster items={items} roster={readyMadeRoster} setRoster={setReadyMadeRoster} extras={readyMadeExtras} setExtras={setReadyMadeExtras} draftEntry={readyMadeDraftEntry} setDraftEntry={setReadyMadeDraftEntry} artwork={readyMadeArtwork} setArtwork={setReadyMadeArtwork} artworkReady={artworkReady} artworkStorageError={artworkStorageError} validateOnMount={needsRosterReview} onContinue={() => setCheckoutStep("review")} />
         )}
 
         {hasReadyMadeDesigns && checkoutStep === "review" && readyMadeRoster.length > 0 && (
@@ -554,7 +575,12 @@ export default function CheckoutPage() {
             <div key={item.key} className="flex items-start justify-between gap-4 py-1.5 text-sm">
               <span className="min-w-0 text-foreground-700 [overflow-wrap:anywhere]">
                 <span className="block">{item.title} {item.variationLabel && `(${item.variationLabel})`} × {item.qty}</span>
-                <span className="block text-[11px] text-foreground-500">{formatUsd(item.price)} per unit</span>
+                <span className="block text-[11px] text-foreground-500">{formatUsd(item.price)} per {item.readyMade ? "kit" : "unit"}</span>
+                {item.readyMade && item.uniformKitContents && <span className="block text-xs text-foreground-600">{item.uniformKitContents}</span>}
+                {item.readyMade && (item.uniformKitContents || item.uniformSocksIncluded != null) && (
+                  <span className="block text-xs text-foreground-600">{readyMadeSockDisclosure(item)}</span>
+                )}
+                {item.readyMade && item.productionTimeline && <span className="block text-xs text-foreground-600">{item.productionTimeline}</span>}
               </span>
               <span className="font-semibold text-foreground-950">
                 {formatUsd(item.price * item.qty)}
@@ -591,10 +617,10 @@ export default function CheckoutPage() {
             {appliedCoupon && <div id="checkout-coupon-message" className="mt-2 flex items-center justify-between gap-3 text-xs font-label text-primary-800"><span><i className="ri-checkbox-circle-fill mr-1" />{appliedCoupon.code} applied</span><button type="button" onClick={removeCoupon} className="font-semibold underline underline-offset-2 hover:text-primary-950">Remove</button></div>}
           </div>
           {appliedCoupon && <div className="mt-3 flex justify-between text-sm font-semibold text-primary-800"><span>Discount</span><span>-{formatUsd(discount)}</span></div>}
-          {hasReadyMadeDesigns && readyMadeShippingRate && <div className="flex items-start justify-between gap-4 py-2 text-sm text-foreground-700">
+          {(pickupSelected || (hasReadyMadeDesigns && readyMadeShippingRate)) && <div className="flex items-start justify-between gap-4 py-2 text-sm text-foreground-700">
             <span className="min-w-0">
-              <span className="block">Shipping</span>
-              <span className="block text-[11px] text-foreground-500">{readyMadeShippingRate.zoneLabel}{readyMadeShippingRate.rangeLabel ? ` · ${readyMadeShippingRate.rangeLabel}` : ""}</span>
+              <span className="block">{pickupSelected ? "Local pickup" : "Shipping"}</span>
+              {!pickupSelected && <span className="block text-[11px] text-foreground-500">{readyMadeShippingRate.zoneLabel}{readyMadeShippingRate.rangeLabel ? ` · ${readyMadeShippingRate.rangeLabel}` : ""}</span>}
             </span>
             <span className="shrink-0 font-semibold text-foreground-950">{formatUsd(shippingCost)}</span>
           </div>}
@@ -602,14 +628,14 @@ export default function CheckoutPage() {
             <span>Order Total</span>
             <span>{formatUsd(discountedOrderTotal)}</span>
           </div>
-          {hasReadyMadeDesigns && (
+          {hasReadyMadeDesigns && !pickupSelected && (
             <button type="button" onClick={openReadyMadeQuote} disabled={accountRequired} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary-300 bg-white px-4 py-3 text-sm font-bold text-primary-800 transition hover:border-primary-500 hover:bg-primary-50 disabled:opacity-50">
               <i className="ri-printer-line" aria-hidden="true" />
               Generate Official Quote
             </button>
           )}
           <p className="mt-2 text-right text-[11px] font-semibold text-primary-700">{getCurrencyDisclosure()}</p>
-          {needsShipping && !readyMadeShippingRate && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
+          {needsShipping && !readyMadeShippingRate && !pickupSelected && <p className="mt-2 text-xs text-foreground-500 font-label">Shipping is calculated from the delivery address and included before payment.</p>}
           {hasReadyMadeDesigns && <label className="mt-4 block border-t border-background-200 pt-4 text-xs font-semibold text-foreground-800">
             Any Additional Details
             <Textarea rows={3} maxLength={2000} className="mt-2" aria-label="Any additional details" placeholder="Add production, delivery or order details…" value={additionalDetails} onChange={(event) => setAdditionalDetails(event.target.value)} />
@@ -754,11 +780,31 @@ export default function CheckoutPage() {
                   </div>
                 </div>}
               </>}
-              {readyMadeShippingRate && <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-xs text-primary-900"><strong>{readyMadeShippingRate.zoneLabel}:</strong> ${readyMadeShippingRate.amount.toFixed(2)} shipping for {readyMadeShippingRate.rangeLabel || (readyMadeShippingUnits >= 50 ? "50+ units" : "under 50 units")}.</div>}
+              {readyMadeShippingRate && !pickupSelected && <div role="note" className="mt-3 rounded-xl border border-primary-200 bg-primary-50 px-3 py-2.5 text-xs text-primary-900"><strong>{readyMadeShippingRate.zoneLabel}:</strong> ${readyMadeShippingRate.amount.toFixed(2)} shipping for {readyMadeShippingRate.rangeLabel || (readyMadeShippingUnits >= 50 ? "50+ units" : "under 50 units")}.</div>}
               </fieldset>}
             </div>
 
-            {deliveryAddressReviewEnabled && <DeliveryAddressReview
+            {dominicaOptions.pickup && (
+              <fieldset disabled={orderStarting} className="mb-5 rounded-xl border border-background-200 bg-background-50 p-4">
+                <legend className="px-1 text-sm font-semibold text-foreground-950">Fulfillment</legend>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground-900">
+                  <input type="radio" name="checkout-fulfillment" checked={!pickupSelected} onChange={() => setPickupRequested(false)} className="h-4 w-4 accent-primary-600" />
+                  Delivery
+                </label>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground-900">
+                  <input type="radio" name="checkout-fulfillment" checked={pickupSelected} onChange={() => setPickupRequested(true)} className="h-4 w-4 accent-primary-600" />
+                  Local pickup in Dominica
+                </label>
+                <p className="text-xs leading-relaxed text-foreground-600">We’ll arrange pickup after you reserve your order. A Dominica address is required.</p>
+              </fieldset>
+            )}
+            {shipping.country === "DM" && !dominicaOptions.payInPerson && (
+              <p role="status" className="mb-4 rounded-xl border border-accent-200 bg-accent-50 p-3 text-sm text-accent-900">
+                This cart includes an item unavailable for Dominica checkout.
+              </p>
+            )}
+
+            {deliveryAddressReviewEnabled && !pickupSelected && <DeliveryAddressReview
               address={deliveryAddress}
               complete={deliveryAddressComplete}
               confirmed={deliveryAddressConfirmed}
@@ -766,13 +812,13 @@ export default function CheckoutPage() {
               disabled={orderStarting || accountRequired}
             />}
 
-            {config?.stripeEnabled && (
+            {config?.stripeEnabled && !pickupSelected && (
               <Button variant="primary" size="lg" className="w-full" onClick={startEmbeddedCheckout} disabled={orderActionsDisabled || deliveryConfirmationRequired}>
                 {startingEmbeddedCheckout ? "Preparing payment…" : "Continue to payment"}
               </Button>
             )}
 
-            {config?.stripeEnabled && config?.paypalEnabled && (
+            {config?.stripeEnabled && config?.paypalEnabled && !pickupSelected && (
               <div className="flex items-center gap-3 my-3 text-xs text-foreground-500 font-label">
                 <span className="flex-1 h-px bg-background-200" />
                 or
@@ -780,7 +826,7 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            {config?.paypalEnabled && (
+            {config?.paypalEnabled && !pickupSelected && (
               <PaypalButton
                 clientId={config.paypalClientId}
                 disabled={orderActionsDisabled || !addressVerification.canShip || deliveryConfirmationRequired}
@@ -809,20 +855,13 @@ export default function CheckoutPage() {
               />
             )}
 
-            {shipping.country === "DM" && (
-              <div className="mt-4">
-                <div className="relative mb-3 overflow-hidden rounded-xl border border-[#159447] bg-gradient-to-r from-[#effcf4] via-white to-[#f4fff7] p-4 shadow-[0_8px_22px_rgba(0,92,48,0.08)]">
-                  <span aria-hidden="true" className="absolute inset-y-0 right-0 w-6 bg-[linear-gradient(135deg,transparent_18%,#0a6136_18%,#0a6136_40%,#f4cf18_40%,#f4cf18_50%,#111_50%,#111_60%,#fff_60%,#fff_70%,#0a6136_70%)] opacity-90 sm:w-24" />
-                  <div className="relative flex items-center gap-3 pr-3 sm:pr-20">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#08743f] text-xl text-white shadow-sm sm:h-12 sm:w-12">
-                      <i className="ri-shake-hands-line" />
-                    </span>
-                    <span>
-                      <span className="block text-base font-bold text-[#064b2b]">Local Pickup / Pay in Dominica for Select Products</span>
-                      <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">Reserve the order with $0 pickup shipping, then arrange pickup and payment in person.</span>
-                    </span>
-                  </div>
-                </div>
+            {canPayInPerson && (
+              <section aria-labelledby="local-payment-heading" className="mt-4 rounded-xl border border-primary-200 bg-primary-50 p-4">
+                <h2 id="local-payment-heading" className="text-sm font-semibold text-primary-950">Pay in person in Dominica</h2>
+                <p className="mb-3 mt-1 text-xs leading-relaxed text-foreground-600">
+                  {pickupSelected && "Local pickup is reserved using in-person payment. Choose delivery for online payment. "}
+                  Your order stays on hold until payment is confirmed. We’ll email payment instructions after checkout.
+                </p>
                 <Button
                   type="button"
                   variant="secondary"
@@ -831,13 +870,12 @@ export default function CheckoutPage() {
                   onClick={placeLocalDominicaOrder}
                   disabled={orderActionsDisabled}
                 >
-                  {placingLocalOrder ? "Reserving Order…" : "Choose Local Pickup & Pay in Dominica"}
+                  {placingLocalOrder ? "Reserving order…" : "Reserve order and pay in person"}
                 </Button>
-                <p className="mt-2 text-center text-xs text-foreground-500 font-label">Payment instructions will be emailed after checkout. The order remains on hold until local payment is confirmed.</p>
-              </div>
+              </section>
             )}
 
-            {canRequestQuote && <>
+            {canRequestQuote && !pickupSelected && <>
               <div className="my-4 flex items-center gap-3 text-xs text-foreground-500 font-label">
                 <span className="h-px flex-1 bg-background-200" />or<span className="h-px flex-1 bg-background-200" />
               </div>
@@ -852,7 +890,7 @@ export default function CheckoutPage() {
               </div>
             </>}
 
-            {!config?.stripeEnabled && !config?.paypalEnabled && (
+            {!config?.stripeEnabled && !config?.paypalEnabled && !pickupSelected && (
               <>
                 <p className="text-xs text-foreground-500 font-label mb-3">
                   Card payment isn't set up yet on this site — continuing takes you to

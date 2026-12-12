@@ -22,6 +22,7 @@ class C767_Marketing_Growth
         'registration_started',
         'registration_completed',
         'listing_started',
+        'listing_draft_resumed',
         'listing_submitted',
         'listing_published',
         'performance_metric',
@@ -35,6 +36,7 @@ class C767_Marketing_Growth
         add_action('admin_post_c767_marketing_export', [__CLASS__, 'export_csv']);
         add_action('c767_user_registered', [__CLASS__, 'track_registration'], 10, 2);
         add_action('c767_listing_submitted', [__CLASS__, 'track_listing_submission'], 10, 3);
+        add_action('c767_listing_draft_resumed', [__CLASS__, 'track_listing_draft_resume']);
         add_action('transition_post_status', [__CLASS__, 'track_listing_publication'], 10, 3);
         add_action(self::CRON_HOOK, [__CLASS__, 'cleanup']);
 
@@ -133,6 +135,18 @@ class C767_Marketing_Growth
             return new WP_Error('c767_marketing_invalid_event', 'This analytics event is not accepted.', ['status' => 400]);
         }
 
+        $event_key = $request->get_param('eventKey');
+        if ($event === 'listing_draft_resumed' || ($event === 'listing_started' && $event_key !== null)) {
+            if (!is_string($event_key) || !preg_match('/\A(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\z/i', $event_key)) {
+                return new WP_Error('c767_marketing_invalid_event_key', 'Invalid listing event identifier.', ['status' => 400]);
+            }
+            self::record_once($event . ':browser:' . strtolower($event_key), [
+                'event_name' => $event,
+                'landing_path' => '/listings/submit',
+            ]);
+            return rest_ensure_response(['recorded' => true]);
+        }
+
         $path = self::sanitize_path($request->get_param('path'));
         $object = self::resolve_object($path);
         $metadata = [];
@@ -175,7 +189,8 @@ class C767_Marketing_Growth
         $value = '/' . ltrim((string) $value, '/');
         $parts = wp_parse_url($value);
         $path = isset($parts['path']) ? $parts['path'] : '/';
-        $query = isset($parts['query']) ? '?' . $parts['query'] : '';
+        $private_path = preg_match('#^/(?:auth|checkout|dashboard|my-bookings)(?:/|$)|^/listings/(?:submit|[^/]+/edit)(?:/|$)#i', $path);
+        $query = !$private_path && isset($parts['query']) ? '?' . $parts['query'] : '';
         return substr(sanitize_text_field($path . $query), 0, 255);
     }
 
@@ -202,7 +217,7 @@ class C767_Marketing_Growth
     private static function record($data)
     {
         global $wpdb;
-        $wpdb->insert(self::table(), [
+        return $wpdb->insert(self::table(), [
             'event_name' => sanitize_key($data['event_name'] ?? ''),
             'user_id' => absint($data['user_id'] ?? 0),
             'visitor_hash' => sanitize_text_field($data['visitor_hash'] ?? ''),
@@ -218,9 +233,21 @@ class C767_Marketing_Growth
         ], ['%s', '%d', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s']);
     }
 
+    /** Unique option names atomically suppress repeated lifecycle events. */
+    private static function record_once($key, $data)
+    {
+        $option = 'c767_mkt_once_' . hash('sha256', $key);
+        if (!add_option($option, '1', '', false)) {
+            return;
+        }
+        if (self::record($data) === false) {
+            delete_option($option);
+        }
+    }
+
     public static function track_registration($user_id, $account_type)
     {
-        self::record([
+        self::record_once('registration_completed:' . (int) $user_id, [
             'event_name' => 'registration_completed',
             'user_id' => $user_id,
             'landing_path' => '/auth/register',
@@ -230,7 +257,7 @@ class C767_Marketing_Growth
 
     public static function track_listing_submission($post_id, $user_id, $tier)
     {
-        self::record([
+        self::record_once('listing_submitted:' . (int) $post_id, [
             'event_name' => 'listing_submitted',
             'user_id' => $user_id,
             'object_type' => 'listing',
@@ -240,17 +267,36 @@ class C767_Marketing_Growth
         ]);
     }
 
+    public static function track_listing_draft_resume($post_id)
+    {
+        self::record_once('listing_draft_resumed:listing:' . (int) $post_id, [
+            'event_name' => 'listing_draft_resumed',
+            'object_type' => 'listing',
+            'object_id' => (int) $post_id,
+            'landing_path' => '/listings/submit',
+        ]);
+    }
+
     public static function track_listing_publication($new_status, $old_status, $post)
     {
-        if (!$post || $post->post_type !== 'listing' || $new_status !== 'publish' || $old_status === 'publish') {
+        if (!$post || $post->post_type !== 'listing' || $new_status !== 'publish' || $old_status === 'publish'
+            || get_post_status($post->ID) !== 'publish' || $post->post_password !== '') {
             return;
         }
-        self::record([
+        global $wpdb;
+        $table = self::table();
+        if ($wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM $table WHERE event_name = 'listing_published' AND object_type = 'listing' AND object_id = %d LIMIT 1",
+            $post->ID
+        ))) {
+            return;
+        }
+        self::record_once('listing_published:' . (int) $post->ID, [
             'event_name' => 'listing_published',
             'user_id' => (int) $post->post_author,
             'object_type' => 'listing',
             'object_id' => (int) $post->ID,
-            'landing_path' => '/listings/' . $post->post_name,
+            'landing_path' => '/listings',
         ]);
     }
 
@@ -410,12 +456,12 @@ class C767_Marketing_Growth
             $end
         ), ARRAY_A);
         $funnel_counts = $wpdb->get_results($wpdb->prepare(
-            "SELECT event_name, COUNT(*) AS total FROM $events WHERE event_name IN ('registration_started','registration_completed','listing_started','listing_submitted') AND created_at BETWEEN %s AND %s GROUP BY event_name",
+            "SELECT event_name, COUNT(DISTINCT CASE WHEN event_name = 'listing_published' THEN object_id ELSE id END) AS total FROM $events WHERE event_name IN ('registration_started','registration_completed','listing_started','listing_draft_resumed','listing_submitted','listing_published') AND created_at BETWEEN %s AND %s GROUP BY event_name",
             $start,
             $end
         ), OBJECT_K);
         $funnel = [];
-        foreach (['registration_started', 'registration_completed', 'listing_started', 'listing_submitted'] as $event_name) {
+        foreach (['registration_started', 'registration_completed', 'listing_started', 'listing_draft_resumed', 'listing_submitted', 'listing_published'] as $event_name) {
             $funnel[$event_name] = isset($funnel_counts[$event_name]) ? (int) $funnel_counts[$event_name]->total : 0;
         }
         $daily_views = $wpdb->get_results($wpdb->prepare(
@@ -495,7 +541,7 @@ class C767_Marketing_Growth
             ? round(($funnel['registration_completed'] / $funnel['registration_started']) * 100, 1)
             : 0;
         $listing_rate = $funnel['listing_started'] > 0
-            ? round(($funnel['listing_submitted'] / $funnel['listing_started']) * 100, 1)
+            ? round(($funnel['listing_published'] / $funnel['listing_started']) * 100, 1)
             : 0;
         ?>
         <section class="c767-growth-panel c767-growth-funnel">
@@ -505,8 +551,12 @@ class C767_Marketing_Growth
             <p><strong><?php echo esc_html($registration_rate); ?>%</strong> observed completion rate</p>
             <hr>
             <div><span>Listing started</span><strong><?php echo esc_html($funnel['listing_started']); ?></strong></div>
+            <div><span>Draft resumed</span><strong><?php echo esc_html($funnel['listing_draft_resumed']); ?></strong></div>
             <div><span>Listing submitted</span><strong><?php echo esc_html($funnel['listing_submitted']); ?></strong></div>
-            <p><strong><?php echo esc_html($listing_rate); ?>%</strong> observed submission rate</p>
+            <div><span>Listing published</span><strong><?php echo esc_html($funnel['listing_published']); ?></strong></div>
+            <?php if ($funnel['listing_started'] > 0) : ?>
+                <p><strong><?php echo esc_html($listing_rate); ?>%</strong> published listings relative to starts in this period</p>
+            <?php endif; ?>
             <small class="description">Rates use actual captured starts and completions in this period. They are not forecasts.</small>
         </section>
         <?php

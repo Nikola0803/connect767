@@ -13,6 +13,7 @@ import {
   getMyListings,
   getBookingSettings,
   saveBookingSettings,
+  resumeSavedListingDraft,
   getCheckoutConfig,
   createListingPaymentIntent,
   confirmListingPayment,
@@ -39,6 +40,15 @@ import {
 import { Spinner, ErrorState } from "../components/ui/States";
 import { isLiveApi } from "../lib/config";
 import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
+import { getStoredUser } from "../lib/apiClient";
+import {
+  createListingDraftId,
+  getListingDraft,
+  isListingDraftId,
+  removeListingDraft,
+  restoreListingDraftForm,
+  saveListingDraft,
+} from "../lib/listingDrafts";
 import { register } from "../lib/authClient";
 import { useAuth } from "../hooks/useAuth";
 import { imageCropStyle } from "../lib/imagePosition";
@@ -68,7 +78,6 @@ import {
   completeListingOnboarding,
   getListingOnboardingDraft,
   requireListingOnboarding,
-  saveListingOnboardingDraft,
 } from "../lib/listingOnboarding";
 
 const steps = [
@@ -77,6 +86,23 @@ const steps = [
   { n: 3, label: "Contact & Photos" },
   { n: 4, label: "Preview & Submit" },
 ];
+
+function listingDraftProgress(form, step, coverError, meetingError) {
+  const complete = [
+    form.tier === "free" || form.tier === "classified",
+    missingBusinessRequiredFieldIds(form).length === 0,
+    hasValidEmail(form.email) && !coverError && !meetingError && hasCompletePayoutDetails(form)
+      && socialPlatforms.every((platform) => normalizeListingSocialLink(platform, form[platform]) !== null),
+    false,
+  ];
+  const completed = Math.min(step, complete.indexOf(false));
+  return {
+    step: Math.min(step, completed + 1),
+    completed,
+    total: steps.length,
+    remaining: steps.slice(completed).map(({ label }) => label),
+  };
+}
 
 const priceChoices = ["$", "$$", "$$$"];
 const stepWidths = {
@@ -95,6 +121,38 @@ const socialPlatforms = Object.keys(socialPlatformLabels);
 const socialInputValues = (contact) => Object.fromEntries(
   socialPlatforms.map((platform) => [platform, listingSocialInputValue(platform, contact?.[platform])]),
 );
+
+function applySavedBookingSettings(form, settings, contact) {
+  return {
+    ...form,
+    bookingEnabled: Boolean(settings.bookingEnabled),
+    hideContactInfo: Boolean(settings.hideContactInfo),
+    phone: settings.phone ?? form.phone,
+    email: settings.email ?? form.email,
+    website: settings.website ?? form.website,
+    ...socialInputValues(contact),
+    whatsapp: settings.whatsapp ?? form.whatsapp,
+    bookingType: normalizeBookingType(settings.bookingType),
+    bookingPrice: ((settings.bookingPriceCents || 0) / 100).toFixed(2),
+    bookingRentalRateUnit: normalizeRentalRateUnit(settings.bookingRentalRateUnit, settings.bookingType),
+    bookingRateRules: settings.bookingRateRules || [],
+    bookingDurationMinutes: String(settings.bookingDurationMinutes || 30),
+    bookingPriceUnit: settings.bookingPriceUnit || "appointment",
+    bookingMaxDurationMinutes: String(settings.bookingMaxDurationMinutes || 120),
+    bookingMeetingUrl: settings.bookingMeetingUrl || "",
+    bookingMeetingInstructions: settings.bookingMeetingInstructions || "",
+    bookingMeetingDetails: [settings.bookingMeetingUrl, settings.bookingMeetingInstructions].filter(Boolean).join("\n\n"),
+    bookingPayoutMethod: settings.bookingPayoutMethod || "",
+    bookingPayoutAccountName: settings.bookingPayoutAccountName || "",
+    bookingPayoutBankName: settings.bookingPayoutBankName || "",
+    bookingPayoutBankCountry: settings.bookingPayoutBankCountry || "Dominica",
+    bookingPayoutAccountNumber: settings.bookingPayoutAccountNumber || "",
+    bookingPayoutRoutingNumber: settings.bookingPayoutRoutingNumber || "",
+    bookingPayoutSwiftCode: settings.bookingPayoutSwiftCode || "",
+    bookingPayoutDigitalProvider: settings.bookingPayoutDigitalProvider || "",
+    bookingPayoutDigitalAccount: settings.bookingPayoutDigitalAccount || "",
+  };
+}
 const hasValidRequiredYears = (value) => /^\d+$/.test(String(value)) && Number(value) <= 80;
 const requiresDegreeType = (form) => Boolean(String(form.education ?? "").trim());
 const isDegreeTypeMissing = (form) => requiresDegreeType(form) && !String(form.degreeType ?? "").trim();
@@ -591,9 +649,15 @@ function SocialHandleInput({ prefix, value, ...props }) {
 export default function AddListingPage() {
   const navigate = useNavigate();
   const { slug: editSlug } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const auth = useAuth();
-  const isEditing = Boolean(editSlug);
+  const requestedDraft = searchParams.get("draft");
+  const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
+  const savedDraftId = /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
+  const isEditing = Boolean(editSlug || savedDraftId);
+  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || "") : "";
+  const [entryDraftId] = useState(createListingDraftId);
+  const activeDraftId = localDraftId || entryDraftId;
   const requestedTier = searchParams.get("tier");
   const submitQuery = searchParams.toString();
   const signInHref = `/auth/login?redirect=${encodeURIComponent(`/listings/submit${submitQuery ? `?${submitQuery}` : ""}`)}`;
@@ -604,7 +668,8 @@ export default function AddListingPage() {
 
   const [step, setStep] = useState(previewStep >= 1 && previewStep <= 4 ? previewStep : 1);
   const [form, setForm] = useState(() => {
-    const savedDraft = isOnboarding ? getListingOnboardingDraft() : null;
+    const legacy = isOnboarding && auth.isAuthenticated ? getListingOnboardingDraft() : null;
+    const savedDraft = legacy?.email && legacy.email.trim().toLowerCase() === auth.email?.trim().toLowerCase() ? legacy : null;
     return normalizeListingLocationFields({
       ...(previewStep ? demoForm : initialForm),
       ...(savedDraft || {}),
@@ -651,6 +716,15 @@ export default function AddListingPage() {
   const [listingResult, setListingResult] = useState(null);
   const [paymentResult, setPaymentResult] = useState(null);
   const listingStarted = useRef(false);
+  const [draftStarted, setDraftStarted] = useState(false);
+  const [loadedLocalDraft, setLoadedLocalDraft] = useState("");
+  const [draftSaveStatus, setDraftSaveStatus] = useState("");
+  const [localDraftError, setLocalDraftError] = useState("");
+  const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
+  const draftFinished = useRef(false);
+  const createdListingId = useRef(null);
+  const latestForm = useRef(form);
+  latestForm.current = form;
   const socialLinks = Object.fromEntries(socialPlatforms.map((platform) => {
     const value = form[platform];
     const saved = savedContact?.[platform];
@@ -660,22 +734,104 @@ export default function AddListingPage() {
   const invalidSocialPlatforms = socialPlatforms.filter((platform) => socialLinks[platform] === null);
 
   const noteListingStarted = () => {
-    if (isEditing || listingStarted.current) return;
+    if (isEditing || listingStarted.current || previewStep) return;
     listingStarted.current = true;
-    trackMarketingEventOnce("listing_started", "listing_form");
+    setDraftStarted(true);
+    trackMarketingEventOnce("listing_started", `listing_${activeDraftId}`, { path: "/listings/submit", eventKey: activeDraftId });
   };
 
   useEffect(() => {
-    if (!isOnboarding || isEditing || submitted) return;
-    saveListingOnboardingDraft(form);
-  }, [form, isEditing, isOnboarding, submitted]);
+    if (isEditing || previewStep || !localDraftId || localDraftId === entryDraftId || !draftOwner) return;
+    let active = true;
+    setLocalDraftError("");
+    getListingDraft(draftOwner, localDraftId).then((draft) => {
+      if (!active) return;
+      if (!draft) {
+        setLocalDraftError("This draft is unavailable in this browser or belongs to a different account.");
+        return;
+      }
+      const restored = normalizeListingLocationFields({ ...initialForm, ...restoreListingDraftForm(draft.form) });
+      setForm(restored);
+      setStep(listingDraftProgress(restored, draft.progress?.step || 1, false, false).step);
+      setLoadedLocalDraft(localDraftId);
+      setLocalDraftOwner(draftOwner);
+      setDraftSaveStatus("saved");
+      createdListingId.current = draft.progress?.savedListingId || null;
+      listingStarted.current = true;
+      setDraftStarted(true);
+      trackMarketingEventOnce("listing_draft_resumed", `listing_resume_${localDraftId}`, { path: "/listings/submit", eventKey: localDraftId });
+    }).catch(() => {
+      if (active) setLocalDraftError("We couldn't open your listing draft in this browser.");
+    });
+    return () => { active = false; };
+  }, [draftOwner, entryDraftId, isEditing, localDraftId, previewStep]);
+
+  useEffect(() => {
+    if (isEditing || previewStep || !draftStarted || !draftOwner || draftFinished.current
+      || (localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId)
+      || (localDraftOwner && localDraftOwner !== draftOwner)) return;
+    let active = true;
+    setDraftSaveStatus("saving");
+    saveListingDraft(draftOwner, activeDraftId, form, {
+      ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
+      savedListingId: createdListingId.current,
+    }).then(() => {
+      if (!active) return;
+      setDraftSaveStatus("saved");
+      if (!localDraftOwner) setLocalDraftOwner(draftOwner);
+      if (!localDraftId) {
+        const params = new URLSearchParams(searchParams);
+        params.set("draft", activeDraftId);
+        setSearchParams(params, { replace: true });
+      }
+    }).catch(() => {
+      if (active) setDraftSaveStatus("error");
+    });
+    return () => { active = false; };
+  }, [activeDraftId, coverPhotoError, draftOwner, draftStarted, entryDraftId, form, isEditing, loadedLocalDraft,
+    localDraftId, localDraftOwner, meetingMaximumError, previewStep, searchParams, setSearchParams, step]);
+
+  useEffect(() => () => {
+    const current = latestForm.current;
+    [current.logoPreview, current.photoPreview, ...current.galleryPreviews].forEach((url) => {
+      if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!savedDraftId || !auth.isAuthenticated) return;
+    let active = true;
+    setLoadingExisting(true);
+    setLoadError(null);
+    resumeSavedListingDraft(savedDraftId).then(async (draft) => {
+      const location = listingLocationFields(draft.form.location);
+      const draftForm = { ...initialForm, ...draft.form, locationArea: location.area, locationCountry: location.country };
+      const settings = draft.stage === "payment" ? null : await getBookingSettings(draft.id);
+      if (!active) return;
+      setListingId(draft.id);
+      setListingResult(draft);
+      setSavedTier(draftForm.tier);
+      setSavedContact(settings);
+      setForm(settings ? applySavedBookingSettings(draftForm, settings, settings) : draftForm);
+      if (draft.stage === "payment") {
+        setPendingPayment({ listingId: draft.id });
+      } else {
+        setStep(draft.stage === "contact" ? 3 : 2);
+      }
+    }).catch((error) => {
+      if (active) setLoadError(error.message || "Couldn't open your saved listing draft.");
+    }).finally(() => {
+      if (active) setLoadingExisting(false);
+    });
+    return () => { active = false; };
+  }, [auth.isAuthenticated, draftOwner, savedDraftId]);
 
   // Edit mode reuses this same wizard, just pre-filled from the existing
   // listing (getListingBySlug returns the same display shape ListingProfile
   // uses, which has enough — categorySlug, contact.*, education/experience,
   // gallery, etc. — to map back into the wizard's flat form state).
   useEffect(() => {
-    if (!isEditing) return;
+    if (!editSlug) return;
     let cancelled = false;
     Promise.all([
       getListingBySlug(editSlug),
@@ -741,47 +897,17 @@ export default function AddListingPage() {
           galleryPreviews: (data.gallery || [])
             .filter((g) => g.src && g.src !== data.coverPhoto)
             .map((g) => g.src),
+          galleryAltByUrl: Object.fromEntries((data.gallery || []).filter((entry) => entry.src).map((entry) => [entry.src, entry.alt])),
           sellProducts: savedSellProducts,
         }));
-        getBookingSettings(data.id)
+        const bookingSettings = getBookingSettings(data.id)
           .then((settings) => {
             if (cancelled) return;
             const contact = Object.fromEntries(socialPlatforms.map((platform) => [
               platform, settings[platform] ?? data.contact?.[platform],
             ]));
             setSavedContact(contact);
-            setForm((f) => ({
-              ...f,
-              bookingEnabled: Boolean(settings.bookingEnabled),
-              hideContactInfo: Boolean(settings.hideContactInfo),
-              phone: settings.phone ?? f.phone,
-              email: settings.email ?? f.email,
-              website: settings.website ?? f.website,
-              ...socialInputValues(contact),
-              whatsapp: settings.whatsapp ?? f.whatsapp,
-              bookingType: normalizeBookingType(settings.bookingType),
-              bookingPrice: ((settings.bookingPriceCents || 0) / 100).toFixed(2),
-              bookingRentalRateUnit: normalizeRentalRateUnit(settings.bookingRentalRateUnit, settings.bookingType),
-              bookingRateRules: settings.bookingRateRules || [],
-              bookingDurationMinutes: String(settings.bookingDurationMinutes || 30),
-              bookingPriceUnit: settings.bookingPriceUnit || "appointment",
-              bookingMaxDurationMinutes: String(settings.bookingMaxDurationMinutes || 120),
-              bookingMeetingUrl: settings.bookingMeetingUrl || "",
-              bookingMeetingInstructions: settings.bookingMeetingInstructions || "",
-              bookingMeetingDetails: [
-                settings.bookingMeetingUrl,
-                settings.bookingMeetingInstructions,
-              ].filter(Boolean).join("\n\n"),
-              bookingPayoutMethod: settings.bookingPayoutMethod || "",
-              bookingPayoutAccountName: settings.bookingPayoutAccountName || "",
-              bookingPayoutBankName: settings.bookingPayoutBankName || "",
-              bookingPayoutBankCountry: settings.bookingPayoutBankCountry || "Dominica",
-              bookingPayoutAccountNumber: settings.bookingPayoutAccountNumber || "",
-              bookingPayoutRoutingNumber: settings.bookingPayoutRoutingNumber || "",
-              bookingPayoutSwiftCode: settings.bookingPayoutSwiftCode || "",
-              bookingPayoutDigitalProvider: settings.bookingPayoutDigitalProvider || "",
-              bookingPayoutDigitalAccount: settings.bookingPayoutDigitalAccount || "",
-            }));
+            setForm((f) => applySavedBookingSettings(f, settings, contact));
           })
           .catch(() => {
             // Public listing data still contains enabled/price/duration;
@@ -790,6 +916,7 @@ export default function AddListingPage() {
         // Normal edits start at the plan. Seller Center shortcuts still open
         // the matching relocated review or booking section.
         setStep(isManagingPlan ? 4 : isManagingBookings ? 3 : 1);
+        return bookingSettings;
       })
       .catch(() => {
         if (!cancelled) setLoadError("Couldn't load this listing.");
@@ -800,7 +927,7 @@ export default function AddListingPage() {
     return () => {
       cancelled = true;
     };
-  }, [isEditing, editSlug, isManagingBookings, isManagingPlan]);
+  }, [editSlug, isManagingBookings, isManagingPlan]);
 
   useEffect(() => {
     if (!isManagingBookings || loadingExisting || step !== 3) return;
@@ -881,7 +1008,8 @@ export default function AddListingPage() {
     const listing = { ...form, ...socialLinks };
     try {
       if (isEditing) {
-        await updateListing(listingId, listing);
+        const updated = await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId) });
+        if (savedDraftId) setListingResult(updated);
         if (savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
           setSavedTier(form.tier);
@@ -889,6 +1017,10 @@ export default function AddListingPage() {
             setPendingPayment({ listingId });
             return;
           }
+        }
+        if (savedDraftId && form.tier === "classified" && updated?.status === "draft") {
+          setPendingPayment({ listingId });
+          return;
         }
         setSubmitted(true);
         return;
@@ -903,9 +1035,21 @@ export default function AddListingPage() {
         requireListingOnboarding();
         setAccountCreated(true);
       }
-      const result = await submitListing(listing);
+      const result = createdListingId.current
+        ? await updateListing(createdListingId.current, listing, { completeDraft: true })
+        : await submitListing(listing, { onCreated: ({ id }) => {
+          createdListingId.current = id;
+          const owner = String(getStoredUser()?.id || "");
+          if (owner && draftStarted && !previewStep) {
+            saveListingDraft(owner, activeDraftId, form, {
+              ...listingDraftProgress(form, 3, false, false), savedListingId: id,
+            }).catch(() => {});
+          }
+        } });
       setListingResult(result);
       if (result?.id) {
+        draftFinished.current = true;
+        removeListingDraft(activeDraftId).catch(() => {});
         setListingId(result.id);
         completeListingOnboarding();
       }
@@ -997,6 +1141,7 @@ export default function AddListingPage() {
   const handleLogoPhotoChange = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    noteListingStarted();
     setForm((current) => {
       if (current.logoPreview?.startsWith("blob:")) {
         URL.revokeObjectURL(current.logoPreview);
@@ -1037,6 +1182,7 @@ export default function AddListingPage() {
       return;
     }
     setCoverPhotoError("");
+    noteListingStarted();
     setForm((current) => {
       if (current.photoPreview?.startsWith("blob:")) {
         URL.revokeObjectURL(current.photoPreview);
@@ -1129,12 +1275,27 @@ export default function AddListingPage() {
     }
     setRequiredAttentionStep(null);
     setSubmitError(null);
+    noteListingStarted();
     if (step === 1 && !isEditing) {
       setForm((current) => prefillListingFromAccount(current, auth.isAuthenticated ? auth : account));
     }
     setStep((s) => Math.min(4, s + 1));
   };
   const goBack = () => setStep((s) => Math.max(1, s - 1));
+
+  const saveAndExit = async () => {
+    if (!draftOwner || draftFinished.current) return;
+    setDraftSaveStatus("saving");
+    try {
+      await saveListingDraft(draftOwner, activeDraftId, form, {
+        ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
+        savedListingId: createdListingId.current,
+      });
+      navigate("/dashboard");
+    } catch {
+      setDraftSaveStatus("error");
+    }
+  };
   const showAccountRequiredErrors = requiredAttentionStep === 1;
   const showBusinessRequiredErrors = requiredAttentionStep === 2;
   const showPayoutRequiredErrors = requiredAttentionStep === 3;
@@ -1149,7 +1310,25 @@ export default function AddListingPage() {
   const locationAreaIsIncomplete = !String(locationFields.area || "").trim();
   const locationCountryIsIncomplete = !String(locationFields.country || "").trim();
 
-  if (isEditing && loadingExisting) {
+  if ((savedDraftId || localDraftId) && !auth.isAuthenticated) {
+    return (
+      <div className="mx-auto max-w-lg px-4 pb-20 pt-28 text-center">
+        <h1 className="mb-4 font-heading text-2xl text-foreground-950">Sign in to resume your listing</h1>
+        <Button to={signInHref}>Sign in</Button>
+      </div>
+    );
+  }
+
+  if (localDraftError || (requestedDraft && !localDraftId) || (localDraftOwner && draftOwner !== localDraftOwner && !isEditing)) {
+    return (
+      <div className="mx-auto max-w-lg px-4 pb-20 pt-28 text-center">
+        <ErrorState message={localDraftError || "This listing draft is unavailable."} />
+        <Link className="text-sm text-primary-800 underline" to="/dashboard">Back to dashboard</Link>
+      </div>
+    );
+  }
+
+  if ((isEditing && loadingExisting) || (localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId)) {
     return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
   }
 
@@ -1170,7 +1349,7 @@ export default function AddListingPage() {
         onDone={(result) => {
           setPaymentResult(result);
           setPendingPayment(null);
-          if (form.sellProducts && listingId) {
+          if (result?.status === "paid" && form.sellProducts && listingId) {
             navigate(`/dashboard?products=${listingId}#products-services`, { replace: true });
           } else {
             setSubmitted(true);
@@ -1182,7 +1361,7 @@ export default function AddListingPage() {
 
   if (submitted) {
     const confirmation = listingSubmissionConfirmation({
-      isEditing,
+      isEditing: isEditing && !savedDraftId,
       tier: form.tier,
       listingStatus: paymentResult ? paymentResult.listingStatus : listingResult?.status,
       paymentStatus: paymentResult?.status,
@@ -1198,7 +1377,7 @@ export default function AddListingPage() {
               {confirmation.title}
             </h1>
             <p className="text-sm text-foreground-600 font-label mb-8">
-              {isEditing ? (
+              {isEditing && !savedDraftId ? (
                 <>
                   <span className="font-semibold">{form.businessName}</span> has been updated.
                 </>
@@ -1263,7 +1442,7 @@ export default function AddListingPage() {
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary-800">Account created · Listing in progress</p>
                   <h1 className="mt-1 font-heading text-xl font-medium text-foreground-950">Now create your first listing</h1>
-                  <p className="mt-1 text-xs leading-relaxed text-foreground-600">Your progress saves automatically. Complete and submit this listing to open your dashboard.</p>
+                  <p className="mt-1 text-xs leading-relaxed text-foreground-600">Pick a plan and finish your listing. You can come back to your draft from your dashboard.</p>
                 </div>
               </div>
             </div>
@@ -1282,10 +1461,19 @@ export default function AddListingPage() {
               </>
             )}
             <span className="text-xs font-label text-foreground-800 font-medium">
-              {isEditing ? "Edit Listing" : isOnboarding ? "Create Your Free Listing" : "Submit a Listing"}
+              {savedDraftId || (localDraftId && localDraftId !== entryDraftId) ? "Resume Listing" : isEditing ? "Edit Listing" : isOnboarding ? "Create Your Free Listing" : "Submit a Listing"}
             </span>
           </div>
           <StepIndicator current={step} />
+          {draftOwner && draftStarted && !isEditing && !previewStep && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
+              <p role="status">{draftSaveStatus === "error" ? "This browser could not save the draft. Keep this page open to finish." : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"}</p>
+              <button type="button" onClick={saveAndExit} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
+              {(form.bookingEnabled || form.sellProducts) && (
+                <p className="w-full">For privacy, re-enter unsaved payout details and private meeting details when you resume.</p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1972,13 +2160,15 @@ export default function AddListingPage() {
                             <button
                               type="button"
                               aria-label={`Remove gallery photo ${i + 1}`}
-                              onClick={() =>
-                                setForm((f) => ({
+                              onClick={() => setForm((f) => {
+                                const localIndex = f.galleryPreviews.filter((url) => url.startsWith("blob:")).indexOf(src);
+                                if (localIndex !== -1) URL.revokeObjectURL(src);
+                                return {
                                   ...f,
-                                  galleryFiles: f.galleryFiles.filter((_, idx) => idx !== i),
+                                  galleryFiles: f.galleryFiles.filter((_, idx) => idx !== localIndex),
                                   galleryPreviews: f.galleryPreviews.filter((_, idx) => idx !== i),
-                                }))
-                              }
+                                };
+                              })}
                               className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-foreground-950/70 text-background-50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                             >
                               <i className="ri-close-line text-sm" />
@@ -1998,6 +2188,7 @@ export default function AddListingPage() {
                             onChange={(e) => {
                               const files = Array.from(e.target.files || []);
                               if (!files.length) return;
+                              noteListingStarted();
                               setForm((f) => ({
                                 ...f,
                                 galleryFiles: [...f.galleryFiles, ...files],

@@ -304,7 +304,11 @@ export async function getProductBySlug(slug) {
       const storeProducts = await wcStoreClient.get("/products", { slug });
       const storeProduct = storeProducts?.[0];
       if (storeProduct) {
-        product.description = mapWcProduct(storeProduct).description;
+        return mapWcProduct({
+          ...wc[0],
+          description: storeProduct.description,
+          short_description: storeProduct.short_description,
+        });
       }
     } catch {
       // Description fallback is non-critical; the product itself still loads.
@@ -723,7 +727,7 @@ export async function getRelatedBlogPosts(post, limit = 3) {
  * server as binary uploads — class-rest-listings.php stores them in the
  * WordPress Media Library via media_handle_upload()/media_handle_sideload().
  */
-export async function submitListing(form) {
+export async function submitListing(form, { onCreated } = {}) {
   if (!isLiveApi) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     return { id: "local-preview", status: "pending" };
@@ -772,6 +776,7 @@ export async function submitListing(form) {
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
   const created = await customClient.post("/listings", payload);
+  onCreated?.(created);
   const settings = await saveBookingSettings(created?.id, form);
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
@@ -940,7 +945,7 @@ export async function getBookingSettings(listingId) {
  * see class-rest-listings.php's update() docblock for why: PHP only
  * populates $_FILES for POST, so a replaced logo/cover photo needs it).
  */
-export async function updateListing(id, form) {
+export async function updateListing(id, form, { completeDraft = false } = {}) {
   if (!isLiveApi) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     return { id, status: "pending" };
@@ -980,6 +985,14 @@ export async function updateListing(id, form) {
 
   // Persist the storefront choice on edits as well as new submissions.
   payload.append("sellProducts", form.sellProducts ? "1" : "0");
+  if (completeDraft) payload.append("completeDraft", "1");
+  if (Array.isArray(form.galleryPreviews)) {
+    const existing = form.galleryPreviews.filter((url) => /^https?:\/\//i.test(url)).map((url) => ({
+      url,
+      alt: form.galleryAltByUrl?.[url] || "",
+    }));
+    payload.append("existingGallery", JSON.stringify(existing));
+  }
 
 
   if (form.logoFile) payload.append("logo", form.logoFile);
@@ -987,9 +1000,15 @@ export async function updateListing(id, form) {
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
   const updated = await customClient.post(`/listings/${id}`, payload);
-  await saveBookingSettings(id, form);
+  const settings = await saveBookingSettings(id, form);
   await refreshCurrentUser().catch(() => null);
-  return updated;
+  return settings?.listingStatus
+    ? { ...updated, status: settings.listingStatus, slug: settings.slug || updated.slug }
+    : updated;
+}
+
+export function resumeSavedListingDraft(id) {
+  return customClient.post(`/listings/${encodeURIComponent(id)}/resume`, {});
 }
 
 /**

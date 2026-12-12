@@ -43,11 +43,9 @@ export async function login({ email, password }) {
 
   try {
     const payload = await customClient.post("/auth/login", { email, password });
-    setStoredToken(payload.token);
-    setStoredUser(payload.user);
-    return { token: payload.token, user: payload.user };
+    return applyAuthResponse(payload);
   } catch (err) {
-    throw new AuthError(err.payload?.message || "Incorrect email or password.");
+    throw new AuthError(err.payload?.message || err.message || "Incorrect email or password.", err.payload?.code);
   }
 }
 
@@ -64,12 +62,18 @@ export async function register({ name, email, password, accountType }) {
 
   try {
     const payload = await customClient.post("/auth/register", { name, email, password, accountType });
-    setStoredToken(payload.token);
-    setStoredUser(payload.user);
-    return { token: payload.token, user: payload.user };
+    return applyAuthResponse(payload);
   } catch (err) {
-    throw new AuthError(err.payload?.message || "Something went wrong. Please try again.");
+    throw new AuthError(err.payload?.message || err.message || "Something went wrong. Please try again.", err.payload?.code);
   }
+}
+
+function applyAuthResponse(payload) {
+  if (payload?.verificationRequired === true && !payload.token) return { verificationRequired: true };
+  if (!payload?.token || !payload.user) throw new AuthError("The sign-in session could not be started. Please try again.");
+  setStoredUser(payload.user);
+  setStoredToken(payload.token);
+  return { token: payload.token, user: payload.user };
 }
 
 export async function requestPasswordReset(email) {
@@ -115,9 +119,10 @@ export function isAuthenticated() {
 }
 
 class AuthError extends Error {
-  constructor(message) {
+  constructor(message, code) {
     super(message);
     this.name = "AuthError";
+    this.code = code;
   }
 }
 

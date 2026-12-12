@@ -4,10 +4,10 @@ import { Input, Select } from "./ui/FormField";
 import CollarAttachment from "./uniform-studio/CollarAttachment";
 import ReadyMadeArtworkFiles from "./ReadyMadeArtworkFiles";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
+import { readyMadeSocksRequired } from "../lib/readyMadeSocks";
 
 const sizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
 const fitTypes = ["Men", "Women", "Youth"];
-const sockCategories = new Set(["soccer", "goalkeeper"]);
 export const SUPPORTER_JERSEY_PRICE = 15;
 export const EXTRA_SOCK_PRICE = 5;
 export const POLO_COLLAR_PRICE = 2;
@@ -21,7 +21,7 @@ export function readyMadeExtrasStatus(items = [], extras = {}, roster = []) {
   const kitQuantity = readyMadeItems
     .reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.qty) || 0)), 0);
   const requiredSocks = items
-    .filter((item) => item.readyMade && sockCategories.has(String(item.uniformCategory || "").toLowerCase()))
+    .filter(readyMadeSocksRequired)
     .reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.qty) || 0)), 0);
   const socksQuantity = requiredSocks
     ? Math.max(0, Math.floor(Number(extras.socksQuantity) || 0))
@@ -107,9 +107,15 @@ function focusRosterIssue(section, issue) {
   target?.scrollIntoView?.({ block: "center" });
 }
 
-export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extras, setExtras, artwork = [], setArtwork, artworkReady = true, artworkStorageError = "", onContinue, validateOnMount = false }) {
+export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extras, setExtras, draftEntry, setDraftEntry, artwork = [], setArtwork, artworkReady = true, artworkStorageError = "", onContinue, validateOnMount = false }) {
   const readyMadeItems = useMemo(() => items.filter((item) => item.readyMade), [items]);
-  const [entry, setEntry] = useState(() => emptyEntry(readyMadeItems[0]?.key));
+  const [localEntry, setLocalEntry] = useState(null);
+  const entryFor = (saved) => {
+    if (saved && readyMadeItems.some((item) => item.key === saved.productKey)) return saved;
+    return { ...emptyEntry(), ...saved, productKey: readyMadeItems[0]?.key || "" };
+  };
+  const entry = entryFor(setDraftEntry ? draftEntry : localEntry);
+  const setEntry = (update) => (setDraftEntry || setLocalEntry)((saved) => update(entryFor(saved)));
   const [validationAction, setValidationAction] = useState(validateOnMount ? "continue" : null);
   const [artworkReading, setArtworkReading] = useState(false);
   const sectionRef = useRef(null);
@@ -355,7 +361,13 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
         </div>
       )}
 
-      {attempted && (!status.valid || !extrasStatus.fitValid || !extrasStatus.socksValid || !extrasStatus.insideCollarValid) && <p role="alert" className="mt-3 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-900">Complete the required fit, roster, production options and sock quantity shown above before continuing.</p>}
+      {attempted && (!status.valid || !extrasStatus.fitValid || !extrasStatus.socksValid || !extrasStatus.insideCollarValid) && (
+        <p role="alert" className="mt-3 rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-xs font-semibold text-accent-900">
+          {extrasStatus.requiredSocks > 0
+            ? "Complete the required fit, roster, production options and sock quantity shown above before continuing."
+            : "Complete the required fit, roster and production options shown above before continuing."}
+        </p>
+      )}
       <Button type="button" variant="primary" size="lg" className="mt-5 w-full" disabled={!artworkReady || artworkReading} onClick={continueToReview}>Continue to Review &amp; Checkout</Button>
     </section>
   );

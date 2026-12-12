@@ -357,6 +357,12 @@ class C767_REST_Listings
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
+        register_rest_route(self::NAMESPACE_, '/listings/(?P<id>\d+)/resume', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'resume_draft'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+
         // Edit an existing listing — src/pages/AddListingPage.jsx reuses the
         // same wizard in "edit mode" (route /listings/:slug/edit) rather than
         // a separate form. POST rather than PUT/PATCH so PHP still populates
@@ -688,6 +694,7 @@ class C767_REST_Listings
                 'slug' => $post->post_name,
                 'title' => $post->post_title,
                 'status' => $post->post_status,
+                'draftStage' => self::listing_draft_stage($post),
                 'bookingProfileShareable' => $post->post_status === 'publish'
                     && (string) $post->post_password === '' && (string) $post->post_name !== '',
                 'logo' => esc_url_raw((string) get_post_meta($post->ID, 'logo', true)),
@@ -730,6 +737,78 @@ class C767_REST_Listings
         }, $posts);
 
         return rest_ensure_response($results);
+    }
+
+    private static function listing_draft_stage($post)
+    {
+        if ($post->post_password !== '' || !in_array($post->post_status, ['draft', 'pending'], true)) {
+            return '';
+        }
+        $setup = get_post_meta($post->ID, self::SUBMISSION_SETUP_META, true);
+        if ($setup === 'awaiting_booking_settings') {
+            return 'contact';
+        }
+        if ($post->post_status === 'pending' && $setup !== 'ready') {
+            return '';
+        }
+        if (get_post_meta($post->ID, 'tier', true) === 'Classified'
+            && get_post_meta($post->ID, 'payment_status', true) !== 'paid') {
+            return 'payment';
+        }
+        return 'details';
+    }
+
+    public static function resume_draft(WP_REST_Request $request)
+    {
+        $post = self::owned_listing_for_booking($request);
+        if (is_wp_error($post)) {
+            return $post;
+        }
+        $stage = self::listing_draft_stage($post);
+        if ($stage === '') {
+            return new WP_Error('c767_listing_not_draft', 'This listing no longer has unfinished steps.', ['status' => 409]);
+        }
+
+        $fields = [
+            'category' => 'category_slug', 'priceTier' => 'price_tier', 'location' => 'location_display',
+            'education' => 'education', 'degreeType' => 'degree_type', 'experienceLevel' => 'experience_level',
+            'yearsExperience' => 'years_experience', 'logoPosition' => 'logo_position', 'logoZoom' => 'logo_zoom',
+            'coverPosition' => 'cover_position', 'coverZoom' => 'cover_zoom', 'coverFit' => 'cover_fit',
+        ];
+        $form = [];
+        foreach ($fields as $key => $meta_key) {
+            $value = get_post_meta($post->ID, $meta_key, true);
+            if ($value !== '') {
+                $form[$key] = (string) $value;
+            }
+        }
+        foreach (['tags', 'amenities'] as $key) {
+            $stored = get_post_meta($post->ID, $key, true);
+            $values = is_array($stored) ? $stored : json_decode((string) $stored, true);
+            $form[$key] = is_array($values) ? implode(', ', array_filter($values, 'is_string')) : (string) $stored;
+        }
+        $stored_gallery = get_post_meta($post->ID, 'gallery', true);
+        $gallery = is_array($stored_gallery) ? $stored_gallery : json_decode((string) $stored_gallery, true);
+        $form['galleryPreviews'] = [];
+        $form['galleryAltByUrl'] = [];
+        foreach ((array) $gallery as $item) {
+            $url = esc_url_raw((string) ($item['url'] ?? $item['src'] ?? ''));
+            if ($url !== '') {
+                $form['galleryPreviews'][] = $url;
+                $form['galleryAltByUrl'][$url] = sanitize_text_field((string) ($item['alt'] ?? ''));
+            }
+        }
+        $form['businessName'] = $post->post_title;
+        $form['description'] = $post->post_content;
+        $form['tier'] = get_post_meta($post->ID, 'tier', true) === 'Classified' ? 'classified' : 'free';
+        $form['sellProducts'] = get_post_meta($post->ID, 'sell_products', true) === '1';
+        $form['logoPreview'] = esc_url_raw((string) get_post_meta($post->ID, 'logo', true));
+        $form['photoPreview'] = esc_url_raw((string) get_the_post_thumbnail_url($post->ID, 'large'));
+
+        do_action('c767_listing_draft_resumed', $post->ID);
+        $response = rest_ensure_response(['id' => $post->ID, 'status' => $post->post_status, 'stage' => $stage, 'form' => $form]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     public static function check_auth(WP_REST_Request $request)
@@ -1245,6 +1324,12 @@ class C767_REST_Listings
         }
         self::sync_user_profile_photo($post_id, $user->ID);
 
+        if (rest_sanitize_boolean($request->get_param('completeDraft'))
+            && self::listing_draft_stage($post) === 'details'
+            && get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === '') {
+            update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
+        }
+
         return rest_ensure_response([
             'id' => $post_id,
             'status' => $post->post_status,
@@ -1334,7 +1419,7 @@ class C767_REST_Listings
                 }
             }
         }
-        if ($gallery) {
+        if ($gallery || $existing_gallery !== null) {
             update_post_meta($post_id, 'gallery', wp_json_encode($gallery));
         }
         return true;

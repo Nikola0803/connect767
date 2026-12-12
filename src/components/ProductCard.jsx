@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { ReadyMadeImageWatermark } from "./ready-made/ReadyMadeImageProtection";
 import { formatUsd } from "../lib/currency";
+import { canPurchaseStock } from "../lib/productVariations";
 
 export default function ProductCard({ product, onAddToCart }) {
   const navigate = useNavigate();
@@ -8,6 +9,9 @@ export default function ProductCard({ product, onAddToCart }) {
   // arrays. The product type is sufficient to route variable products to the
   // detail picker without downloading every SKU for every card.
   const hasVariations = product.type === "variable" || Boolean(product.attributes?.length && product.variations?.length);
+  const requiresDetails = product.readyMade || hasVariations;
+  const canQuickAdd = !requiresDetails && canPurchaseStock(product);
+  const actionLabel = product.readyMade ? "View kit details" : hasVariations ? "Choose options" : canQuickAdd ? "Add to cart" : "Unavailable";
 
   return (
     <Link
@@ -71,22 +75,23 @@ export default function ProductCard({ product, onAddToCart }) {
           </div>
           <button
             aria-label={
-              hasVariations ? `Choose options for ${product.title}` : `Add ${product.title} to cart`
+              requiresDetails ? `${actionLabel} for ${product.title}` : canQuickAdd ? `Add ${product.title} to cart` : `${product.title} unavailable`
             }
-            title={hasVariations ? "Choose options" : "Add to cart"}
+            title={actionLabel}
+            disabled={!requiresDetails && !canQuickAdd}
             type="button"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (hasVariations) {
+              if (requiresDetails) {
                 navigate(`/shop/${product.slug}`);
                 return;
               }
               onAddToCart(product);
             }}
-            className="w-9 h-9 flex items-center justify-center rounded-lg transition-all cursor-pointer bg-primary-500 text-background-50 hover:bg-primary-600 active:scale-95"
+            className="w-9 h-9 flex items-center justify-center rounded-lg transition-all cursor-pointer bg-primary-500 text-background-50 hover:bg-primary-600 active:scale-95 disabled:cursor-not-allowed disabled:bg-background-300"
           >
-            <i className={`text-base ${hasVariations ? "ri-equalizer-2-line" : "ri-shopping-cart-2-line"}`} />
+            <i className={`text-base ${requiresDetails ? "ri-equalizer-2-line" : "ri-shopping-cart-2-line"}`} />
           </button>
         </div>
         <div className="flex flex-wrap gap-1.5 mt-3">

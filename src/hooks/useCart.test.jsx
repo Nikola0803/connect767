@@ -54,6 +54,15 @@ describe("useCart", () => {
     });
   });
 
+  it("keeps the product's market eligibility through cart reloads", () => {
+    const { result, unmount } = renderHook(() => useCart(), { wrapper });
+    act(() => result.current.addItem({ ...product, storeAvailability: "united_states" }, variation));
+    unmount();
+
+    const restored = renderHook(() => useCart(), { wrapper });
+    expect(restored.result.current.items[0]).toMatchObject({ storeAvailability: "united_states", variationId: 501 });
+  });
+
   it("merges quantity when the same product+variation is added again", () => {
     const { result } = renderHook(() => useCart(), { wrapper });
     act(() => result.current.addItem(product, null, 1));

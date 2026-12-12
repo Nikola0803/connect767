@@ -12,38 +12,44 @@ import {
   requireListingOnboarding,
 } from "../lib/listingOnboarding";
 import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
+import {
+  authRedirectHref,
+  clearPendingCheckout,
+  isBuyerReturn,
+  isShopCheckoutReturn,
+  pendingCheckoutReturn,
+  rememberPendingCheckout,
+  safeAuthReturnPath,
+} from "../lib/authReturnPath";
 
 function requestedRedirect(location) {
-  const value = new URLSearchParams(location.search).get("redirect") || "";
-  return value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/auth/")
-    ? value
-    : "";
-}
-
-function authPath(mode, location) {
-  const redirect = requestedRedirect(location);
-  return redirect ? `/auth/${mode}?redirect=${encodeURIComponent(redirect)}` : `/auth/${mode}`;
+  return safeAuthReturnPath(new URLSearchParams(location.search).get("redirect"));
 }
 
 export default function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [tab, setTab] = useState(location.pathname.endsWith("/login") ? "login" : "register");
+  const redirect = requestedRedirect(location) || (tab === "login" ? pendingCheckoutReturn() : "");
+  const buyer = location.pathname === "/auth/register/buyer" || isShopCheckoutReturn(redirect)
+    || (new URLSearchParams(location.search).get("buyer") === "1" && isBuyerReturn(redirect));
+  const loginPath = authRedirectHref("login", redirect, { buyer });
+  const registerPath = buyer && !redirect ? "/auth/register/buyer" : authRedirectHref("register", redirect, { buyer });
 
   const switchTab = (next) => {
     setTab(next);
-    navigate(authPath(next, location), { replace: true, state: location.state });
+    navigate(next === "login" ? loginPath : registerPath, { replace: true, state: location.state });
   };
 
   return (
     <AuthLayout
       title={
-        tab === "login" ? "Welcome back" : "Create account"
+        tab === "login" ? "Welcome back" : buyer ? "Create your buyer account" : "Create account"
       }
       subtitle={
         tab === "login"
-          ? "Manage your listings, orders, and uniform designs."
-          : "Join Connect767 and reach more customers."
+          ? buyer ? "Sign in to continue your uniform order." : "Manage your listings, orders, and uniform designs."
+          : buyer ? "Save your team roster and continue to checkout." : "Join Connect767 and reach more customers."
       }
     >
       <div className="mb-5 inline-flex w-full items-center gap-1 rounded-xl bg-background-100 p-1">
@@ -73,16 +79,19 @@ export default function AuthPage() {
 
       {!isLiveApi && <DemoModeNotice className="mb-5" />}
 
-      {tab === "login" ? <LoginForm /> : <RegisterForm />}
+      {tab === "login"
+        ? <LoginForm redirect={redirect} registerPath={registerPath} />
+        : <RegisterForm buyer={buyer} redirect={redirect} loginPath={loginPath} />}
     </AuthLayout>
   );
 }
 
-function LoginForm() {
+function LoginForm({ redirect, registerPath }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ email: "", password: "" });
+  const [form, setForm] = useState({ email: location.state?.email || "", password: "" });
   const [error, setError] = useState("");
+  const [verificationPending, setVerificationPending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const update = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
@@ -92,27 +101,31 @@ function LoginForm() {
     setError("");
     setSubmitting(true);
     try {
-      await login(form);
-      const redirect = requestedRedirect(location);
+      const result = await login(form);
+      if (result?.verificationRequired) {
+        rememberPendingCheckout(redirect);
+        setVerificationPending(true);
+        return;
+      }
+      clearPendingCheckout();
       if (redirect) {
         navigate(redirect, { replace: true });
         return;
       }
-      let needsFirstListing = listingOnboardingRequired();
-      if (!needsFirstListing && isLiveApi) {
+      let needsFirstListing = result?.user?.accountType === "business" && listingOnboardingRequired();
+      if (!needsFirstListing && isLiveApi && result?.user?.accountType === "business") {
         try {
           const listings = await getMyListings();
-          needsFirstListing = listings.length === 0;
+          needsFirstListing = !listings.some((listing) => listing.status === "publish");
         } catch {
           // A temporary listings request failure should not block an existing
           // owner from signing in. The dashboard can retry its own data load.
         }
       }
       if (needsFirstListing) {
-        requireListingOnboarding();
-        navigate("/listings/submit?onboarding=1&tier=free", { replace: true });
+        navigate("/dashboard", { replace: true });
       } else {
-        navigate(location.state?.from || "/");
+        navigate(safeAuthReturnPath(location.state?.from) || "/");
       }
     } catch (err) {
       setError(err.message || "Something went wrong. Please try again.");
@@ -129,6 +142,8 @@ function LoginForm() {
           {error}
         </div>
       )}
+
+      {verificationPending && <p role="status" className="rounded-lg bg-primary-50 p-3 text-sm text-primary-900">Check your email to verify your account, then sign in here to continue.</p>}
 
       <FormField label="Email" htmlFor="email">
         <Input
@@ -168,7 +183,7 @@ function LoginForm() {
           <input type="checkbox" className="h-4 w-4 rounded border-background-300 accent-primary-600" />
           Remember me
         </label>
-        <Link to="/auth/forgot-password" className="text-primary-700 hover:text-primary-800 font-semibold">
+        <Link to="/auth/forgot-password" onClick={() => rememberPendingCheckout(redirect)} className="text-primary-700 hover:text-primary-800 font-semibold">
           Forgot password?
         </Link>
       </div>
@@ -179,15 +194,14 @@ function LoginForm() {
 
       <p className="text-center font-label text-xs text-foreground-500">
         New to Connect767?{" "}
-        <Link to={authPath("register", location)} className="font-semibold text-primary-700 hover:text-primary-800">Create an account</Link>
+        <Link to={registerPath} className="font-semibold text-primary-700 hover:text-primary-800">Create an account</Link>
       </p>
     </form>
   );
 }
 
-function RegisterForm() {
+function RegisterForm({ buyer, redirect, loginPath }) {
   const navigate = useNavigate();
-  const location = useLocation();
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -198,6 +212,8 @@ function RegisterForm() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
+  const [emailExists, setEmailExists] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
   const registrationStarted = useRef(false);
 
   const noteRegistrationStarted = () => {
@@ -215,6 +231,7 @@ function RegisterForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setEmailExists(false);
     if (form.password !== form.confirmPassword) {
       setError("Passwords don't match. Please re-enter them.");
       return;
@@ -225,37 +242,55 @@ function RegisterForm() {
     }
     setSubmitting(true);
     try {
-      // Every registration is a business account — Connect767 doesn't have a
-      // separate shopper/customer account type. Shop checkout stays guest.
-      await register({ ...form, accountType: "business" });
-      const redirect = requestedRedirect(location);
+      const result = await register({ ...form, accountType: buyer ? "customer" : "business" });
+      if (result?.verificationRequired) {
+        rememberPendingCheckout(redirect);
+        setVerificationPending(true);
+        return;
+      }
+      clearPendingCheckout();
       if (redirect) {
         navigate(redirect, { replace: true });
+        return;
+      }
+      if (buyer) {
+        navigate("/checkout", { replace: true });
         return;
       }
       requireListingOnboarding();
       navigate("/listings/submit?onboarding=1&tier=free", { replace: true });
     } catch (err) {
+      setEmailExists(err.code === "c767_email_exists");
       setError(err.message || "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (verificationPending) {
+    return (
+      <div className="space-y-4 rounded-xl border border-primary-200 bg-primary-50 p-4 text-sm text-primary-900" role="status">
+        <p className="font-semibold">Check your email</p>
+        <p>Verify your account, then sign in to continue.</p>
+        <Link to={loginPath} state={{ email: form.email }} className="font-semibold underline">Return to sign in</Link>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} onFocus={noteRegistrationStarted} className="space-y-4">
       {error && (
-        <div className="px-4 py-3 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700 flex items-start gap-2">
-          <i className="ri-error-warning-line mt-0.5" />
+        <div role="alert" className="px-4 py-3 rounded-lg bg-accent-50 border border-accent-200 text-sm text-accent-700">
           {error}
+          {emailExists && <Link to={loginPath} state={{ email: form.email }} className="mt-1 block font-semibold underline">Sign in with this email</Link>}
         </div>
       )}
 
-      <FormField label="Account Name" htmlFor="name">
+      <FormField label={buyer ? "Full name" : "Account Name"} htmlFor="name">
         <Input
           id="name"
           icon="ri-user-line"
-          placeholder="Personal or Business Name"
+          placeholder={buyer ? "Your name" : "Personal or Business Name"}
           value={form.name}
           onChange={update("name")}
           required
@@ -336,7 +371,7 @@ function RegisterForm() {
 
       <p className="text-center font-label text-xs text-foreground-500">
         Already have an account?{" "}
-        <Link to={authPath("login", location)} className="font-semibold text-primary-700 hover:text-primary-800">Sign in</Link>
+        <Link to={loginPath} className="font-semibold text-primary-700 hover:text-primary-800">Sign in</Link>
       </p>
     </form>
   );

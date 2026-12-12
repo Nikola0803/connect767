@@ -11,6 +11,7 @@ import RouteSeo from "./components/RouteSeo";
 import ListingOnboardingGate from "./components/ListingOnboardingGate";
 import MarketingAnalytics from "./components/MarketingAnalytics";
 import RequiredFieldValidation from "./components/RequiredFieldValidation";
+import { isShopCheckoutReturn } from "./lib/authReturnPath";
 
 const initialHomePageModule = window.location.pathname === "/" ? import("./pages/HomePage") : null;
 const HomePage = lazy(() => initialHomePageModule || import("./pages/HomePage"));
@@ -65,6 +66,11 @@ function CartDrawerGate() {
   return <Suspense fallback={null}><CartDrawer /></Suspense>;
 }
 
+function RegistrationRoute() {
+  const { search } = useLocation();
+  return isShopCheckoutReturn(new URLSearchParams(search).get("redirect")) ? <AuthPage /> : <AddListingPage />;
+}
+
 function Chrome({ children }) {
   const { pathname } = useLocation();
   const bare = CHROMELESS_ROUTES.includes(pathname);
@@ -112,10 +118,11 @@ function App() {
                   <Route path="/listings/:slug" element={<ListingDetailPage />} />
                   <Route path="/saved" element={<SavedListingsPage />} />
                   <Route path="/auth/login" element={<AuthPage />} />
-                  <Route path="/auth/register" element={<AddListingPage />} />
+                  <Route path="/auth/register" element={<RegistrationRoute />} />
+                  <Route path="/auth/register/buyer" element={<AuthPage />} />
                   <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
-                  <Route path="/dashboard" element={<ListingOnboardingGate><DashboardPage /></ListingOnboardingGate>} />
+                  <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/my-bookings" element={<CustomerBookingsPage />} />
                   <Route path="/messages" element={<ListingOnboardingGate><MessagesPage /></ListingOnboardingGate>} />
                   <Route path="/blog" element={<BlogPage />} />

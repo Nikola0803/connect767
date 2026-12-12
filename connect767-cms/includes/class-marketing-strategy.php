@@ -176,7 +176,6 @@ class C767_Marketing_Strategy
         $p = $snapshot['performance'];
         $f = $p['funnel'];
         $registration_rate = $f['registration_started'] > 0 ? round(($f['registration_completed'] / $f['registration_started']) * 100, 1) : 0;
-        $listing_rate = $f['listing_started'] > 0 ? round(($f['listing_submitted'] / $f['listing_started']) * 100, 1) : 0;
         $returning_rate = $m['visitors'] > 0 ? round(($m['returning'] / $m['visitors']) * 100, 1) : 0;
         $top_category = !empty($p['categories'][0]['label']) ? $p['categories'][0]['label'] : '';
         $top_source = !empty($p['sources'][0]['label']) ? $p['sources'][0]['label'] : '';

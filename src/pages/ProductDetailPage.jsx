@@ -5,17 +5,25 @@ import { useCart } from "../hooks/useCart";
 import { getProductBySlug } from "../data/repository";
 import Button from "../components/ui/Button";
 import { Spinner, ErrorState } from "../components/ui/States";
+import DominicaCheckoutNotice from "../components/DominicaCheckoutNotice";
+import { readyMadeSockDisclosure } from "../lib/readyMadeSocks";
 import {
+  canPurchaseStock,
   formatVariationOption,
   isVariationOptionAvailable,
   matchVariation,
   normalizeVariationAttributeName,
+  onBackorder,
 } from "../lib/productVariations";
 import { detectLegacySizeChart, explicitSizeChart } from "../lib/productSizeGuide";
 import { ReadyMadeCaptureShield, ReadyMadeImageWatermark } from "../components/ready-made/ReadyMadeImageProtection";
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
-import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import { formatUsd, getCurrencyDisclosure, getStoreCountry } from "../lib/currency";
 import { rememberRecentlyViewed } from "../lib/recentlyViewed";
+
+function formatKitPrice(amount) {
+  return formatUsd(amount, { decimals: Number.isInteger(amount * getStoreCountry().usdRate) ? 0 : 2 });
+}
 
 export default function ProductDetailPage() {
   const { slug } = useParams();
@@ -59,11 +67,14 @@ export default function ProductDetailPage() {
 
   const sizeChart = product?.sizeChart || detectedSizeChart;
 
-  const hasVariations = Boolean(product?.attributes?.length && product?.variations?.length);
-  const matchedVariation = useMemo(
-    () => (hasVariations ? matchVariation(product.variations, selections) : null),
-    [hasVariations, product, selections]
-  );
+  const hasVariations = product?.type === "variable" || Boolean(product?.attributes?.length && product?.variations?.length);
+  const allSelected = !hasVariations || Boolean(product?.attributes?.length && product.attributes.every((a) => selections[a.name]));
+  const purchasableVariations = useMemo(() => (product?.variations || []).filter(canPurchaseStock), [product]);
+  const previewVariation = useMemo(() => {
+    if (!hasVariations || !Object.values(selections).some(Boolean)) return null;
+    return matchVariation(purchasableVariations, selections) || matchVariation(product.variations, selections);
+  }, [hasVariations, product, purchasableVariations, selections]);
+  const matchedVariation = allSelected ? previewVariation : null;
 
   const gallery = useMemo(() => {
     if (!product) return [];
@@ -84,9 +95,9 @@ export default function ProductDetailPage() {
   }, [product, sizeChart?.src]);
 
   useEffect(() => {
-    const nextImage = matchedVariation?.image || product?.image || gallery[0]?.src || "";
+    const nextImage = previewVariation?.image || product?.image || gallery[0]?.src || "";
     if (nextImage) setSelectedImage(nextImage);
-  }, [gallery, matchedVariation?.image, product?.image]);
+  }, [gallery, previewVariation?.image, product?.image]);
 
   if (loading) return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
   if (error) {
@@ -110,7 +121,6 @@ export default function ProductDetailPage() {
     );
   }
 
-  const allSelected = !hasVariations || product.attributes.every((a) => selections[a.name]);
   const displayPrice = matchedVariation?.price ?? product.price;
   const displayOriginalPrice = matchedVariation?.onSale
     ? matchedVariation.regularPrice
@@ -119,17 +129,31 @@ export default function ProductDetailPage() {
       : null;
   const displayImage = selectedImage || matchedVariation?.image || product.image;
   const displayImageRecord = gallery.find((image) => image.src === displayImage);
-  const inStock = hasVariations ? matchedVariation?.inStock : product.inStock;
-  // A variable product's PARENT is correctly non-purchasable in WooCommerce
-  // (you can't buy "the shirt" without picking a size/color) - so once
-  // variations exist, purchasability has to come from the matched
-  // variation, not the parent, or the button stays disabled forever even
-  // with a fully valid selection.
-  const validVariation = !hasVariations || Boolean(matchedVariation);
-  const purchasable = hasVariations
-    ? Boolean(matchedVariation && matchedVariation.purchasable !== false)
-    : product.purchasable !== false;
-  const canAddToCart = validVariation && purchasable && inStock !== false && allSelected;
+  const stockItem = hasVariations ? matchedVariation : product;
+  const canAddToCart = allSelected && canPurchaseStock(stockItem);
+  const hasPurchasableVariations = purchasableVariations.length > 0;
+  const optionNames = (product.attributes || []).map(({ name }) => name.toLowerCase().replace("colour", "color"));
+  const chooseOptions = optionNames.length === 2 && optionNames.includes("size") && optionNames.includes("color")
+    ? "Choose size and color"
+    : `Choose ${optionNames.join(" and ") || "product options"}`;
+  let purchaseLabel = "Add to cart";
+  let availabilityMessage = product.readyMade ? "" : "In stock and ready to ship.";
+  if (hasVariations && !hasPurchasableVariations) {
+    purchaseLabel = "Out of stock";
+    availabilityMessage = "Currently out of stock.";
+  } else if (!allSelected) {
+    purchaseLabel = chooseOptions;
+    availabilityMessage = `${chooseOptions} to check availability.`;
+  } else if (!canAddToCart) {
+    purchaseLabel = hasVariations ? "Combination unavailable" : product.purchasable === false ? "Unavailable" : "Out of stock";
+    availabilityMessage = hasVariations
+      ? "That combination is unavailable. Please choose another option."
+      : product.purchasable === false ? "Currently unavailable for purchase." : "Currently out of stock.";
+  } else if (!product.readyMade && onBackorder(stockItem)) {
+    availabilityMessage = "Available on backorder.";
+  }
+  const minimumQuantity = product.minimumOrderQuantity || 1;
+  const uniformUnit = product.uniformCategory === "other" ? "item" : "kit";
 
   const handleAddToCart = () => {
     if (!canAddToCart) return;
@@ -152,6 +176,7 @@ export default function ProductDetailPage() {
         stockQuantity: product.stockQuantity,
         backordersAllowed: product.backordersAllowed,
         needsShipping: product.needsShipping,
+        storeAvailability: product.storeAvailability,
         variationName: (product.attributes || []).map((attribute) => attribute.name).join(" / "),
         variationOptions: (product.variations || []).map((variation) => ({
           ...variation,
@@ -169,6 +194,9 @@ export default function ProductDetailPage() {
         readyMade: product.readyMade,
         uniformCategory: product.uniformCategory,
         minimumOrderQuantity: product.minimumOrderQuantity,
+        uniformKitContents: product.uniformKitContents,
+        uniformSocksIncluded: product.uniformSocksIncluded,
+        productionTimeline: product.productionTimeline,
       },
       matchedVariation ? { ...matchedVariation, label: variationLabel } : null,
       1
@@ -264,7 +292,7 @@ export default function ProductDetailPage() {
             <h1 className="font-heading text-3xl md:text-4xl font-light text-foreground-950 mb-4">
               {product.title}
             </h1>
-            <div className="flex items-baseline gap-3 mb-6">
+            {!product.readyMade && <div className="flex items-baseline gap-3 mb-6">
               <span className="text-2xl font-semibold text-foreground-950">
                 {formatUsd(displayPrice)}
               </span>
@@ -273,21 +301,42 @@ export default function ProductDetailPage() {
                   {formatUsd(displayOriginalPrice)}
                 </span>
               )}
-            </div>
-            <p className="-mt-4 mb-6 text-xs text-foreground-500">{getCurrencyDisclosure()}</p>
+            </div>}
 
             {product.readyMade && (
               <div className="mb-6 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-950">
-                <p className="font-semibold">Ready-Made {product.uniformCategory || "Uniform"} Design</p>
-                <p className="mt-1 text-xs leading-relaxed text-primary-800">
-                  Minimum order: {product.minimumOrderQuantity} units. Your cart may combine ready-made designs in the same category to meet this minimum.
+                <p className="font-semibold">
+                  {hasVariations && !matchedVariation ? "From " : ""}
+                  {formatKitPrice(displayPrice)} per {uniformUnit} · {minimumQuantity}-{uniformUnit} minimum · {formatKitPrice(displayPrice * minimumQuantity)} before shipping and tax
+                </p>
+                {minimumQuantity > 1 && (
+                  <p className="mt-1 text-xs leading-relaxed text-primary-800">
+                    Combine ready-made designs in the same category to meet the minimum.
+                  </p>
+                )}
+                {product.uniformCategory === "goalkeeper" && (
+                  <p className="mt-1 text-xs leading-relaxed text-primary-800">
+                    Order goalkeeper kits with a ready-made soccer order.
+                  </p>
+                )}
+                {product.uniformKitContents && <p className="mt-2 text-xs leading-relaxed">{product.uniformKitContents}</p>}
+                {(uniformUnit === "kit" || typeof product.uniformSocksIncluded === "boolean") && (
+                  <p className="mt-1 text-xs leading-relaxed">
+                    {readyMadeSockDisclosure(product)}
+                  </p>
+                )}
+                <p className="mt-1 text-xs leading-relaxed">
+                  Made to order. {product.productionTimeline
+                    ? product.productionTimeline
+                    : "Production timing is not listed. Contact Connect767 to confirm."}
                 </p>
               </div>
             )}
+            <p className="-mt-4 mb-6 text-xs text-foreground-500">{getCurrencyDisclosure()}</p>
 
             {hasVariations && (
               <div className="mb-6 space-y-4">
-                {product.attributes.map((attr) => (
+                {(product.attributes || []).map((attr) => (
                   <fieldset key={attr.name} className="min-w-0">
                     <legend className="mb-2 block text-xs font-semibold text-foreground-800">
                       {attr.name}
@@ -330,6 +379,10 @@ export default function ProductDetailPage() {
                     </div>
                   </fieldset>
                 ))}
+                {Object.values(selections).some(Boolean) && (
+                  <button type="button" className="min-h-11 text-xs font-semibold text-primary-700 underline"
+                    onClick={() => setSelections({})}>Clear options</button>
+                )}
               </div>
             )}
 
@@ -401,15 +454,7 @@ export default function ProductDetailPage() {
               </p>
             </section>
 
-            <p className="text-sm font-medium text-foreground-700 mb-8" role="status">
-              {hasVariations && !allSelected
-                ? "Choose the available options to see stock and pricing."
-                : allSelected && hasVariations && !matchedVariation
-                  ? "That combination is unavailable. Please choose another option."
-                  : inStock === false
-                    ? "Currently out of stock."
-                    : "In stock and ready to ship."}
-            </p>
+            {availabilityMessage && <p className="text-sm font-medium text-foreground-700 mb-4" role="status">{availabilityMessage}</p>}
 
             <Button
               variant={added ? "primary" : "primary"}
@@ -419,16 +464,9 @@ export default function ProductDetailPage() {
               disabled={!canAddToCart}
               onClick={handleAddToCart}
             >
-              {added
-                ? "Added to cart"
-                : allSelected && hasVariations && !matchedVariation
-                  ? "Combination unavailable"
-                  : inStock === false
-                    ? "Out of stock"
-                  : hasVariations && !allSelected
-                    ? `Select ${product.attributes.find((a) => !selections[a.name])?.name?.toLowerCase()}`
-                    : "Add to cart"}
+              {added ? "Added to cart" : purchaseLabel}
             </Button>
+            {(hasVariations ? hasPurchasableVariations : canAddToCart) && <DominicaCheckoutNotice items={[product]} className="mt-4" />}
           </div>
         </div>
       </div>

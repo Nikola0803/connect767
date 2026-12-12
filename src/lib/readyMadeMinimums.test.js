@@ -36,4 +36,13 @@ describe("ready-made design minimums", () => {
     expect(issues[1].message).toContain("soccer order");
     expect(normalizeReadyMadeCategory("Clothing & Other")).toBe("other");
   });
+
+  it("enforces the catalog minimum across cart lines in the same category", () => {
+    const lines = [
+      { readyMade: true, uniformCategory: "basketball", qty: 5, minimumOrderQuantity: 12 },
+      { readyMade: true, uniformCategory: "basketball", qty: 6, minimumOrderQuantity: 12 },
+    ];
+    expect(readyMadeCartIssues(lines)).toMatchObject([{ category: "basketball", quantity: 11, minimum: 12 }]);
+    expect(readyMadeCartIssues([...lines, { ...lines[0], qty: 1 }])).toEqual([]);
+  });
 });

@@ -78,7 +78,8 @@ describe("custom uniform payment consent", () => {
     renderOrder();
     expect(screen.getByText("Account required to place your order")).toBeVisible();
     for (const [mode, label] of [["login", "Sign In"], ["register", "Create Account"]]) {
-      expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", `/auth/${mode}?redirect=${encodeURIComponent(reviewPath)}`);
+      const route = mode === "register" ? "/auth/register/buyer" : "/auth/login";
+      expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", `${route}?redirect=${encodeURIComponent(reviewPath)}&buyer=1`);
     }
     expect(await screen.findByText("Tax, shipping and the final total are up to date.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /pay .* by card|paypal test checkout|place order|generate official quote/i })).not.toBeInTheDocument();

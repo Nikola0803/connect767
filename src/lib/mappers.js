@@ -5,6 +5,7 @@ import { isFreeMeetingPricing, normalizeBookingPriceUnit, normalizeBookingType, 
 import { normalizeBookingRateRules } from "./bookingRates";
 import { sortVariationOptions } from "./productVariations";
 import { dedupeListingGallery } from "./listingGallery";
+import { minimumForReadyMadeCategory } from "./readyMadeMinimums";
 
 /**
  * Mappers between raw WordPress/WooCommerce REST API shapes and the flat
@@ -186,6 +187,21 @@ function splitProductSizeGuide(description) {
   };
 }
 
+function uniformCatalogDetails(wc, description) {
+  if (!wc.ready_made) return {};
+  // Older catalog responses carry verified facts in the existing copy rather
+  // than in structured fields. Match only explicit statements of inclusion
+  // and timing, never customization options such as a list of sock colors.
+  const contents = description.match(/\bthe listed price is for one complete uniform set, which includes ([^.!?\n]+)\./i)?.[1];
+  const timing = description.match(/\b(please allow approximately \d+(?:\s*[–—-]\s*\d+)?\s+(?:business\s+)?(?:days?|weeks?)\s+from order confirmation to delivery\.)/i)?.[1];
+  const socks = description.match(/\bsocks are (not )?included\s*(?:[.!?]|$)/i);
+  return {
+    uniformKitContents: htmlToText(wc.uniform_kit_contents || "") || (contents ? `Includes ${contents}.` : ""),
+    uniformSocksIncluded: typeof wc.uniform_socks_included === "boolean" ? wc.uniform_socks_included : socks ? !socks[1] : null,
+    productionTimeline: htmlToText(wc.production_timeline || "") || timing || "",
+  };
+}
+
 /** WooCommerce `product` -> shop ProductCard view model */
 export function mapWcProduct(wc) {
   const gallery = (wc.images || [])
@@ -239,7 +255,8 @@ export function mapWcProduct(wc) {
     categorySlug: primaryCategory.slug || "",
     readyMade: Boolean(wc.ready_made),
     uniformCategory: wc.uniform_category || "",
-    minimumOrderQuantity: Math.max(1, Number(wc.minimum_order_quantity) || 1),
+    minimumOrderQuantity: Math.max(1, Number(wc.minimum_order_quantity) || (wc.ready_made ? minimumForReadyMadeCategory(wc.uniform_category) : 1)),
+    ...uniformCatalogDetails(wc, descriptionParts.description),
     storeAvailability: wc.store_availability || "both",
     price: parseFloat(wc.price || wc.regular_price || 0),
     originalPrice: wc.on_sale && wc.regular_price ? parseFloat(wc.regular_price) : null,
@@ -251,7 +268,8 @@ export function mapWcProduct(wc) {
     tags: (wc.tags || []).map((t) => decodeEntities(t.name)),
     image: gallery[0]?.src || "",
     gallery,
-    inStock: wc.stock_status ? wc.stock_status === "instock" : true,
+    stockStatus: wc.stock_status || "",
+    inStock: wc.stock_status !== "outofstock",
     stockQuantity:
       wc.stock_quantity === null || wc.stock_quantity === undefined
         ? null
@@ -266,7 +284,7 @@ export function mapWcProduct(wc) {
     // needed."
     type: wc.type || "simple",
     purchasable: wc.purchasable !== false,
-    attributes: (wc.attributes || []).map((attribute) => ({
+    attributes: (wc.attributes || []).filter((attribute) => attribute.variation !== false).map((attribute) => ({
       ...attribute,
       options: sortVariationOptions(attribute.name, attribute.options || []),
     })),
@@ -287,7 +305,8 @@ export function mapWcProduct(wc) {
       price: parseFloat(v.price || v.regular_price || 0),
       regularPrice: v.regular_price ? parseFloat(v.regular_price) : null,
       onSale: Boolean(v.on_sale),
-      inStock: v.stock_status ? v.stock_status === "instock" : true,
+      stockStatus: v.stock_status || "",
+      inStock: v.stock_status !== "outofstock",
       stockQuantity:
         v.stock_quantity === null || v.stock_quantity === undefined
           ? null

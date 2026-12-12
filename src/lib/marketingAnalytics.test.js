@@ -70,4 +70,37 @@ describe("privacy-minimized marketing analytics", () => {
     trackMarketingEventOnce("listing_started", "listing_form");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("tracks one draft resume without draft contents, contact data, or browser IDs", async () => {
+    const eventKey = "c0c4fa3d-9193-45cf-a132-e48419143a70";
+    await trackMarketingEventOnce("listing_draft_resumed", `resume_${eventKey}`, {
+      eventKey,
+      path: "/listings/submit?email=private@example.test",
+      metadata: { roster: ["Fixture Person"] },
+    });
+    await trackMarketingEventOnce("listing_draft_resumed", `resume_${eventKey}`, { eventKey });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+      event: "listing_draft_resumed", path: "/listings/submit", eventKey,
+    });
+    expect(await trackMarketingEvent("listing_published")).toBe(false);
+  });
+
+  it.each([
+    "/auth/reset-password?key=private&login=buyer",
+    "/auth/forgot-password?email=private@example.test",
+    "/checkout?step=roster&email=private@example.test",
+    "/dashboard?booking=42",
+    "/listings/submit?draft=private-draft",
+    "/listings/fixture/edit?manageBookings=1",
+    "/my-bookings?token=private-ticket",
+  ])("removes private query strings from analytics on %s but uses the UTM source", async (location) => {
+    window.history.replaceState({}, "", `${location}&utm_source=campaign-test`);
+    await trackMarketingEvent("page_view");
+
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.path).toBe(location.split("?")[0]);
+    expect(payload.source).toBe("campaign-test");
+  });
 });

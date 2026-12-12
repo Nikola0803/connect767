@@ -4,7 +4,7 @@ const VISITOR_KEY = "c767_marketing_visitor";
 const SESSION_KEY = "c767_marketing_session";
 const SESSION_ACTIVITY_KEY = "c767_marketing_session_activity";
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
-const ALLOWED_EVENTS = new Set(["page_view", "registration_started", "listing_started", "performance_metric"]);
+const ALLOWED_EVENTS = new Set(["page_view", "registration_started", "listing_started", "listing_draft_resumed", "performance_metric"]);
 const memory = new Map();
 
 function randomId() {
@@ -63,21 +63,36 @@ function attribution() {
   };
 }
 
-export function trackMarketingEvent(event, { path, metadata } = {}) {
+function analyticsPath(path) {
+  try {
+    const url = new URL(path, window.location.origin);
+    const privatePath = /^\/(?:auth|checkout|dashboard|my-bookings)(?:\/|$)|^\/listings\/(?:submit|[^/]+\/edit)(?:\/|$)/i;
+    return url.pathname + (privatePath.test(url.pathname) ? "" : url.search);
+  } catch {
+    return "/";
+  }
+}
+
+export function trackMarketingEvent(event, { path, metadata, eventKey } = {}) {
   if (!isLiveApi || !ALLOWED_EVENTS.has(event)) return Promise.resolve(false);
   if (typeof navigator !== "undefined" && navigator.doNotTrack === "1") return Promise.resolve(false);
 
   const isPerformanceSample = event === "performance_metric";
-  const payload = {
+  const isListingDraftEvent = event === "listing_draft_resumed" || (event === "listing_started" && eventKey);
+  const payload = isListingDraftEvent ? {
     event,
-    path: path || window.location.pathname,
+    path: "/listings/submit",
+    eventKey,
+  } : {
+    event,
+    path: analyticsPath(path || window.location.pathname),
     ...(metadata ? { metadata } : {}),
   };
-  if (!isPerformanceSample) {
+  if (!isPerformanceSample && !isListingDraftEvent) {
     Object.assign(payload, {
       visitorId: persistentId(),
       sessionId: sessionId(),
-      path: path || `${window.location.pathname}${window.location.search}`,
+      path: analyticsPath(path || `${window.location.pathname}${window.location.search}`),
       ...attribution(),
     });
   }
@@ -91,7 +106,7 @@ export function trackMarketingEvent(event, { path, metadata } = {}) {
   }).then((response) => response.ok).catch(() => false);
 }
 
-export function trackMarketingEventOnce(event, scope = event) {
+export function trackMarketingEventOnce(event, scope = event, options) {
   const key = `c767_marketing_once_${scope}`;
   try {
     if (sessionStorage.getItem(key)) return;
@@ -100,5 +115,10 @@ export function trackMarketingEventOnce(event, scope = event) {
     if (memory.has(key)) return;
     memory.set(key, true);
   }
-  trackMarketingEvent(event);
+  return trackMarketingEvent(event, options).then((recorded) => {
+    if (!recorded) {
+      try { sessionStorage.removeItem(key); } catch { memory.delete(key); }
+    }
+    return recorded;
+  });
 }

@@ -1,10 +1,11 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { listingOnboardingRequired } from "../lib/listingOnboarding";
+import { getStoredUser } from "../lib/apiClient";
 
 export default function ListingOnboardingGate({ children }) {
   const location = useLocation();
 
-  if (listingOnboardingRequired()) {
+  if (getStoredUser()?.accountType === "business" && listingOnboardingRequired()) {
     return (
       <Navigate
         replace

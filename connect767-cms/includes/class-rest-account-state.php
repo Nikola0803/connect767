@@ -98,6 +98,7 @@ class C767_REST_Account_State
             $key = self::clean_text($item['key'] ?? ($slug . ($variation_id ? '::' . $variation_id : '')));
             if (!$slug || !$key || isset($seen[$key])) continue;
             $seen[$key] = true;
+            $store_availability = sanitize_key((string) ($item['storeAvailability'] ?? ''));
             $clean[] = [
                 'key' => $key,
                 'slug' => $slug,
@@ -112,9 +113,13 @@ class C767_REST_Account_State
                 'stockQuantity' => isset($item['stockQuantity']) ? max(0, (int) $item['stockQuantity']) : null,
                 'backordersAllowed' => !empty($item['backordersAllowed']),
                 'needsShipping' => ($item['needsShipping'] ?? null) !== false,
+                'storeAvailability' => in_array($store_availability, ['both', 'dominica', 'united_states'], true) ? $store_availability : '',
                 'readyMade' => !empty($item['readyMade']),
                 'uniformCategory' => self::clean_text($item['uniformCategory'] ?? ''),
                 'minimumOrderQuantity' => max(1, (int) ($item['minimumOrderQuantity'] ?? 1)),
+                'uniformKitContents' => self::clean_text($item['uniformKitContents'] ?? ''),
+                'uniformSocksIncluded' => is_bool($item['uniformSocksIncluded'] ?? null) ? $item['uniformSocksIncluded'] : null,
+                'productionTimeline' => self::clean_text($item['productionTimeline'] ?? ''),
                 'qty' => max(1, min(999, (int) ($item['qty'] ?? 1))),
             ];
         }

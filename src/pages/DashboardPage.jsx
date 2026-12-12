@@ -13,6 +13,8 @@ import {
 } from "../data/repository";
 import { getBookingNotificationConfig } from "../data/customerBookings";
 import { isLiveApi } from "../lib/config";
+import { getStoredUser } from "../lib/apiClient";
+import { getListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
@@ -52,14 +54,26 @@ const sellerCenterPreviewListing = {
   bookingEnabled: false,
 };
 
+const previewDrafts = [
+  { id: "studio", title: "Roseau Design Studio", href: "/listings/submit?previewStep=3", completed: 2, total: 4, remaining: ["Contact & photos", "Review & publish"] },
+  { id: "farm", title: "Island Harvest Farm", href: "/listings/submit?previewStep=2", completed: 1, total: 4, remaining: ["Listing details", "Contact & photos", "Review & publish"] },
+];
+
 export default function DashboardPage() {
   const { isAuthenticated, email } = useAuth();
+  const draftOwner = isAuthenticated ? String(getStoredUser()?.id || "") : "";
   const { hash: routeHash } = useLocation();
   const [activeHash, setActiveHash] = useState(() => window.location.hash);
   const bookingsSelected = activeHash === "#bookings-rentals";
   const [searchParams] = useSearchParams();
   const isDesignPreview = import.meta.env.DEV && searchParams.get("designPreview") === "1";
-  const { data: loadedListings, loading, error, reload } = useAsync(() => getMyListings(), []);
+  const { data: listingResponse, loading, error, reload } = useAsync(
+    () => getMyListings().then((listings) => ({ owner: email, listings })), [email],
+  );
+  const loadedListings = listingResponse?.owner === email ? listingResponse?.listings || [] : [];
+  const { data: localDraftResponse, loading: localDraftsLoading } = useAsync(
+    () => getListingDrafts(draftOwner).catch(() => []).then((drafts) => ({ owner: draftOwner, drafts })), [draftOwner],
+  );
   const {
     data: loadedBookings,
     loading: bookingsLoading,
@@ -82,6 +96,15 @@ export default function DashboardPage() {
       : loadedListings,
     [bookingPreviewEnabled, isDesignPreview, loadedListings, storefrontPreviewEnabled],
   );
+  const localDrafts = localDraftResponse?.owner === draftOwner ? localDraftResponse.drafts : [];
+  const serverDrafts = savedListingDrafts(listings);
+  const serverIdsInLocalDrafts = new Set(localDrafts.map((draft) => Number(draft.savedListingId)).filter(Boolean));
+  const drafts = isDesignPreview && searchParams.get("draftPreview") === "1"
+    ? previewDrafts
+    : [...localDrafts, ...serverDrafts.filter((draft) => !serverIdsInLocalDrafts.has(Number(draft.listingId)))];
+  const serverDraftIds = new Set(serverDrafts.map((draft) => draft.listingId));
+  const listedProfiles = listings.filter((listing) => !serverDraftIds.has(listing.id));
+  const draftsReady = isDesignPreview || (!loading && !localDraftsLoading);
   const storefrontListings = listings?.filter((listing) => listing?.sellProducts === true) || [];
   const bookingListings = listings?.filter((listing) => listing?.bookingEnabled === true) || [];
   const planListings = listings?.filter((listing) => listing?.slug) || [];
@@ -267,11 +290,42 @@ export default function DashboardPage() {
           <div className="space-y-8" hidden={bookingsSelected}>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <h1 id="dashboard-title" className="font-heading text-3xl font-semibold leading-tight text-foreground-950 md:text-4xl">Dashboard</h1>
-            <Link to="/listings/submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
-              <i className="ri-add-line text-lg" aria-hidden="true" />
-              Add listing
-            </Link>
+            {!draftsReady ? (
+              <span role="status" className="text-sm text-foreground-600">Checking for drafts…</span>
+            ) : drafts.length > 1 ? (
+              <a href="#listing-drafts" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
+                <i className="ri-edit-line text-lg" aria-hidden="true" /> Resume My Listing
+              </a>
+            ) : (
+              <Link to={drafts[0]?.href || "/listings/submit"} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">
+                <i className={`${drafts.length ? "ri-edit-line" : "ri-add-line"} text-lg`} aria-hidden="true" />
+                {drafts.length ? "Resume My Listing" : "Create Your Listing"}
+              </Link>
+            )}
           </div>
+          {drafts.length > 0 && (
+            <section id="listing-drafts" className="scroll-mt-24" aria-labelledby="listing-drafts-heading">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="listing-drafts-heading" className={DASHBOARD_OVERVIEW_HEADING}>Unfinished listings</h2>
+                <Link to="/listings/submit" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-800 underline underline-offset-4">Create Your Listing</Link>
+              </div>
+              <ul className="grid gap-3 lg:grid-cols-2">
+                {drafts.map((draft) => (
+                  <li key={draft.id} className={`flex min-w-0 flex-col gap-3 p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+                    <h3 className="break-words text-base font-bold text-foreground-950">{draft.title}</h3>
+                    <div>
+                      <progress aria-label={`${draft.title} completion`} max={draft.total} value={draft.completed} className="h-2 w-full appearance-none overflow-hidden rounded-full bg-background-200 [&::-moz-progress-bar]:bg-primary-700 [&::-webkit-progress-bar]:bg-background-200 [&::-webkit-progress-value]:bg-primary-700" />
+                      <p className="mt-1 text-xs font-semibold text-foreground-700">{draft.completed} of {draft.total} steps complete</p>
+                    </div>
+                    <p className="text-sm text-foreground-600">Remaining: {draft.remaining.join(" · ")}</p>
+                    <Link to={draft.href} aria-label={`Resume ${draft.title}`} className="mt-auto inline-flex min-h-11 items-center gap-2 self-start rounded-md border border-primary-300 bg-primary-100 px-3 text-sm font-semibold text-primary-900 hover:bg-primary-200">
+                      Resume listing <i className="ri-arrow-right-line" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {!isLiveApi && !isDesignPreview && (
             <div className="mb-6 px-3.5 py-2.5 rounded-lg bg-secondary-100 border border-secondary-200 text-xs text-secondary-900 flex items-start gap-2">
               <i className="ri-flask-line mt-0.5 flex-shrink-0" />
@@ -290,20 +344,20 @@ export default function DashboardPage() {
           <section id="my-listings" className="scroll-mt-24" aria-labelledby="my-listings-heading">
             <h2 id="my-listings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Your listings</h2>
 
-          {(isDesignPreview || (!loading && !error)) && listings.length === 0 && (
+          {(isDesignPreview || (!loading && !error)) && listedProfiles.length === 0 && drafts.length === 0 && (
             <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
               <h3 className="font-body font-semibold text-foreground-950">No listings yet</h3>
               <p className="mt-1 text-sm text-foreground-600">See your listings and their publication status here.</p>
             </div>
           )}
 
-          {(isDesignPreview || (!loading && !error)) && listings.length > 0 && (
+          {(isDesignPreview || (!loading && !error)) && listedProfiles.length > 0 && (
             <div className={DASHBOARD_OVERVIEW_SURFACE}>
             <div aria-hidden="true" className={`hidden gap-3 rounded-t-[1.5rem] border-b border-background-200 bg-background-100 px-4 py-3 text-sm font-bold text-foreground-950 lg:grid ${listingColumns}`}>
               <span>Listing</span><span>Status</span><span>Location</span><span>Actions</span>
             </div>
             <ul className="divide-y divide-background-300">
-              {listings.map((item) => {
+              {listedProfiles.map((item) => {
                 const status = statusMeta[item.status] || statusMeta.draft;
                 return (
                   <li key={item.id} className={`grid gap-3 px-4 py-3 lg:items-center ${listingColumns}`}>

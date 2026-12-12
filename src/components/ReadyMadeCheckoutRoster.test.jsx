@@ -140,6 +140,14 @@ describe("ready-made checkout roster", () => {
     expect(status).toMatchObject({ requiredSocks: 10, socksQuantity: 13, extraSocks: 3, extraSocksTotal: 15, socksValid: true });
   });
 
+  it("ignores a previous sock quantity for a basketball-only order", () => {
+    const status = readyMadeExtrasStatus(
+      [{ readyMade: true, key: "basketball", uniformCategory: "basketball", qty: 10 }],
+      { fitType: "Men", socksQuantity: 15 },
+    );
+    expect(status).toMatchObject({ requiredSocks: 0, socksQuantity: 0, extraSocks: 0, extraSocksTotal: 0, socksValid: true });
+  });
+
   it("does not carry saved uniform add-ons into a cart without a ready-made uniform", () => {
     const status = readyMadeExtrasStatus(
       [{ key: "sports-bra", qty: 1, readyMade: false }],

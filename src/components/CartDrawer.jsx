@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "../hooks/useCart";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
+import { readyMadeSockDisclosure } from "../lib/readyMadeSocks";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import DominicaCheckoutNotice from "./DominicaCheckoutNotice";
 import {
   EXTRA_SOCK_PRICE,
   EMBROIDERED_LOGO_PRICE,
@@ -201,9 +203,14 @@ export default function CartDrawer() {
                       )}
                       {item.readyMade && (
                         <p className="mt-2 text-[10px] font-semibold text-primary-700">
-                          {item.uniformCategory || "Uniform"} minimum: {item.minimumOrderQuantity} units
+                          {item.uniformCategory || "Uniform"} minimum: {item.minimumOrderQuantity} kits
                         </p>
                       )}
+                      {item.readyMade && item.uniformKitContents && <p className="mt-1 text-xs text-foreground-600">{item.uniformKitContents}</p>}
+                      {item.readyMade && (item.uniformKitContents || item.uniformSocksIncluded != null) && (
+                        <p className="mt-1 text-xs text-foreground-600">{readyMadeSockDisclosure(item)}</p>
+                      )}
+                      {item.readyMade && item.productionTimeline && <p className="mt-1 text-xs text-foreground-600">{item.productionTimeline}</p>}
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                         <div
                           className="inline-flex h-[46px] items-center rounded-lg border border-background-300 bg-background-50 sm:h-9"
@@ -271,6 +278,7 @@ export default function CartDrawer() {
                   <span className="font-semibold text-foreground-950">{formatUsd(total)}</span>
                 </div>
                 <p className="mb-3 text-center text-[11px] text-foreground-500">{getCurrencyDisclosure()}</p>
+                <DominicaCheckoutNotice items={items} className="mb-3" />
                 <button
                   type="button"
                   onClick={goToCheckout}

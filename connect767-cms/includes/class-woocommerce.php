@@ -28,6 +28,9 @@ class C767_WooCommerce
     const READY_MADE_CATEGORY_SLUG = 'ready-made-designs';
     const READY_MADE_META = '_c767_ready_made';
     const UNIFORM_CATEGORY_META = '_c767_uniform_category';
+    const UNIFORM_KIT_CONTENTS_META = '_c767_uniform_kit_contents';
+    const UNIFORM_SOCKS_INCLUDED_META = '_c767_uniform_socks_included';
+    const PRODUCTION_TIMELINE_META = '_c767_production_timeline';
     const STORE_AVAILABILITY_META = '_c767_store_availability';
     const SHOP_CACHE_VERSION_OPTION = 'c767_shop_cache_version';
     const SHOP_CACHE_TTL = 300;
@@ -371,6 +374,23 @@ class C767_WooCommerce
             'desc_tip' => true,
             'options' => self::uniform_category_options(),
         ]);
+        woocommerce_wp_text_input([
+            'id' => self::UNIFORM_KIT_CONTENTS_META,
+            'label' => 'Uniform kit contents',
+            'description' => 'Enter only the confirmed garments included with this kit.',
+            'desc_tip' => true,
+        ]);
+        woocommerce_wp_select([
+            'id' => self::UNIFORM_SOCKS_INCLUDED_META,
+            'label' => 'Socks included',
+            'options' => ['' => 'Not confirmed', 'yes' => 'Included', 'no' => 'Not included'],
+        ]);
+        woocommerce_wp_text_input([
+            'id' => self::PRODUCTION_TIMELINE_META,
+            'label' => 'Production timeline',
+            'description' => 'Enter the confirmed production time for this ready-made design, excluding shipping time.',
+            'desc_tip' => true,
+        ]);
         echo '</div>';
     }
 
@@ -398,6 +418,15 @@ class C767_WooCommerce
         update_post_meta($product_id, self::READY_MADE_META, $ready_made);
         update_post_meta($product_id, self::UNIFORM_CATEGORY_META, $ready_made === 'yes' ? $category : '');
         update_post_meta($product_id, self::STORE_AVAILABILITY_META, $store_availability);
+        foreach ([self::UNIFORM_KIT_CONTENTS_META, self::PRODUCTION_TIMELINE_META] as $field) {
+            if (isset($_POST[$field]) && is_string($_POST[$field])) {
+                update_post_meta($product_id, $field, sanitize_text_field(wp_unslash($_POST[$field])));
+            }
+        }
+        if (isset($_POST[self::UNIFORM_SOCKS_INCLUDED_META]) && is_string($_POST[self::UNIFORM_SOCKS_INCLUDED_META])) {
+            $socks = wp_unslash($_POST[self::UNIFORM_SOCKS_INCLUDED_META]);
+            update_post_meta($product_id, self::UNIFORM_SOCKS_INCLUDED_META, in_array($socks, ['yes', 'no'], true) ? $socks : '');
+        }
 
         $term = term_exists(self::READY_MADE_CATEGORY_SLUG, 'product_cat');
         if (!$term && $ready_made === 'yes') {
@@ -457,6 +486,17 @@ class C767_WooCommerce
     private static function ready_made_uniform_category($product)
     {
         return sanitize_key((string) get_post_meta(self::product_meta_id($product), self::UNIFORM_CATEGORY_META, true));
+    }
+
+    private static function uniform_catalog_details($product)
+    {
+        $id = self::product_meta_id($product);
+        $socks = get_post_meta($id, self::UNIFORM_SOCKS_INCLUDED_META, true);
+        return [
+            'uniform_kit_contents' => sanitize_text_field((string) get_post_meta($id, self::UNIFORM_KIT_CONTENTS_META, true)),
+            'uniform_socks_included' => in_array($socks, ['yes', 'no'], true) ? $socks === 'yes' : null,
+            'production_timeline' => sanitize_text_field((string) get_post_meta($id, self::PRODUCTION_TIMELINE_META, true)),
+        ];
     }
 
     /**
@@ -884,6 +924,9 @@ class C767_WooCommerce
             'minimum_order_quantity' => self::minimum_order_quantity_for_category(self::ready_made_uniform_category($product)),
             'store_availability' => self::store_availability_for_product($product),
         ];
+        if ($result['ready_made']) {
+            $result += self::uniform_catalog_details($product);
+        }
 
         // Real size/color (etc.) support — previously this endpoint only
         // ever returned simple-product data, so a "T-Shirt" configured in
@@ -914,11 +957,13 @@ class C767_WooCommerce
                     'name' => wc_attribute_label($attribute->get_name()),
                     'options' => $options,
                 ];
-            }, array_values($product->get_attributes()));
+            }, array_values(array_filter($product->get_attributes(), static function ($attribute) {
+                return $attribute->get_variation();
+            })));
 
             $result['variations'] = array_map(function ($variation_id) use ($color_image_map) {
                 $variation = wc_get_product($variation_id);
-                if (!$variation) {
+                if (!$variation || $variation->get_status() !== 'publish') {
                     return null;
                 }
                 // A variation may manage its own stock (the normal setup for
@@ -926,15 +971,7 @@ class C767_WooCommerce
                 // parent. Always expose the effective stock owner so the
                 // storefront can prevent the cart from exceeding what
                 // WooCommerce will accept at checkout.
-                $stock_owner_id = method_exists($variation, 'get_stock_managed_by_id')
-                    ? (int) $variation->get_stock_managed_by_id()
-                    : (int) $variation->get_id();
-                $stock_owner = $stock_owner_id === (int) $variation->get_id()
-                    ? $variation
-                    : wc_get_product($stock_owner_id);
-                if (!$stock_owner) {
-                    $stock_owner = $variation;
-                }
+                $stock_owner = self::product_stock_owner($variation);
                 // `get_image_id()` in view context inherits the parent product's
                 // thumbnail when the variation itself has no image. That made
                 // every color report the exact same URL. Prefer a genuinely
@@ -959,7 +996,7 @@ class C767_WooCommerce
                     'stock_status' => $variation->get_stock_status(),
                     'stock_quantity' => $stock_owner->get_stock_quantity(),
                     'backorders_allowed' => $stock_owner->backorders_allowed(),
-                    'purchasable' => $variation->is_purchasable(),
+                    'purchasable' => $variation->is_purchasable() && $variation->variation_is_active(),
                     'needs_shipping' => (bool) $variation->needs_shipping(),
                     'image' => $variation_image_id ? wp_get_attachment_url($variation_image_id) : null,
                 ];
@@ -1151,33 +1188,26 @@ class C767_WooCommerce
         }
 
         $address = self::sanitize_shipping_address($shipping, false);
-        $cart_products = [];
-        foreach ($items as $item) {
-            $slug = sanitize_title((string) ($item['slug'] ?? ''));
-            $qty = max(1, (int) ($item['qty'] ?? 1));
-            $variation_id = (int) ($item['variationId'] ?? 0);
-            $product = $variation_id ? wc_get_product($variation_id) : null;
-            if (!$product || !$product->is_type('variation') || !$product->is_purchasable()) {
-                $product_id = self::product_id_from_slug($slug);
-                $product = $product_id ? wc_get_product($product_id) : null;
-            }
-            if (!$product || !$product->is_purchasable()) {
-                continue;
-            }
+        $cart_products = self::checkout_products($items);
+        if (is_wp_error($cart_products)) {
+            return $cart_products;
+        }
+        $stock_quantities = [];
+        foreach ($cart_products as [$product, $qty]) {
             if (!$customer_id && self::is_ready_made_product($product)) {
                 return self::ready_made_account_error();
             }
-            $cart_products[] = [$product, $qty];
-        }
-
-        if (!$cart_products) {
-            return new WP_Error('c767_no_valid_items', 'None of the cart items matched a real product.', ['status' => 400]);
-        }
-        foreach ($cart_products as [$product, $qty]) {
             if (!self::product_is_available_in_market($product, $address['country'])) {
                 return new WP_Error('c767_product_store_unavailable', sprintf('%s is not available in the selected store.', $product->get_name()), ['status' => 409]);
             }
             $stock_check = self::validate_requested_stock($product, $qty);
+            if (is_wp_error($stock_check)) {
+                return $stock_check;
+            }
+            $stock_owner = self::product_stock_owner($product);
+            $stock_id = $stock_owner->get_id();
+            $stock_quantities[$stock_id] = ($stock_quantities[$stock_id] ?? 0) + $qty;
+            $stock_check = self::validate_requested_stock($stock_owner, $stock_quantities[$stock_id]);
             if (is_wp_error($stock_check)) {
                 return $stock_check;
             }
@@ -1435,20 +1465,16 @@ class C767_WooCommerce
             return new WP_Error('c767_coupon_required', 'Enter a coupon or discount code.', ['status' => 400]);
         }
 
+        $products = self::checkout_products((array) $request->get_param('items'));
+        if (is_wp_error($products)) {
+            return $products;
+        }
         $order = wc_create_order();
         if (is_wp_error($order)) {
             return new WP_Error('c767_coupon_check_failed', $order->get_error_message(), ['status' => 400]);
         }
-        foreach ((array) $request->get_param('items') as $item) {
-            $slug = sanitize_title((string) ($item['slug'] ?? ''));
-            $qty = max(1, (int) ($item['qty'] ?? 1));
-            $variation_id = (int) ($item['variationId'] ?? 0);
-            $product = $variation_id ? wc_get_product($variation_id) : null;
-            if (!$product || !$product->is_type('variation') || !$product->is_purchasable()) {
-                $product_id = self::product_id_from_slug($slug);
-                $product = $product_id ? wc_get_product($product_id) : null;
-            }
-            if ($product && $product->is_purchasable()) $order->add_product($product, $qty);
+        foreach ($products as [$product, $qty]) {
+            $order->add_product($product, $qty);
         }
         if (count($order->get_items()) === 0) {
             $order->delete(true);
@@ -1473,6 +1499,56 @@ class C767_WooCommerce
         ];
         $order->delete(true);
         return rest_ensure_response($response);
+    }
+
+    private static function checkout_products(array $items)
+    {
+        if (!$items) {
+            return new WP_Error('c767_empty_cart', 'Cart is empty.', ['status' => 400]);
+        }
+
+        $products = [];
+        foreach ($items as $item) {
+            if (!is_array($item) || !is_string($item['slug'] ?? null)) {
+                return new WP_Error('c767_invalid_cart_item', 'Refresh your cart and try again.', ['status' => 400]);
+            }
+            $slug = sanitize_title($item['slug']);
+            $qty = filter_var($item['qty'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            $variation_id = filter_var($item['variationId'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($qty === false || $variation_id === false) {
+                return new WP_Error('c767_invalid_cart_item', 'Check your cart quantities and selected options.', ['status' => 400]);
+            }
+            $product_id = self::product_id_from_slug($slug);
+            $product = $product_id ? wc_get_product($product_id) : null;
+            if (!$product || $product->get_status() !== 'publish') {
+                return new WP_Error('c767_unavailable_cart_product', 'A product in your cart is no longer available. Refresh your cart.', ['status' => 409]);
+            }
+
+            if ($product->is_type('variable')) {
+                $variation = $variation_id ? wc_get_product($variation_id) : null;
+                if (!$variation || !$variation->is_type('variation')
+                    || (int) $variation->get_parent_id() !== (int) $product_id
+                    || $variation->get_status() !== 'publish' || !$variation->variation_is_active()
+                ) {
+                    return new WP_Error('c767_invalid_variation', sprintf('Choose an available option for %s.', $product->get_name()), ['status' => 409]);
+                }
+                $product = $variation;
+            } elseif ($variation_id) {
+                return new WP_Error('c767_invalid_variation', sprintf('Check the selected options for %s.', $product->get_name()), ['status' => 409]);
+            }
+
+            if (!$product->is_purchasable()) {
+                return new WP_Error('c767_unavailable_cart_product', sprintf('%s is no longer available for purchase.', $product->get_name()), ['status' => 409]);
+            }
+            $products[] = [$product, $qty];
+        }
+        return $products;
+    }
+
+    private static function product_stock_owner($product)
+    {
+        $stock_id = method_exists($product, 'get_stock_managed_by_id') ? (int) $product->get_stock_managed_by_id() : (int) $product->get_id();
+        return $stock_id === (int) $product->get_id() ? $product : (wc_get_product($stock_id) ?: $product);
     }
 
     /**
@@ -1968,6 +2044,11 @@ class C767_WooCommerce
                     return self::ready_made_account_error();
                 }
             }
+        }
+
+        $minimum_check = self::validate_ready_made_order_minimums($order);
+        if (is_wp_error($minimum_check)) {
+            return $minimum_check;
         }
 
         $address = $order->get_address('shipping');

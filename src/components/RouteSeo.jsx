@@ -23,6 +23,11 @@ const PRIVATE_ROUTE_META = {
     description: "Create your Connect767 account, choose a listing plan and add your business or professional profile.",
     label: "Create Account & Listing",
   },
+  "/auth/register/buyer": {
+    title: "Create a Buyer Account | Connect767",
+    description: "Create a Connect767 buyer account to save your team roster and continue checkout.",
+    label: "Create Buyer Account",
+  },
   "/auth/forgot-password": {
     title: "Reset Your Password | Connect767",
     description: "Request a secure password reset for your Connect767 account.",

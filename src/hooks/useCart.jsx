@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getAccountState, updateAccountState } from "../data/repository";
 import { getStoredToken } from "../lib/apiClient";
+import { isShopCheckoutReturn, pendingCheckoutReturn } from "../lib/authReturnPath";
+import useReadyMadeRosterDraft from "./useReadyMadeRosterDraft";
 
 /**
  * Cart state used to live entirely inside ShopPage.jsx's own useState —
@@ -18,8 +20,6 @@ import { getStoredToken } from "../lib/apiClient";
  */
 const CartContext = createContext(null);
 const STORAGE_KEY = "c767_cart_items";
-const READY_MADE_ROSTER_STORAGE_KEY = "c767_ready_made_roster";
-const READY_MADE_EXTRAS_STORAGE_KEY = "c767_ready_made_extras";
 
 function lineKey(slug, variationId) {
   return variationId ? `${slug}::${variationId}` : slug;
@@ -43,56 +43,45 @@ function loadPersistedItems() {
   }
 }
 
-function loadPersistedRoster() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(READY_MADE_ROSTER_STORAGE_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadPersistedExtras() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(READY_MADE_EXTRAS_STORAGE_KEY) || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 export function CartProvider({ children }) {
   const [items, setItems] = useState(loadPersistedItems);
   const itemsRef = useRef(items);
   const [isOpen, setIsOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
   const [accountReady, setAccountReady] = useState(false);
-  const [readyMadeRoster, setReadyMadeRoster] = useState(loadPersistedRoster);
-  const [readyMadeExtras, setReadyMadeExtras] = useState(loadPersistedExtras);
+  const rosterDraft = useReadyMadeRosterDraft(items.some((item) => item.readyMade));
 
   useEffect(() => {
     let active = true;
+    let attempt = 0;
     const hydrate = async () => {
+      const currentAttempt = ++attempt;
       setAccountReady(false);
       if (!getStoredToken()) {
         if (active) setAccountReady(true);
         return;
       }
+      const redirect = new URLSearchParams(window.location.search).get("redirect") || pendingCheckoutReturn();
+      const resumingCheckout = window.location.pathname === "/checkout" || isShopCheckoutReturn(redirect);
       try {
         const state = await getAccountState();
-        if (!active) return;
+        if (!active || currentAttempt !== attempt) return;
         const merged = [...(state?.cartItems || [])];
         itemsRef.current.forEach((item) => {
           const index = merged.findIndex((candidate) => candidate.key === item.key);
           if (index === -1) merged.push(item);
-          else merged[index] = { ...merged[index], ...item, qty: Math.max(merged[index].qty || 1, item.qty || 1) };
+          else merged[index] = {
+            ...merged[index],
+            ...item,
+            qty: resumingCheckout ? item.qty : Math.max(merged[index].qty || 1, item.qty || 1),
+          };
         });
         itemsRef.current = merged;
         setItems(merged);
       } catch {
         // Local cart remains fully usable while the CMS endpoint rolls out.
       } finally {
-        if (active) setAccountReady(true);
+        if (active && currentAttempt === attempt) setAccountReady(true);
       }
     };
     hydrate();
@@ -112,22 +101,6 @@ export function CartProvider({ children }) {
          that case, same as before this fix, not worse */
     }
   }, [items]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(READY_MADE_ROSTER_STORAGE_KEY, JSON.stringify(readyMadeRoster));
-    } catch {
-      // Checkout remains usable when browser storage is unavailable.
-    }
-  }, [readyMadeRoster]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(READY_MADE_EXTRAS_STORAGE_KEY, JSON.stringify(readyMadeExtras));
-    } catch {
-      // Checkout remains usable when browser storage is unavailable.
-    }
-  }, [readyMadeExtras]);
 
   useEffect(() => {
     if (!accountReady || !getStoredToken()) return undefined;
@@ -175,9 +148,14 @@ export function CartProvider({ children }) {
                 ...item,
                 qty: item.qty + quantityToAdd,
                 needsShipping,
+                storeAvailability: product.storeAvailability || item.storeAvailability,
                 productImage: product.image || item.productImage || item.image,
                 variationName: product.variationName || item.variationName || "",
                 variationOptions: product.variationOptions || item.variationOptions || [],
+                minimumOrderQuantity,
+                uniformKitContents: product.uniformKitContents || item.uniformKitContents || "",
+                uniformSocksIncluded: product.uniformSocksIncluded ?? item.uniformSocksIncluded ?? null,
+                productionTimeline: product.productionTimeline || item.productionTimeline || "",
               }
             : item
         )
@@ -197,9 +175,13 @@ export function CartProvider({ children }) {
             stockQuantity,
             backordersAllowed: stockSource?.backordersAllowed === true,
             needsShipping,
+            storeAvailability: product.storeAvailability,
             readyMade: Boolean(product.readyMade),
             uniformCategory: product.uniformCategory || "",
             minimumOrderQuantity,
+            uniformKitContents: product.uniformKitContents || "",
+            uniformSocksIncluded: product.uniformSocksIncluded ?? null,
+            productionTimeline: product.productionTimeline || "",
             qty: quantityToAdd,
           },
         ];
@@ -302,19 +284,20 @@ export function CartProvider({ children }) {
   };
 
   const removeItem = (key) => {
+    const removed = itemsRef.current.find((item) => item.key === key);
     const nextItems = itemsRef.current.filter((item) => item.key !== key);
     itemsRef.current = nextItems;
     setItems(nextItems);
-    if (!nextItems.some((item) => item.readyMade)) {
-      setReadyMadeRoster([]);
-      setReadyMadeExtras({});
+    if (removed?.readyMade && !nextItems.some((item) => item.readyMade)) {
+      rosterDraft.clear();
+    } else if (removed?.readyMade) {
+      rosterDraft.setRoster((rows) => rows.filter((row) => row.productKey !== key));
     }
   };
   const clearCart = () => {
     itemsRef.current = [];
     setItems([]);
-    setReadyMadeRoster([]);
-    setReadyMadeExtras({});
+    rosterDraft.clear();
   };
 
   const count = useMemo(() => items.reduce((sum, item) => sum + item.qty, 0), [items]);
@@ -329,10 +312,15 @@ export function CartProvider({ children }) {
     changeVariation,
     removeItem,
     clearCart,
-    readyMadeRoster,
-    setReadyMadeRoster,
-    readyMadeExtras,
-    setReadyMadeExtras,
+    readyMadeRoster: rosterDraft.roster,
+    setReadyMadeRoster: rosterDraft.setRoster,
+    readyMadeExtras: rosterDraft.extras,
+    setReadyMadeExtras: rosterDraft.setExtras,
+    readyMadeDraftEntry: rosterDraft.entry,
+    setReadyMadeDraftEntry: rosterDraft.setEntry,
+    rosterDraftReady: rosterDraft.ready,
+    rosterDraftSaving: rosterDraft.saving,
+    rosterDraftStorageAvailable: rosterDraft.storageAvailable,
     stockNotice,
     clearStockNotice: () => setStockNotice(null),
   };

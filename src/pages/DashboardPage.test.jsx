@@ -57,6 +57,33 @@ beforeEach(() => {
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
+it("offers creation when no draft exists and direct payment resume when there is one unfinished listing", async () => {
+  vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.test" });
+  const empty = render(<MemoryRouter initialEntries={["/dashboard"]}><DashboardPage /></MemoryRouter>);
+  await screen.findByText("No listings yet");
+  expect(screen.getByRole("link", { name: "Create Your Listing" })).toHaveAttribute("href", "/listings/submit");
+  empty.unmount();
+
+  vi.mocked(getMyListings).mockResolvedValue([{ id: 21, title: "Garden Studio", status: "draft", draftStage: "payment" }]);
+  render(<MemoryRouter initialEntries={["/dashboard"]}><DashboardPage /></MemoryRouter>);
+  const resume = await screen.findByRole("link", { name: "Resume My Listing" });
+  expect(resume).toHaveAttribute("href", "/listings/submit?savedDraft=21");
+  expect(screen.getByText("4 of 5 steps complete")).toBeVisible();
+  expect(screen.getByText("Remaining: Classified payment")).toBeVisible();
+});
+
+it("lets the owner choose which unfinished listing to resume", async () => {
+  vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.test" });
+  vi.mocked(getMyListings).mockResolvedValue([
+    { id: 21, title: "Garden Studio", status: "draft", draftStage: "payment" },
+    { id: 22, title: "Market Co-op", status: "pending", draftStage: "contact" },
+  ]);
+  render(<MemoryRouter initialEntries={["/dashboard"]}><DashboardPage /></MemoryRouter>);
+  expect(await screen.findByRole("link", { name: "Resume My Listing" })).toHaveAttribute("href", "#listing-drafts");
+  expect(screen.getByRole("link", { name: "Resume Garden Studio" })).toHaveAttribute("href", "/listings/submit?savedDraft=21");
+  expect(screen.getByRole("link", { name: "Resume Market Co-op" })).toHaveAttribute("href", "/listings/submit?savedDraft=22");
+});
+
 it("keeps booking tools visible under every dashboard section and provides a dedicated Bookings view", async () => {
   render(
     <MemoryRouter initialEntries={["/dashboard?designPreview=1&bookingPreview=1"]}>

@@ -114,6 +114,15 @@ export function matchVariation(variations = [], selections = {}) {
   return variations.find((variation) => variationMatchesSelections(variation, selections));
 }
 
+export function canPurchaseStock(item) {
+  return Boolean(item && item.purchasable !== false && item.inStock !== false
+    && (item.backordersAllowed === true || !Number.isFinite(item.stockQuantity) || item.stockQuantity > 0));
+}
+
+export function onBackorder(item) {
+  return item?.stockStatus === "onbackorder" || (item?.backordersAllowed === true && item.stockQuantity === 0);
+}
+
 export function isVariationOptionAvailable(
   variations = [],
   selections = {},
@@ -124,8 +133,7 @@ export function isVariationOptionAvailable(
 
   return variations.some(
     (variation) =>
-      variation.purchasable !== false &&
-      variation.inStock !== false &&
+      canPurchaseStock(variation) &&
       variationMatchesSelections(variation, nextSelections)
   );
 }

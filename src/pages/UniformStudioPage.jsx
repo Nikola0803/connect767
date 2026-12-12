@@ -3234,7 +3234,7 @@ export function ReviewOrderTool({
 }) {
   const { isAuthenticated } = useAuth();
   const accountToken = isAuthenticated ? getStoredToken() : null;
-  const signInHref = authRedirectHref("login", returnPath);
+  const signInHref = authRedirectHref("login", returnPath, { buyer: true });
   const categoryPricing = uniformPricingFor(activeSport);
   const unitCount = rosterUnitCount(roster);
   const sleeveSurcharge = mixedSleeveSurcharge(sleeve, roster);
@@ -3542,7 +3542,7 @@ export function ReviewOrderTool({
           <p className="mt-1 text-xs leading-relaxed">You can review your design and delivery totals here. Sign in or create an account to complete your custom uniform order.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button to={signInHref} variant="primary" size="sm">Sign In</Button>
-            <Button to={authRedirectHref("register", returnPath)} variant="secondary" size="sm">Create Account</Button>
+            <Button to={authRedirectHref("register", returnPath, { buyer: true })} variant="secondary" size="sm">Create Account</Button>
           </div>
         </div>
       )}

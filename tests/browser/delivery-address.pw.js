@@ -114,14 +114,18 @@ test("guest Shop checkout confirms a Dominica delivery without a postal code bef
   const addressReview = main.getByRole("region", { name: "Review delivery address" });
   const payment = main.getByRole("button", { name: "Continue to payment" });
   const confirm = main.getByRole("button", { name: "Confirm delivery address" });
-  const pickup = main.getByRole("button", { name: "Choose Local Pickup & Pay in Dominica" });
+  const delivery = main.getByRole("radio", { name: "Delivery", exact: true });
+  const pickup = main.getByRole("radio", { name: "Local pickup in Dominica" });
+  const localPayment = main.getByRole("button", { name: "Reserve order and pay in person" });
   const map = main.getByRole("link", { name: "Open in Google Maps" });
 
   await expect(addressReview).toBeVisible();
   await expect(addressReview.getByText("Unit 7", { exact: true })).toBeVisible();
   await expect(main.getByText("Needs review", { exact: true })).toBeVisible();
   await expect(payment).toBeDisabled();
+  await expect(delivery).toBeChecked();
   await expect(pickup).toBeEnabled();
+  await expect(localPayment).toBeHidden();
   await expect(confirm).toBeEnabled();
   expect(cardRequests).toHaveLength(0);
   const mapUrl = new URL(await map.getAttribute("href"));
@@ -132,6 +136,18 @@ test("guest Shop checkout confirms a Dominica delivery without a postal code bef
   await expectReflow(page, "Dominica delivery confirmation");
   await addressReview.scrollIntoViewIfNeeded();
   await capture(page, testInfo, "checkout-delivery-review");
+
+  await pickup.check();
+  await expect(localPayment).toBeEnabled();
+  await expect(addressReview).toBeHidden();
+  await expect(payment).toBeHidden();
+  await expectReflow(page, "Dominica pickup choices");
+  await main.getByRole("group", { name: "Fulfillment" }).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await capture(page, testInfo, "checkout-dominica-pickup-options");
+  await delivery.check();
+  await expect(localPayment).toBeHidden();
+  await expect(addressReview).toBeVisible();
+  await expect(payment).toBeDisabled();
 
   await confirm.click();
   await expect(main.getByText("Customer confirmed", { exact: true })).toBeVisible();
@@ -279,7 +295,7 @@ for (const [cartType, items] of [
     const accountNotice = main.getByRole("alert").filter({ hasText: "Account required" });
     await expect(accountNotice).toBeVisible();
     await expect(accountNotice.getByRole("link", { name: "Sign In", exact: true })).toHaveAttribute("href", `/auth/login${returnQuery}`);
-    await expect(accountNotice.getByRole("link", { name: "Create Account", exact: true })).toHaveAttribute("href", `/auth/register${returnQuery}`);
+    await expect(accountNotice.getByRole("link", { name: "Create Account", exact: true })).toHaveAttribute("href", `/auth/register/buyer${returnQuery}`);
     await expect(main.getByText("Guest checkout", { exact: true })).toHaveCount(0);
     await expect(main.getByRole("button", { name: "Continue as Guest", exact: true })).toHaveCount(0);
 
@@ -287,6 +303,7 @@ for (const [cartType, items] of [
     await page.locator("#shipping-address-1").fill("12 Test Street");
     await page.locator("#shipping-city").fill("Roseau");
     await expect(main.getByRole("button", { name: "Continue to payment" })).toBeDisabled();
-    await expect(main.getByRole("button", { name: "Choose Local Pickup & Pay in Dominica" })).toBeDisabled();
+    await main.getByRole("radio", { name: "Local pickup in Dominica" }).check();
+    await expect(main.getByRole("button", { name: "Reserve order and pay in person" })).toBeDisabled();
   });
 }
