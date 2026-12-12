@@ -48,5 +48,6 @@ export const config = {
   },
 };
 
-// True once a real backend is configured; false means "use local fixtures."
-export const isLiveApi = Boolean(config.wpBaseUrl);
+// Production always has a backend URL. Make that explicit so production
+// bundles can omit demo fixtures while local previews can still use them.
+export const isLiveApi = import.meta.env.PROD || Boolean(config.wpBaseUrl);
