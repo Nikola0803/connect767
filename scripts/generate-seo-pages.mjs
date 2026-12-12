@@ -28,7 +28,8 @@ const retryableFetchErrors = new Set([
   "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
 ]);
 const privateRoutes = [
-  "/auth/login", "/auth/register", "/auth/forgot-password", "/auth/reset-password",
+  "/auth/login", "/auth/register", "/auth/register/buyer",
+  "/auth/forgot-password", "/auth/reset-password",
   "/checkout", "/checkout/thank-you", "/dashboard", "/my-bookings", "/messages", "/saved",
   "/shop/customize", "/design-studio",
 ];
