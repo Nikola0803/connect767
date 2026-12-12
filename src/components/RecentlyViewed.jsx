@@ -1,6 +1,26 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
+import DefaultListingCover from "./ui/DefaultListingCover";
+
+function ListingThumbnail({ image, title }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!image || failed) {
+    return <DefaultListingCover title={title} compact />;
+  }
+
+  return (
+    <img
+      src={image}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+    />
+  );
+}
 
 export default function RecentlyViewed() {
   const [items, setItems] = useState(() => getRecentlyViewed().slice(0, 4));
@@ -34,8 +54,14 @@ export default function RecentlyViewed() {
               to={item.type === "product" ? `/shop/${item.slug}` : `/listings/${item.slug}`}
               className="group overflow-hidden rounded-2xl border border-background-200 bg-background-50 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
             >
-              <div className="aspect-[4/3] overflow-hidden bg-background-100">
-                {item.image ? <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" /> : null}
+              <div className="relative aspect-[4/3] overflow-hidden bg-background-100" aria-hidden="true">
+                {item.type === "listing" ? (
+                  <div className="absolute inset-0">
+                    <ListingThumbnail key={item.image} image={item.image} title={item.title} />
+                  </div>
+                ) : item.image ? (
+                  <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+                ) : null}
               </div>
               <div className="p-3">
                 <p className="truncate text-sm font-semibold text-foreground-950">{item.title}</p>
