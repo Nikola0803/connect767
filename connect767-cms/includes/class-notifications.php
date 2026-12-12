@@ -27,8 +27,9 @@ class C767_Notifications
     /** Avoid duplicate approval emails when the review screen and the status transition fire together. */
     private static $approved_notifications_sent = [];
 
-    /** Per-message sender override used for directory account and listing mail. */
+    /** Sender overrides scoped to a single branded email. */
     private static $mail_from_override = '';
+    private static $mail_from_name_override = '';
 
     public static function init()
     {
@@ -76,7 +77,7 @@ class C767_Notifications
 
     public static function mail_from_name()
     {
-        return 'Connect767';
+        return self::$mail_from_name_override ?: 'Connect767';
     }
 
     private static function site_name()
@@ -356,10 +357,9 @@ class C767_Notifications
         error_log('Connect767 mail handoff failed: ' . sanitize_text_field($message));
     }
 
-    /** Send directory notifications through the dedicated verified Brevo identity. */
+    /** Send branded notifications through the dedicated verified Brevo address. */
     private static function send_directory_mail($to, $subject, $body, $headers = [], $args = [])
     {
-        self::$mail_from_override = self::directory_mail_from();
         $body = self::branded_email_html($body, $subject, $args);
         $headers = self::html_email_headers($headers);
         $has_reply_to = false;
@@ -376,10 +376,15 @@ class C767_Notifications
         $attachments = array_values(array_filter((array) ($args['attachments'] ?? []), function ($path) {
             return is_string($path) && is_readable($path);
         }));
+        $previous_from = self::$mail_from_override;
+        $previous_from_name = self::$mail_from_name_override;
+        self::$mail_from_override = self::directory_mail_from();
+        self::$mail_from_name_override = $args['from_name'] ?? '';
         try {
             return wp_mail($to, $subject, $body, $headers, $attachments);
         } finally {
-            self::$mail_from_override = '';
+            self::$mail_from_override = $previous_from;
+            self::$mail_from_name_override = $previous_from_name;
         }
     }
 
@@ -911,20 +916,31 @@ class C767_Notifications
 
         // Welcome email to the new user.
         $is_business = $account_type === 'business';
-        $subject = sprintf('Welcome to %s!', self::site_name());
-        $body = $is_business
-            ? sprintf(
+        $name = $user->display_name ?: $user->user_login;
+        $mail_args = [];
+        if ($is_business) {
+            $subject = sprintf('Welcome to %s!', self::site_name());
+            $body = sprintf(
                 "Hi %s,\n\nYour Connect767 account is ready. You can add your first listing here:\n%s\n\nManage everything (listings, bookings, orders) from your dashboard:\n%s\n\nThanks for joining us.",
-                $user->display_name ?: $user->user_login,
+                $name,
                 self::frontend_url('/listings/submit'),
                 self::frontend_url('/dashboard')
-            )
-            : sprintf(
-                "Hi %s,\n\nYour Connect767 account is ready. Browse the directory here:\n%s\n\nThanks for joining us.",
-                $user->display_name ?: $user->user_login,
-                self::frontend_url('/listings')
             );
-        if (!self::send_directory_mail($user->user_email, $subject, $body)) {
+        } else {
+            $subject = 'Your Connect767 Buyers Account is ready';
+            $body = sprintf(
+                "Hi %s,\n\nYour Connect767 Buyers Account is ready. Use it to shop for uniforms and merchandise, then track your orders from your account.\n\nThanks for joining us.",
+                $name
+            );
+            $mail_args = [
+                'heading' => 'Welcome to your Buyers Account',
+                'preheader' => 'Shop Connect767 and track your uniform and merchandise orders.',
+                'cta_url' => self::frontend_url('/shop'),
+                'cta_label' => 'Go to the Shop',
+                'from_name' => 'Connect767 Shop',
+            ];
+        }
+        if (!self::send_directory_mail($user->user_email, $subject, $body, [], $mail_args)) {
             error_log('Connect767 welcome email could not be sent for user ' . $user_id . '.');
         }
 

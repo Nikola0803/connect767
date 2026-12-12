@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.6 =
+* Give Buyers Account registrations a Shop welcome email with a buyer-specific subject, greeting, and Shop link.
+
 = 2.17.5 =
 * Allow a custom maximum meeting length in whole minutes up to 24 hours. Customers can choose the exact maximum or the regular 15-minute increments.
 
