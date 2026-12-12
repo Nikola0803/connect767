@@ -11,7 +11,7 @@ import RouteSeo from "./components/RouteSeo";
 import ListingOnboardingGate from "./components/ListingOnboardingGate";
 import MarketingAnalytics from "./components/MarketingAnalytics";
 import RequiredFieldValidation from "./components/RequiredFieldValidation";
-import { isShopCheckoutReturn } from "./lib/authReturnPath";
+import { isBuyerReturn } from "./lib/authReturnPath";
 
 const initialHomePageModule = window.location.pathname === "/" ? import("./pages/HomePage") : null;
 const HomePage = lazy(() => initialHomePageModule || import("./pages/HomePage"));
@@ -68,7 +68,7 @@ function CartDrawerGate() {
 
 function RegistrationRoute() {
   const { search } = useLocation();
-  return isShopCheckoutReturn(new URLSearchParams(search).get("redirect")) ? <AuthPage /> : <AddListingPage />;
+  return isBuyerReturn(new URLSearchParams(search).get("redirect")) ? <AuthPage /> : <AddListingPage />;
 }
 
 function Chrome({ children }) {

@@ -154,6 +154,16 @@ test("an email verification handoff retains the checkout link without starting a
   expect(mutations).toEqual([]);
 });
 
+test("a studio registration link opens the buyer signup form", async ({ page }) => {
+  const studioPath = "/uniforms?sport=soccer";
+  const main = await openRoute(page, mockCmsUrl + "/auth/register?redirect=" + encodeURIComponent(studioPath), "Create your buyer account");
+  await expect(main.getByLabel("Full name")).toBeVisible();
+  await expect(main.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
+    "href",
+    "/auth/login?redirect=%2Funiforms%3Fsport%3Dsoccer&buyer=1",
+  );
+});
+
 test("directory signup still reaches business listing plan selection", async ({ page }) => {
   await mockCms(page, { "GET /wp/v2/listing_category": [] });
   await openRoute(page, mockCmsUrl + "/auth/register");

@@ -13,7 +13,6 @@ import {
   authRedirectHref,
   clearPendingCheckout,
   isBuyerReturn,
-  isShopCheckoutReturn,
   pendingCheckoutReturn,
   rememberPendingCheckout,
   safeAuthReturnPath,
@@ -28,8 +27,7 @@ export default function AuthPage() {
   const location = useLocation();
   const [tab, setTab] = useState(location.pathname.endsWith("/login") ? "login" : "register");
   const redirect = requestedRedirect(location) || (tab === "login" ? pendingCheckoutReturn() : "");
-  const buyer = location.pathname === "/auth/register/buyer" || isShopCheckoutReturn(redirect)
-    || (new URLSearchParams(location.search).get("buyer") === "1" && isBuyerReturn(redirect));
+  const buyer = location.pathname === "/auth/register/buyer" || isBuyerReturn(redirect);
   const loginPath = authRedirectHref("login", redirect, { buyer });
   const registerPath = buyer && !redirect ? "/auth/register/buyer" : authRedirectHref("register", redirect, { buyer });
 

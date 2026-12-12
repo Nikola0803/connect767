@@ -20,11 +20,11 @@ describe("AuthPage minimalist authentication layout", () => {
     expect(screen.getByLabelText("Password")).toHaveClass("pl-10", "sm:pl-10", "pr-10", "sm:pr-10");
   });
 
-  it("keeps Account Name and simplifies registration copy", () => {
-    renderAuth("/auth/register");
+  it("shows the buyer registration fields", () => {
+    renderAuth("/auth/register/buyer");
 
-    expect(screen.getByRole("heading", { name: "Create account" })).toBeVisible();
-    expect(screen.getByLabelText("Account Name")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Create your buyer account" })).toBeVisible();
+    expect(screen.getByLabelText("Full name")).toBeVisible();
     expect(screen.getByLabelText("Confirm password")).toBeVisible();
     expect(screen.queryByText("At least 8 characters")).not.toBeInTheDocument();
     fireEvent.focus(screen.getByLabelText("Password"));
@@ -34,7 +34,7 @@ describe("AuthPage minimalist authentication layout", () => {
   });
 
   it("uses the same active green tab treatment in both states", () => {
-    renderAuth("/auth/register");
+    renderAuth("/auth/register/buyer");
     const tabs = screen.getByRole("button", { name: "Register" }).parentElement;
     expect(within(tabs).getByRole("button", { name: "Register" })).toHaveClass("bg-primary-600", "text-white");
   });
@@ -44,12 +44,12 @@ describe("AuthPage minimalist authentication layout", () => {
 
     expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute(
       "href",
-      "/auth/register?redirect=%2Funiforms%3Fsport%3Dsoccer",
+      "/auth/register/buyer?redirect=%2Funiforms%3Fsport%3Dsoccer&buyer=1",
     );
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
-      "/auth/login?redirect=%2Funiforms%3Fsport%3Dsoccer",
+      "/auth/login?redirect=%2Funiforms%3Fsport%3Dsoccer&buyer=1",
     );
   });
 });
