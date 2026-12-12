@@ -1019,6 +1019,9 @@ class C767_Notifications
                 'html' => true,
                 'cta_url' => $listing_admin_url,
                 'cta_label' => $is_published ? 'Manage listing' : 'Review listings',
+                'secondary_links' => $is_published && $post->post_name !== ''
+                    ? ['View listing' => self::frontend_url('/listings/' . $post->post_name)]
+                    : [],
                 'show_fallback_link' => false,
                 'footer_reason' => 'You’re receiving this email because you receive Connect767 listing notifications.',
             ])) {
