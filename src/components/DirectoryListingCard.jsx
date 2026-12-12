@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import TierBadge from "./ui/TierBadge";
 import { directoryCategories } from "../data/directory";
@@ -76,7 +76,7 @@ function RatingSignal({ listing }) {
   );
 }
 
-function ListingIdentity({ listing, compact = false, alignGridRows = false }) {
+function ListingIdentity({ listing, compact = false, alignGridRows = false, recent = false }) {
   const category = mainCategoryLabel(listing);
 
   return (
@@ -93,8 +93,8 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false }) {
               {category}
             </p>
           </div>
-          <h3 className={`${compact ? "text-xl" : "text-[1.22rem]"} ${alignGridRows ? "min-h-[2.75rem]" : ""} mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700`}>
-            <span className="line-clamp-2">{listing.title}</span>
+          <h3 className={`${recent ? "text-lg" : compact ? "text-xl" : "text-[1.22rem]"} ${alignGridRows ? "min-h-[2.75rem]" : ""} mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700`}>
+            <span className={recent ? "line-clamp-1" : "line-clamp-2"}>{listing.title}</span>
             {listing.verified && (
               <i
                 className="ri-verified-badge-fill text-primary-600 text-base flex-shrink-0"
@@ -109,7 +109,7 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false }) {
           {listing.price}
         </span>
       </div>
-      <div className="mt-2 flex items-center gap-1.5 text-xs text-foreground-600">
+      <div className={`${recent ? "mt-1.5" : "mt-2"} flex items-center gap-1.5 text-xs text-foreground-600`}>
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-50 text-primary-700">
           <i className="ri-map-pin-2-line text-sm" />
         </span>
@@ -143,16 +143,24 @@ function ListingHighlights({ listing }) {
   );
 }
 
-function Cover({ listing, listView = false }) {
+function Cover({ listing, listView = false, forceContain = false }) {
   const [naturalRatio, setNaturalRatio] = useState(null);
-  const requestedFit = normalizeImageFit(listing.coverFit, "smart");
+  const [imageFailed, setImageFailed] = useState(false);
+  const image = imageFailed ? "" : listing.image;
+  const requestedFit = forceContain ? "contain" : normalizeImageFit(listing.coverFit, "smart");
   const resolvedFit = resolveSmartImageFit(requestedFit, naturalRatio);
   const showFullImage = resolvedFit === "contain";
   const imageAlt = `${listing.title} — ${industryLabel(listing)}`;
+
+  useEffect(() => {
+    setImageFailed(false);
+    setNaturalRatio(null);
+  }, [listing.image]);
+
   return (
     <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64" : "m-2 mb-0"}`}>
       <div className={`w-full overflow-hidden bg-background-100 ${listView ? "h-52 sm:h-full" : "aspect-[16/9]"}`}>
-        {listing.image && showFullImage ? (
+        {image && showFullImage ? (
           <div className="relative h-full w-full overflow-hidden bg-background-100">
             <img
               aria-hidden="true"
@@ -160,7 +168,7 @@ function Cover({ listing, listView = false }) {
               loading="lazy"
               decoding="async"
               className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl"
-              src={listing.image}
+              src={image}
             />
             <div className="absolute inset-0 bg-background-50/20" aria-hidden="true" />
             <img
@@ -169,7 +177,7 @@ function Cover({ listing, listView = false }) {
               alt={`${listing.title} — ${industryLabel(listing)}`}
               title={`${listing.title} — ${industryLabel(listing)}`}
               className="listing-cover-media relative z-[1] h-full w-full object-contain"
-              src={listing.image}
+              src={image}
               srcSet={listing.coverPhotoSrcSet || undefined}
               sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
               width={listing.coverPhotoWidth || undefined}
@@ -178,16 +186,17 @@ function Cover({ listing, listView = false }) {
                 const image = event.currentTarget;
                 setNaturalRatio(image.naturalWidth / image.naturalHeight);
               }}
+              onError={() => setImageFailed(true)}
             />
           </div>
-        ) : listing.image ? (
+        ) : image ? (
           <img
             loading="lazy"
             decoding="async"
             alt={imageAlt}
             title={`${imageAlt}. Open the profile to view the original image.`}
             className="listing-cover-media h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"
-            src={listing.image}
+            src={image}
             srcSet={listing.coverPhotoSrcSet || undefined}
             sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
             width={listing.coverPhotoWidth || undefined}
@@ -197,6 +206,7 @@ function Cover({ listing, listView = false }) {
               const image = event.currentTarget;
               setNaturalRatio(image.naturalWidth / image.naturalHeight);
             }}
+            onError={() => setImageFailed(true)}
           />
         ) : (
           <DefaultListingCover title={listing.title} compact />
@@ -213,8 +223,34 @@ export default function DirectoryListingCard({
   view = "grid",
   matchScore,
   className = "",
+  compactRecent = false,
 }) {
   const description = String(listing.description || "").trim();
+
+  if (compactRecent) {
+    return (
+      <article
+        data-testid="recent-listing-card"
+        className={`content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
+      >
+        <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
+          <Cover listing={listing} forceContain />
+          <div className="flex min-w-0 flex-1 flex-col p-3">
+            <ListingIdentity listing={listing} recent />
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
+              <BookingSignal listing={listing} />
+              {!listing.bookingEnabled && (
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-700">Directory</span>
+              )}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.18)] transition-colors group-hover:bg-primary-800">
+                View profile <i className="ri-arrow-right-line" />
+              </span>
+            </div>
+          </div>
+        </Link>
+      </article>
+    );
+  }
 
   if (view === "list") {
     return (

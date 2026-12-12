@@ -26,11 +26,46 @@ describe("recently viewed listing covers", () => {
     render(<RecentlyViewed />, { wrapper: MemoryRouter });
 
     const tile = screen.getByRole("link", { name: /Island Studio/ });
-    expect(tile.querySelector("img")).toHaveAttribute("src", "/old-cover.jpg");
-    fireEvent.error(tile.querySelector("img"));
+    expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/old-cover.jpg");
+    fireEvent.error(screen.getByRole("img", { name: /Island Studio/ }));
     expect(tile.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);
 
     act(() => rememberRecentlyViewed({ ...item, image: "/new-cover.jpg" }));
-    expect(tile.querySelector("img")).toHaveAttribute("src", "/new-cover.jpg");
+    expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/new-cover.jpg");
+  });
+
+  it("uses a compact directory card with a full, contained cover for recently viewed listings", () => {
+    rememberRecentlyViewed({
+      type: "listing",
+      slug: "island-bookkeeper",
+      title: "Island Bookkeeper",
+      image: "/bookkeeper.jpg",
+      badge: "Classified",
+      categorySlug: "services",
+      industryLabel: "Accounting",
+      price: "$$",
+      location: "Roseau, Dominica",
+      description: "Bookkeeping and accounting support for growing businesses.",
+      yearsExperience: "12 years",
+    });
+
+    render(<RecentlyViewed />, { wrapper: MemoryRouter });
+
+    expect(screen.getByRole("link", { name: /Island Bookkeeper/ })).toHaveAttribute(
+      "href",
+      "/listings/island-bookkeeper",
+    );
+    expect(screen.getByText("Roseau, Dominica")).toBeVisible();
+    expect(screen.queryByText("Bookkeeping and accounting support for growing businesses.")).not.toBeInTheDocument();
+    expect(screen.getByText("View profile")).toBeVisible();
+    const initialCover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    Object.defineProperty(initialCover, "naturalWidth", { configurable: true, value: 1600 });
+    Object.defineProperty(initialCover, "naturalHeight", { configurable: true, value: 900 });
+    fireEvent.load(initialCover);
+    const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    expect(cover).toHaveClass("listing-cover-media", "object-contain");
+    expect(cover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
+    expect(cover.closest(".m-2")).toHaveClass("mb-0", "rounded-[1.15rem]");
+    expect(screen.getByTestId("recent-listing-card")).toBeVisible();
   });
 });

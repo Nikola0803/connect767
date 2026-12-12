@@ -1,26 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
-import DefaultListingCover from "./ui/DefaultListingCover";
-
-function ListingThumbnail({ image, title }) {
-  const [failed, setFailed] = useState(false);
-
-  if (!image || failed) {
-    return <DefaultListingCover title={title} compact />;
-  }
-
-  return (
-    <img
-      src={image}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      onError={() => setFailed(true)}
-      className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-    />
-  );
-}
+import DirectoryListingCard from "./DirectoryListingCard";
 
 export default function RecentlyViewed() {
   const [items, setItems] = useState(() => getRecentlyViewed().slice(0, 4));
@@ -47,25 +28,47 @@ export default function RecentlyViewed() {
           </div>
           <Link to="/listings" className="text-xs font-bold text-primary-800 hover:text-primary-600">Explore more</Link>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {items.map((item) => (
+        <div className="directory-card-grid">
+          {items.map((item) => item.type === "listing" ? (
+            <DirectoryListingCard
+              key={`${item.type}:${item.slug}`}
+              listing={item}
+              className="h-full"
+              compactRecent
+            />
+          ) : (
             <Link
               key={`${item.type}:${item.slug}`}
-              to={item.type === "product" ? `/shop/${item.slug}` : `/listings/${item.slug}`}
-              className="group overflow-hidden rounded-2xl border border-background-200 bg-background-50 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg"
+              to={`/shop/${item.slug}`}
+              className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
             >
-              <div className="relative aspect-[4/3] overflow-hidden bg-background-100" aria-hidden="true">
-                {item.type === "listing" ? (
-                  <div className="absolute inset-0">
-                    <ListingThumbnail key={item.image} image={item.image} title={item.title} />
-                  </div>
-                ) : item.image ? (
-                  <img src={item.image} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+              <div className="relative m-2 mb-0 aspect-[16/9] overflow-hidden rounded-[1.15rem] bg-background-100" aria-hidden="true">
+                {item.image ? (
+                  <>
+                    <img
+                      src={item.image}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                    />
+                    <div className="absolute inset-0 bg-background-50/15" />
+                    <img
+                      src={item.image}
+                      alt=""
+                      loading="lazy"
+                      className="relative z-[1] h-full w-full object-contain transition duration-300 group-hover:scale-[1.02]"
+                    />
+                  </>
                 ) : null}
               </div>
-              <div className="p-3">
-                <p className="truncate text-sm font-semibold text-foreground-950">{item.title}</p>
-                <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-primary-700">{item.type === "product" ? "Shop" : "Directory"}</p>
+              <div className="flex flex-1 flex-col p-3">
+                <p className="line-clamp-1 font-heading text-[1.1rem] font-semibold leading-tight text-foreground-950">{item.title}</p>
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary-700">Shop</p>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50">
+                    View product <i className="ri-arrow-right-line" />
+                  </span>
+                </div>
               </div>
             </Link>
           ))}
