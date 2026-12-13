@@ -112,7 +112,13 @@ test("a guest submits listing, business account and booking settings together an
   await page.locator("#accountEmail").fill(newOwner.email);
   await page.locator("#accountPassword").fill("fixture-submit-only-567");
   await page.locator("#accountConfirmPassword").fill("fixture-submit-only-567");
-  await page.locator("#accountTerms").check();
+  // iOS in-app browsers can restore a checked native control without firing
+  // the React change event. The wizard must capture the real DOM state before
+  // step 1 unmounts and carry it into the final multipart request.
+  await page.locator("#accountTerms").evaluate((checkbox) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(checkbox, true);
+  });
+  await expect(page.locator("#accountTerms")).toBeChecked();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#businessName").fill("Guest Test Listing");
   await page.locator("#category").fill("Catering");
