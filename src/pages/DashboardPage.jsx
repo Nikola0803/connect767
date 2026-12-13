@@ -17,7 +17,7 @@ import { getStoredUser } from "../lib/apiClient";
 import { getListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
-import ListingQuickEditLinks, { ListingQuickEditNotice, listingQuickEditPath } from "../components/ListingQuickEditLinks";
+import { ListingQuickEditNotice, listingQuickEditActions, listingQuickEditPath } from "../components/ListingQuickEditLinks";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
 import AccountOverview from "../components/dashboard/AccountOverview";
@@ -29,7 +29,7 @@ import BookingCalendarActions from "../components/booking/BookingCalendarActions
 import { decodeEntities } from "../lib/mappers";
 import { DASHBOARD_FRAME_ACCENT, DASHBOARD_OVERVIEW_HEADING, DASHBOARD_OVERVIEW_SURFACE } from "../components/dashboard/dashboardStyles";
 
-const listingColumns = "lg:grid-cols-[minmax(0,1.25fr)_minmax(5rem,0.65fr)_minmax(0,1fr)_minmax(17rem,auto)]";
+const listingActionClass = "inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-center text-[13px] font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 @min-[56rem]/seller-listings:px-2.5 @min-[56rem]/seller-listings:text-sm";
 const emptyBookings = [];
 
 const statusMeta = {
@@ -347,60 +347,70 @@ export default function DashboardPage() {
 
           {error && !isDesignPreview && <ErrorState message="Couldn't load your listings." onRetry={reload} />}
 
-          <section id="my-listings" className="scroll-mt-24" aria-labelledby="my-listings-heading">
+          <section id="my-listings" className="@container/seller-listings scroll-mt-24" aria-labelledby="my-listings-heading">
             <h2 id="my-listings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Your listings</h2>
             <ListingQuickEditNotice className="mb-3" />
 
-          {(isDesignPreview || (!loading && !error)) && listedProfiles.length === 0 && drafts.length === 0 && (
-            <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
-              <h3 className="font-body font-semibold text-foreground-950">No listings yet</h3>
-              <p className="mt-1 text-sm text-foreground-600">See your listings and their publication status here.</p>
-            </div>
-          )}
+            {(isDesignPreview || (!loading && !error)) && listedProfiles.length === 0 && drafts.length === 0 && (
+              <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+                <h3 className="font-body font-semibold text-foreground-950">No listings yet</h3>
+                <p className="mt-1 text-sm text-foreground-600">See your listings and their publication status here.</p>
+              </div>
+            )}
 
-          {(isDesignPreview || (!loading && !error)) && listedProfiles.length > 0 && (
-            <div className={DASHBOARD_OVERVIEW_SURFACE}>
-            <div aria-hidden="true" className={`hidden gap-3 rounded-t-[1.5rem] border-b border-background-200 bg-background-100 px-4 py-3 text-sm font-bold text-foreground-950 lg:grid ${listingColumns}`}>
-              <span>Listing</span><span>Status</span><span>Location</span><span>Actions</span>
-            </div>
-            <ul className="divide-y divide-background-300">
-              {listedProfiles.map((item) => {
-                const status = statusMeta[item.status] || statusMeta.draft;
-                return (
-                  <li key={item.id} className={`grid gap-3 px-4 py-3 lg:items-center ${listingColumns}`}>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="break-words font-body text-base font-bold text-foreground-950">{item.title}</h3>
-                        <TierBadge tier={item.tier} featured={item.featured} />
+            {(isDesignPreview || (!loading && !error)) && listedProfiles.length > 0 && (
+              <ul className={`divide-y divide-background-200 ${DASHBOARD_OVERVIEW_SURFACE}`}>
+                {listedProfiles.map((item) => {
+                  const status = statusMeta[item.status] || statusMeta.draft;
+                  const listingPath = `/listings/${item.slug}`;
+                  const quickEdits = item.status === "publish" && item.slug
+                    ? listingQuickEditActions.map(({ section, title, icon }) => ({
+                        title, icon, to: listingQuickEditPath(item.slug, section, true),
+                      }))
+                    : [];
+                  const actions = [
+                    { title: "Edit listing", icon: "ri-edit-line", to: `${listingPath}/edit` },
+                    ...(item.viewUrl ? [{ title: "View listing", icon: "ri-eye-line", to: listingPath }] : []),
+                    ...quickEdits,
+                    { title: "Manage Plan", icon: "ri-price-tag-3-line", to: `${listingPath}/edit?managePlan=1` },
+                  ];
+
+                  return (
+                    <li key={item.id} className="grid gap-4 p-4 @min-[36rem]/seller-listings:px-5 @min-[56rem]/seller-listings:grid-cols-[minmax(0,1fr)_auto] @min-[56rem]/seller-listings:items-center">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                          <h3 className="max-w-full break-words font-body text-base font-bold leading-snug text-foreground-950">{item.title}</h3>
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold leading-none ${status.className}`}>{status.label}</span>
+                          <TierBadge tier={item.tier} featured={item.featured} />
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-foreground-700">
+                          {item.category && <span className="min-w-0 break-words">{decodeEntities(item.category)}</span>}
+                          {item.location && (
+                            <span className="inline-flex min-w-0 items-start gap-1.5">
+                              <i className="ri-map-pin-line shrink-0 text-primary-700" aria-hidden="true" />
+                              <span className="min-w-0 break-words">{item.location}</span>
+                            </span>
+                          )}
+                          {item.reviewCount > 0 && <span><i className="ri-star-fill mr-1 text-accent-500" aria-hidden="true" />{item.rating} ({item.reviewCount})</span>}
+                        </div>
                       </div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-foreground-600">
-                        {item.category && <span>{decodeEntities(item.category)}</span>}
-                        {item.reviewCount > 0 && <span><i className="ri-star-fill mr-1 text-accent-500" aria-hidden="true" />{item.rating} ({item.reviewCount})</span>}
+
+                      <div role="group" aria-label={`Actions for ${item.title}`} className="grid grid-cols-2 gap-2 border-t border-background-200 pt-3 @min-[36rem]/seller-listings:grid-flow-col @min-[36rem]/seller-listings:auto-cols-[minmax(0,1fr)] @min-[36rem]/seller-listings:grid-cols-none @min-[56rem]/seller-listings:flex @min-[56rem]/seller-listings:border-t-0 @min-[56rem]/seller-listings:pt-0">
+                        {actions.map(({ title, icon, to }, index) => (
+                          <Link key={to} to={to} className={`${listingActionClass} ${index === 0
+                            ? "col-span-2 border-primary-700 bg-primary-700 text-white hover:border-primary-800 hover:bg-primary-800 @min-[36rem]/seller-listings:col-span-1"
+                            : "border-background-300 bg-background-50 text-foreground-900 hover:border-primary-400 hover:bg-primary-50"
+                          }`}>
+                            <i className={`${icon} shrink-0 text-base leading-none`} aria-hidden="true" />
+                            <span>{title}</span>
+                          </Link>
+                        ))}
                       </div>
-                    </div>
-                    <div><span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span></div>
-                    <div className={`min-w-0 break-words text-sm text-foreground-700 ${item.location ? "" : "hidden lg:block"}`}>
-                      {item.location ? <><i className="ri-map-pin-line mr-1 text-primary-700 lg:hidden" aria-hidden="true" />{item.location}</> : <span className="hidden lg:inline">—</span>}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold">
-                      <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}/edit`}>Edit listing</Link>
-                      {item.viewUrl && <Link className="inline-flex min-h-11 items-center text-primary-800 underline underline-offset-4" to={`/listings/${item.slug}`}>View listing</Link>}
-                      <Link
-                        className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md border border-primary-300 bg-primary-100 px-3 font-bold text-primary-900 hover:bg-primary-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700"
-                        to={`/listings/${item.slug}/edit?managePlan=1`}
-                      >
-                        Manage Plan
-                      </Link>
-                      {item.status === "publish" && item.slug && (
-                        <div className="w-full"><ListingQuickEditLinks slug={item.slug} fromSeller /></div>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            </div>
-          )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
 
           {showSellerWorkspace && (
