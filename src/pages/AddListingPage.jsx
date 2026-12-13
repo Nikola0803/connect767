@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
   findIndustry,
@@ -13,6 +13,8 @@ import {
   getMyListings,
   getBookingSettings,
   saveBookingSettings,
+  getListingMedia,
+  saveListingMedia,
   saveServerListingDraft,
   resumeSavedListingDraft,
   getCheckoutConfig,
@@ -59,7 +61,8 @@ import {
   saveListingDraft,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
-import { imageCropStyle } from "../lib/imagePosition";
+import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
+import { decodeEntities } from "../lib/mappers";
 import {
   LISTING_SOCIAL_LINK_PREFIXES,
   listingSocialInputValue,
@@ -686,14 +689,48 @@ function SocialHandleInput({ prefix, value, ...props }) {
   );
 }
 
+function QuickPhotoPreview({ src, alt, shape, position, zoom, fit }) {
+  const [naturalRatio, setNaturalRatio] = useState(null);
+  const cover = shape === "cover";
+  const displayFit = cover ? resolveSmartImageFit(fit, naturalRatio) : "cover";
+  return (
+    <div className={`relative overflow-hidden border border-background-200 bg-background-100 ${cover ? "aspect-video w-full rounded-xl" : "mx-auto size-28 rounded-full"}`}>
+      <img
+        src={src}
+        alt={alt}
+        onLoad={({ currentTarget }) => setNaturalRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
+        className={`absolute inset-0 size-full ${displayFit === "contain" ? "object-contain" : "object-cover"}`}
+        style={imageCropStyle(position, zoom, displayFit)}
+      />
+    </div>
+  );
+}
+
 export default function AddListingPage() {
-  const navigate = useNavigate();
   const { slug: editSlug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const auth = useAuth();
-  const requestedDraft = searchParams.get("draft");
+  const requestedSection = searchParams.get("quickEdit");
+  const quickEdit = editSlug && (requestedSection === "photos" || requestedSection === "bookings") ? requestedSection : "";
+  const editorKey = quickEdit
+    ? JSON.stringify([editSlug, quickEdit, auth.isAuthenticated, getStoredUser()?.id || auth.email])
+    : "listing-wizard";
+  return <ListingEditor key={editorKey} {...{ editSlug, searchParams, setSearchParams, auth, quickEdit }} />;
+}
+
+function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdit }) {
+  const navigate = useNavigate();
+  const quickPhotos = quickEdit === "photos";
+  const quickBookings = quickEdit === "bookings";
+  const quickFromSeller = searchParams.get("from") === "seller";
+  const listingPath = `/listings/${encodeURIComponent(editSlug || "")}`;
+  const quickReturnTo = quickFromSeller ? "/dashboard#my-listings" : listingPath;
+  const quickReturnLabel = quickFromSeller ? "Back to Seller Center" : "Back to listing";
+  const quickTitle = quickPhotos ? "Edit photos" : "Booking settings";
+  const quickSignInHref = `/auth/login?redirect=${encodeURIComponent(`${listingPath}/edit?quickEdit=${quickEdit}${quickFromSeller ? "&from=seller" : ""}`)}`;
+  const requestedDraft = quickEdit ? null : searchParams.get("draft");
   const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
-  const savedDraftId = /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
+  const savedDraftId = !quickEdit && /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
   const isEditing = Boolean(editSlug || savedDraftId);
   const editRecoveryKey = editSlug ? `slug:${editSlug}` : savedDraftId ? `saved:${savedDraftId}` : "";
   // Auth state can become available one render before the cached user record
@@ -706,11 +743,11 @@ export default function AddListingPage() {
   const submitQuery = searchParams.toString();
   const signInHref = `/auth/login?redirect=${encodeURIComponent(`/listings/submit${submitQuery ? `?${submitQuery}` : ""}`)}`;
   const isOnboarding = !isEditing && searchParams.get("onboarding") === "1";
-  const isManagingPlan = isEditing && searchParams.get("managePlan") === "1";
-  const isManagingBookings = isEditing && searchParams.get("manageBookings") === "1";
-  const previewStep = import.meta.env.DEV ? Number(searchParams.get("previewStep")) : 0;
+  const isManagingPlan = !quickEdit && isEditing && searchParams.get("managePlan") === "1";
+  const isManagingBookings = !quickEdit && isEditing && searchParams.get("manageBookings") === "1";
+  const previewStep = !quickEdit && import.meta.env.DEV ? Number(searchParams.get("previewStep")) : 0;
 
-  const [step, setStep] = useState(previewStep >= 1 && previewStep <= 4 ? previewStep : 1);
+  const [step, setStep] = useState(quickEdit ? 3 : previewStep >= 1 && previewStep <= 4 ? previewStep : 1);
   const [form, setForm] = useState(() => {
     const legacy = isOnboarding && auth.isAuthenticated ? getListingOnboardingDraft() : null;
     const savedDraft = legacy?.email && legacy.email.trim().toLowerCase() === auth.email?.trim().toLowerCase() ? legacy : null;
@@ -756,6 +793,13 @@ export default function AddListingPage() {
   const [submitError, setSubmitError] = useState(null);
   const [requiredAttentionStep, setRequiredAttentionStep] = useState(null);
   const [coverPhotoError, setCoverPhotoError] = useState("");
+  const [validatingCover, setValidatingCover] = useState(false);
+  const coverRequest = useRef(0);
+  const [quickMedia, setQuickMedia] = useState(null);
+  const [quickCrop, setQuickCrop] = useState("");
+  const [quickLoadAttempt, setQuickLoadAttempt] = useState(0);
+  const quickSaving = useRef(false);
+  const quickMounted = useRef(false);
   const [listingId, setListingId] = useState(null);
   const [savedTier, setSavedTier] = useState(null);
   const [savedContact, setSavedContact] = useState(null);
@@ -916,6 +960,7 @@ export default function AddListingPage() {
   }, [auth.isAuthenticated, draftStarted, form, isEditing, persistServerDraft, previewStep, savingAndExiting, step]);
 
   useEffect(() => () => {
+    coverRequest.current += 1;
     const current = latestForm.current;
     [current.logoPreview, current.photoPreview, ...current.galleryPreviews].forEach((url) => {
       if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
@@ -923,9 +968,9 @@ export default function AddListingPage() {
   }, []);
 
   useEffect(() => {
-    if (!isEditing || loadingExisting || !listingId || !editRecoveryKey || draftFinished.current) return;
+    if (quickEdit || !isEditing || loadingExisting || !listingId || !editRecoveryKey || draftFinished.current) return;
     saveListingEditRecovery(editRecoveryKey, form);
-  }, [editRecoveryKey, form, isEditing, listingId, loadingExisting]);
+  }, [editRecoveryKey, form, isEditing, listingId, loadingExisting, quickEdit]);
 
   useEffect(() => {
     if (isEditing || auth.isAuthenticated || previewStep || loadingLocalDraft || localDraftError || draftFinished.current) return;
@@ -933,6 +978,7 @@ export default function AddListingPage() {
   }, [account, activeDraftId, auth.isAuthenticated, isEditing, loadingLocalDraft, localDraftError, previewStep]);
 
   useEffect(() => {
+    if (quickEdit) return;
     const preserveLatestValues = () => {
       if (isEditing && listingId && editRecoveryKey && !draftFinished.current) {
         saveListingEditRecovery(editRecoveryKey, latestForm.current);
@@ -940,7 +986,7 @@ export default function AddListingPage() {
     };
     window.addEventListener("pagehide", preserveLatestValues);
     return () => window.removeEventListener("pagehide", preserveLatestValues);
-  }, [editRecoveryKey, isEditing, listingId]);
+  }, [editRecoveryKey, isEditing, listingId, quickEdit]);
 
   useEffect(() => {
     if (!savedDraftId || !auth.isAuthenticated) return;
@@ -972,12 +1018,72 @@ export default function AddListingPage() {
     return () => { active = false; };
   }, [auth.isAuthenticated, draftOwner, editRecoveryKey, savedDraftId]);
 
+  useEffect(() => {
+    if (!quickEdit || !auth.isAuthenticated) return;
+    quickMounted.current = true;
+    let active = true;
+    setLoadingExisting(true);
+    setLoadError(null);
+    setListingId(null);
+    async function loadQuickEditor() {
+      const ownedListings = await getMyListings();
+      if (!active) return;
+      const ownedListing = ownedListings.find((item) => item.slug === editSlug && item.status === "publish" && item.id);
+      if (!ownedListing) {
+        setLoadError("Only the owner of a published listing can use these shortcuts.");
+        return;
+      }
+      const nextForm = {
+        ...initialForm,
+        businessName: decodeEntities(ownedListing.title || ""),
+        sellProducts: Boolean(ownedListing.sellProducts),
+      };
+      if (quickPhotos) {
+        const media = await getListingMedia(ownedListing.id);
+        if (!active) return;
+        const gallery = (media.gallery || []).filter((photo) => photo?.url);
+        setQuickMedia(media);
+        setForm({
+          ...nextForm,
+          logoPreview: media.logo || "",
+          logoPosition: media.logoPosition || "center",
+          logoZoom: media.logoZoom || 1,
+          photoPreview: media.coverPhoto || "",
+          coverPosition: media.coverPosition || "center",
+          coverZoom: media.coverZoom || 1,
+          coverFit: normalizeImageFit(media.coverFit === "manual-cover" ? "cover" : media.coverFit, "smart"),
+          galleryPreviews: gallery.map(({ url }) => url),
+          galleryAltByUrl: Object.fromEntries(gallery.map(({ url, alt }) => [url, alt || ""])),
+        });
+      } else {
+        const settings = await getBookingSettings(ownedListing.id);
+        if (!active) return;
+        setForm(applySavedBookingSettings(nextForm, settings, settings));
+      }
+      setListingId(ownedListing.id);
+    }
+    loadQuickEditor().catch((error) => {
+      if (!active) return;
+      setLoadError(quickPhotos && error.payload?.code === "rest_no_route"
+        ? "Photo editing requires the latest Connect767 CMS plugin."
+        : error.status === 403
+          ? "This listing does not belong to you."
+          : `Couldn't load ${quickPhotos ? "listing photos" : "booking settings"}. Please try again.`);
+    }).finally(() => {
+      if (active) setLoadingExisting(false);
+    });
+    return () => {
+      active = false;
+      quickMounted.current = false;
+    };
+  }, [auth.isAuthenticated, editSlug, quickEdit, quickLoadAttempt, quickPhotos]);
+
   // Edit mode reuses this same wizard, just pre-filled from the existing
   // listing (getListingBySlug returns the same display shape ListingProfile
   // uses, which has enough — categorySlug, contact.*, education/experience,
   // gallery, etc. — to map back into the wizard's flat form state).
   useEffect(() => {
-    if (!editSlug) return;
+    if (!editSlug || quickEdit) return;
     let cancelled = false;
     Promise.all([
       getListingBySlug(editSlug),
@@ -1078,7 +1184,7 @@ export default function AddListingPage() {
     return () => {
       cancelled = true;
     };
-  }, [editRecoveryKey, editSlug, isManagingBookings, isManagingPlan]);
+  }, [editRecoveryKey, editSlug, isManagingBookings, isManagingPlan, quickEdit]);
 
   useEffect(() => {
     if (!isManagingBookings || loadingExisting || step !== 3) return;
@@ -1090,6 +1196,49 @@ export default function AddListingPage() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [isManagingBookings, loadingExisting, step]);
+
+  const handleQuickSave = async () => {
+    if (!auth.isAuthenticated || !listingId || quickSaving.current || validatingCover || (quickPhotos && !quickMedia)) return;
+    setSubmitError(null);
+    if (quickPhotos && coverPhotoError) {
+      setSubmitError("Choose a valid cover photo before saving.");
+      return;
+    }
+    if (quickBookings) {
+      if (meetingMaximumError) {
+        setRequiredAttentionStep(3);
+        setSubmitError(meetingMaximumError);
+        return;
+      }
+      if (form.bookingEnabled && !freeMeeting && (!form.bookingPrice.trim()
+        || !Number.isFinite(Number(form.bookingPrice)) || Number(form.bookingPrice) < 0 || Number(form.bookingPrice) > 100000)) {
+        setSubmitError("Enter a booking price from $0 to $100,000.");
+        return;
+      }
+      if (form.bookingEnabled && hasPaidBookingRate(form) && !hasCompletePayoutDetails(form)) {
+        setRequiredAttentionStep(3);
+        setSubmitError("Complete the required payout information before saving paid bookings.");
+        return;
+      }
+    }
+
+    quickSaving.current = true;
+    setSubmitting(true);
+    try {
+      if (quickPhotos) await saveListingMedia(listingId, form, quickMedia);
+      else await saveBookingSettings(listingId, form);
+      if (quickMounted.current) {
+        navigate(quickReturnTo, { replace: true, state: { listingQuickEditSaved: quickEdit } });
+      }
+    } catch (error) {
+      if (quickMounted.current) {
+        setSubmitError(error.message || `Couldn't save ${quickPhotos ? "your photos" : "booking settings"}. Please try again.`);
+      }
+    } finally {
+      quickSaving.current = false;
+      if (quickMounted.current) setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (submitting || savingAndExiting) return;
@@ -1323,44 +1472,46 @@ export default function AddListingPage() {
 
   const handleCoverPhotoChange = async (event) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
+    const request = ++coverRequest.current;
     const fileError = coverPhotoFileError(file);
     if (fileError) {
+      setValidatingCover(false);
       setCoverPhotoError(fileError);
-      event.target.value = "";
       return;
     }
+    setValidatingCover(true);
     try {
       const { width, height } = await readImageDimensions(file);
+      if (request !== coverRequest.current) return;
       const dimensionError = coverPhotoDimensionError(width, height);
       if (dimensionError) {
         setCoverPhotoError(dimensionError);
-        event.target.value = "";
         return;
       }
+      setCoverPhotoError("");
+      noteListingStarted();
+      setForm((current) => {
+        if (current.photoPreview?.startsWith("blob:")) URL.revokeObjectURL(current.photoPreview);
+        return {
+          ...current,
+          photoFile: file,
+          photoPreview: URL.createObjectURL(file),
+          coverFit: "smart",
+          coverPosition: "center",
+          coverZoom: 1,
+        };
+      });
     } catch {
-      setCoverPhotoError(
-        "We couldn't display this image. It may be damaged or use an unsupported format. Choose a different picture.",
-      );
-      event.target.value = "";
-      return;
-    }
-    setCoverPhotoError("");
-    noteListingStarted();
-    setForm((current) => {
-      if (current.photoPreview?.startsWith("blob:")) {
-        URL.revokeObjectURL(current.photoPreview);
+      if (request === coverRequest.current) {
+        setCoverPhotoError(
+          "We couldn't display this image. It may be damaged or use an unsupported format. Choose a different picture.",
+        );
       }
-      return {
-        ...current,
-        photoFile: file,
-        photoPreview: URL.createObjectURL(file),
-        coverFit: "smart",
-        coverPosition: "center",
-        coverZoom: 1,
-      };
-    });
-    event.target.value = "";
+    } finally {
+      if (request === coverRequest.current) setValidatingCover(false);
+    }
   };
 
   const updateAccount = (field) => (event) => {
@@ -1501,6 +1652,10 @@ export default function AddListingPage() {
       navigate("/dashboard", { state: { listingDraftSavedOnDevice: true } });
     }
   };
+  useEffect(() => {
+    if (quickEdit && submitError) document.getElementById("listing-quick-edit-error")?.focus();
+  }, [quickEdit, submitError]);
+
   const showAccountRequiredErrors = requiredAttentionStep === 1;
   const showBusinessRequiredErrors = requiredAttentionStep === 2;
   const showPayoutRequiredErrors = requiredAttentionStep === 3;
@@ -1514,6 +1669,8 @@ export default function AddListingPage() {
   const locationFields = listingLocationFormFields(form);
   const locationAreaIsIncomplete = !String(locationFields.area || "").trim();
   const locationCountryIsIncomplete = !String(locationFields.country || "").trim();
+
+  if (quickEdit && !auth.isAuthenticated) return <Navigate to={quickSignInHref} replace />;
 
   if ((savedDraftId || (localDraftId && localDraftError) || draftOwnerChanged) && !auth.isAuthenticated) {
     return (
@@ -1540,7 +1697,10 @@ export default function AddListingPage() {
   if (isEditing && loadError) {
     return (
       <div className="pt-16 md:pt-20">
-        <ErrorState message={loadError} />
+        <ErrorState message={loadError} onRetry={quickEdit ? () => setQuickLoadAttempt((current) => current + 1) : undefined} />
+        {quickEdit && <div className="mx-auto max-w-lg px-4 pb-8 text-center">
+          <Link to={quickReturnTo} className="text-sm font-semibold text-primary-800 underline underline-offset-4">{quickReturnLabel}</Link>
+        </div>}
       </div>
     );
   }
@@ -1636,7 +1796,7 @@ export default function AddListingPage() {
           </button>
         </div>
       )}
-      <div className="w-full border-b border-background-200/70 bg-background-50 px-3 py-4 sm:px-4 sm:py-6 md:px-8 lg:px-12">
+      {!quickEdit && <div className="w-full border-b border-background-200/70 bg-background-50 px-3 py-4 sm:px-4 sm:py-6 md:px-8 lg:px-12">
         <div className={`${step === 1 ? "max-w-4xl" : step === 4 ? "max-w-2xl" : "max-w-3xl"} mx-auto`}>
           {isOnboarding && (
             <div className="mb-5 rounded-2xl border border-primary-200 bg-primary-50/80 px-4 py-4 sm:px-5">
@@ -1702,11 +1862,27 @@ export default function AddListingPage() {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className="w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12">
+      <div className={quickEdit ? "w-full px-4 pb-24 pt-5 sm:pt-8 md:px-8 xl:pb-10" : "w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12"}>
+        {quickEdit && (
+          <header className="mx-auto mb-5 max-w-4xl sm:mb-6">
+            <Link to={quickReturnTo} aria-disabled={submitting || undefined} onClick={(event) => { if (submitting) event.preventDefault(); }} className="mb-4 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-primary-800 hover:underline">
+              <i className="ri-arrow-left-line" aria-hidden="true" /> {quickReturnLabel}
+            </Link>
+            <div className="flex items-center gap-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary-100 text-xl text-primary-800 sm:h-14 sm:w-14">
+                <i className={quickPhotos ? "ri-image-edit-line" : "ri-calendar-event-line"} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h1 className="break-words font-heading text-3xl font-semibold leading-tight sm:text-4xl">{quickTitle}</h1>
+                <p className="mt-0.5 break-words text-sm text-foreground-600">{form.businessName}</p>
+              </div>
+            </div>
+          </header>
+        )}
         {/* Keep room for ListingProfile's public max-w-7xl layout within the preview panel. */}
-        <div className={`raised-panel mx-auto ${stepWidths[step]}`}>
+        <div className={`raised-panel mx-auto ${quickEdit ? "max-w-4xl" : stepWidths[step]}`}>
           {step === 1 && (
             <section>
               <h1 className="mb-2 font-heading text-2xl font-light leading-tight text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">
@@ -1940,14 +2116,17 @@ export default function AddListingPage() {
           )}
 
           {step === 3 && (
-            <section>
+            <section inert={quickEdit && submitting ? true : undefined}>
+              {!quickEdit && <>
               <h1 className="mb-2 font-heading text-2xl font-light text-foreground-950 sm:mb-3 sm:text-3xl md:text-4xl">
                 Help customers <span className="text-accent-500 italic">connect</span>
               </h1>
               <p className="mb-6 text-xs text-foreground-600 font-label sm:mb-8 sm:text-sm">
                 Add contact details, business tools, and profile images.
               </p>
+              </>}
               <div className="space-y-4 sm:space-y-5">
+                {!quickEdit && <>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
                   <FormField label="Phone" htmlFor="phone">
                     <Input
@@ -2071,12 +2250,9 @@ export default function AddListingPage() {
                   </div>
                 </FormField>
 
-                {/* Bookings were listed as a Classified feature on the pricing
-                    page and supported end-to-end in the CMS (booking_enabled
-                    meta + class-rest-bookings.php), but no screen ever let an
-                    owner switch it on. */}
-                <div id="booking-settings" className="scroll-mt-28">
-                  <FormField label="Bookings">
+                </>}
+                {!quickPhotos && <div id="booking-settings" className="scroll-mt-28">
+                  <FormField label={quickBookings ? undefined : "Bookings"}>
                     <label className="flex items-start gap-3 p-4 rounded-lg border border-background-300 hover:border-primary-300 cursor-pointer transition-colors">
                       <input
                         type="checkbox"
@@ -2250,7 +2426,8 @@ export default function AddListingPage() {
                             ? "hourly rate"
                             : form.bookingType === "consultation" ? "consultation rate" : "appointment rate"}
                       onChange={(bookingRateRules) => setForm((current) => ({ ...current, bookingRateRules }))}
-                      onSave={saveSpecialRates}
+                      onSave={quickBookings ? undefined : saveSpecialRates}
+                      saveWithBookingSettings={quickBookings}
                     />}
                     {hasPaidBookingRate(form) && (
                       <div
@@ -2294,7 +2471,7 @@ export default function AddListingPage() {
                     </div>}
                     </div>
                   )}
-                  {((form.bookingEnabled && !freeMeeting) || form.sellProducts) && (
+                  {(quickBookings ? form.bookingEnabled && hasPaidBookingRate(form) : (form.bookingEnabled && !freeMeeting) || form.sellProducts) && (
                     <div className="mt-5">
                       <PayoutSettingsFields
                         form={form}
@@ -2305,12 +2482,17 @@ export default function AddListingPage() {
                       />
                     </div>
                   )}
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-5">
-                  <div className="space-y-3">
+                </div>}
+                {!quickBookings && <div className={quickPhotos ? "grid min-w-0 gap-4 sm:grid-cols-2" : "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-5"}>
+                  <div className={quickPhotos ? "contents" : "space-y-3"}>
+                    <div className={quickPhotos ? "min-w-0 rounded-2xl border border-background-200 bg-background-50 p-4 sm:p-5" : ""}>
+                      {quickPhotos && <>
+                        <h2 className="font-heading text-xl font-semibold">Profile photo</h2>
+                        <p className="mb-4 mt-1 text-xs text-foreground-600">Also updates your account avatar.</p>
+                      </>}
                     <FormField
-                      label="Profile Photo"
-                      hint="Your account photo, shared across all listings."
+                      label={quickPhotos ? undefined : "Profile Photo"}
+                      hint={quickPhotos ? undefined : "Your account photo, shared across all listings."}
                     >
                       {!form.logoPreview ? (
                         <label className="flex h-32 w-32 cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-full border-2 border-dashed border-background-300 bg-background-100/40 text-center transition-colors hover:border-primary-400">
@@ -2323,13 +2505,16 @@ export default function AddListingPage() {
                           <input
                             type="file"
                             accept="image/*"
-                            className="hidden"
+                            aria-label={quickPhotos ? "Upload profile photo" : undefined}
+                            className={quickPhotos ? "sr-only" : "hidden"}
                             onChange={handleLogoPhotoChange}
                           />
                         </label>
                       ) : (
                         <>
-                          <PositionPicker
+                          {quickPhotos && quickCrop !== "logo" ? (
+                            <QuickPhotoPreview key={form.logoPreview} src={form.logoPreview} alt="Profile photo" shape="logo" position={form.logoPosition} zoom={form.logoZoom} />
+                          ) : <PositionPicker
                             src={form.logoPreview}
                             shape="logo"
                             position={form.logoPosition}
@@ -2338,7 +2523,7 @@ export default function AddListingPage() {
                               setForm((f) => ({ ...f, logoPosition: value }))
                             }
                             onZoomChange={(value) => setForm((f) => ({ ...f, logoZoom: value }))}
-                          />
+                          />}
                           <div className="mt-3 flex flex-wrap items-center gap-2">
                             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">
                               <i className="ri-image-edit-line text-base" aria-hidden="true" />
@@ -2346,12 +2531,19 @@ export default function AddListingPage() {
                               <input
                                 type="file"
                                 accept="image/*"
-                                className="hidden"
+                                aria-label={quickPhotos ? "Change profile photo" : undefined}
+                                className={quickPhotos ? "sr-only" : "hidden"}
                                 onChange={handleLogoPhotoChange}
                               />
                             </label>
+                            {quickPhotos && (
+                              <button type="button" aria-expanded={quickCrop === "logo"} aria-label="Adjust profile photo crop" onClick={() => setQuickCrop((current) => current === "logo" ? "" : "logo")} className="min-h-11 rounded-lg border border-background-300 px-3 text-xs font-semibold hover:bg-background-100">
+                                Adjust crop
+                              </button>
+                            )}
                             <button
                               type="button"
+                              aria-label={quickPhotos ? "Remove profile photo" : undefined}
                               onClick={() =>
                                 setForm((current) => {
                                   if (current.logoPreview?.startsWith("blob:")) {
@@ -2369,9 +2561,12 @@ export default function AddListingPage() {
                         </>
                       )}
                     </FormField>
+                    </div>
+                    <div className={quickPhotos ? "order-last min-w-0 rounded-2xl border border-background-200 bg-background-50 p-4 sm:col-span-2 sm:p-5" : ""}>
+                      {quickPhotos && <h2 className="mb-3 font-heading text-xl font-semibold">Gallery</h2>}
                     <FormField
-                      label="Gallery"
-                      hint="Add extra photos to your profile gallery."
+                      label={quickPhotos ? undefined : "Gallery"}
+                      hint={quickPhotos ? undefined : "Add extra photos to your profile gallery."}
                     >
                       <div className="flex flex-wrap gap-2.5 sm:gap-3">
                         {form.galleryPreviews.map((src, i) => (
@@ -2396,7 +2591,7 @@ export default function AddListingPage() {
                                   galleryPreviews: f.galleryPreviews.filter((_, idx) => idx !== i),
                                 };
                               })}
-                              className="absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-foreground-950/70 text-background-50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              className={quickPhotos ? "absolute right-1 top-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-foreground-950/80 text-background-50" : "absolute top-1 right-1 w-6 h-6 flex items-center justify-center rounded-full bg-foreground-950/70 text-background-50 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"}
                             >
                               <i className="ri-close-line text-sm" />
                             </button>
@@ -2411,7 +2606,8 @@ export default function AddListingPage() {
                             type="file"
                             accept="image/*"
                             multiple
-                            className="hidden"
+                            aria-label={quickPhotos ? "Add gallery photos" : undefined}
+                            className={quickPhotos ? "sr-only" : "hidden"}
                             onChange={(e) => {
                               const files = Array.from(e.target.files || []);
                               if (!files.length) return;
@@ -2429,10 +2625,16 @@ export default function AddListingPage() {
                         </label>
                       </div>
                     </FormField>
+                    </div>
                   </div>
+                  <div className={quickPhotos ? "min-w-0 rounded-2xl border border-background-200 bg-background-50 p-4 sm:p-5" : ""}>
+                    {quickPhotos && <>
+                      <h2 className="font-heading text-xl font-semibold">Cover photo</h2>
+                      <p className="mb-4 mt-1 text-xs text-foreground-600">16:9 recommended · up to 2 MB.</p>
+                    </>}
                   <FormField
-                    label="Cover photo"
-                    hint="Recommended exact fit: 1600 × 900 px or 1500 × 844 px (16:9), max 2 MB. Use Reposition for a full-bleed cover or Full image to avoid cropping."
+                    label={quickPhotos ? undefined : "Cover photo"}
+                    hint={quickPhotos ? undefined : "Recommended exact fit: 1600 × 900 px or 1500 × 844 px (16:9), max 2 MB. Use Reposition for a full-bleed cover or Full image to avoid cropping."}
                   >
                     {!form.photoPreview ? (
                       <div className="relative w-full group">
@@ -2446,14 +2648,17 @@ export default function AddListingPage() {
                           <input
                             type="file"
                             accept="image/jpeg,image/png,image/webp,image/gif"
-                            className="hidden"
+                            aria-label={quickPhotos ? "Upload cover photo" : undefined}
+                            className={quickPhotos ? "sr-only" : "hidden"}
                             onChange={handleCoverPhotoChange}
                           />
                       </label>
                       </div>
                     ) : (
                       <>
-                        <PositionPicker
+                        {quickPhotos && quickCrop !== "cover" ? (
+                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover photo" shape="cover" position={form.coverPosition} zoom={form.coverZoom} fit={form.coverFit} />
+                        ) : <PositionPicker
                           src={form.photoPreview}
                           shape="cover"
                           position={form.coverPosition}
@@ -2464,7 +2669,7 @@ export default function AddListingPage() {
                           }
                           onZoomChange={(value) => setForm((f) => ({ ...f, coverZoom: value }))}
                           onFitChange={(value) => setForm((f) => ({ ...f, coverFit: value }))}
-                        />
+                        />}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">
                             <i className="ri-image-edit-line text-base" aria-hidden="true" />
@@ -2472,20 +2677,30 @@ export default function AddListingPage() {
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp,image/gif"
-                              className="hidden"
+                              aria-label={quickPhotos ? "Change cover photo" : undefined}
+                              className={quickPhotos ? "sr-only" : "hidden"}
                               onChange={handleCoverPhotoChange}
                             />
                           </label>
+                          {quickPhotos && (
+                            <button type="button" aria-expanded={quickCrop === "cover"} aria-label="Adjust cover photo crop" onClick={() => setQuickCrop((current) => current === "cover" ? "" : "cover")} className="min-h-11 rounded-lg border border-background-300 px-3 text-xs font-semibold hover:bg-background-100">
+                              Adjust crop
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() =>
+                            aria-label={quickPhotos ? "Remove cover photo" : undefined}
+                            onClick={() => {
+                              coverRequest.current += 1;
+                              setValidatingCover(false);
+                              setCoverPhotoError("");
                               setForm((current) => {
                                 if (current.photoPreview?.startsWith("blob:")) {
                                   URL.revokeObjectURL(current.photoPreview);
                                 }
                                 return { ...current, photoFile: null, photoPreview: "" };
-                              })
-                            }
+                              });
+                            }}
                             className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50"
                           >
                             <i className="ri-delete-bin-line text-base" aria-hidden="true" />
@@ -2504,7 +2719,8 @@ export default function AddListingPage() {
                       </div>
                     )}
                   </FormField>
-                </div>
+                  </div>
+                </div>}
               </div>
             </section>
           )}
@@ -2724,13 +2940,20 @@ export default function AddListingPage() {
           )}
 
           {submitError && (
-            <div role="alert" className="mt-6 flex items-start gap-2 rounded-lg border-2 border-red-400 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 shadow-[0_0_0_5px_rgba(254,202,202,0.35)]">
+            <div id={quickEdit ? "listing-quick-edit-error" : undefined} tabIndex={quickEdit ? -1 : undefined} role="alert" className="mt-6 flex scroll-mb-36 items-start gap-2 rounded-lg border-2 border-red-400 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 shadow-[0_0_0_5px_rgba(254,202,202,0.35)]">
               <i className="ri-error-warning-fill mt-0.5 text-red-600" aria-hidden="true" />
               <span>{submitError}</span>
             </div>
           )}
 
-          <div
+          {quickEdit ? (
+            <div className="fixed inset-x-0 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mt-5 flex justify-end gap-2 border-t border-background-200 bg-background-50 px-4 py-3 xl:static xl:px-0">
+              <Button variant="outline" onClick={() => navigate(quickReturnTo)} disabled={submitting} className="min-h-11">Cancel</Button>
+              <Button onClick={handleQuickSave} disabled={submitting || (quickPhotos && validatingCover)} className="min-h-11">
+                {submitting ? "Saving…" : quickPhotos ? "Save photos" : "Save booking settings"}
+              </Button>
+            </div>
+          ) : <div
             id="listing-wizard-actions"
             className={`mt-6 flex items-center sm:mt-10 ${step === 4 ? "mx-auto max-w-2xl justify-start" : "justify-between"}`}
           >
@@ -2756,7 +2979,7 @@ export default function AddListingPage() {
                 Continue
               </Button>
             ) : null}
-          </div>
+          </div>}
         </div>
       </div>
     </div>

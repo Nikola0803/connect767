@@ -403,6 +403,19 @@ class C767_REST_Listings
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
+        register_rest_route(self::NAMESPACE_, '/listings/(?P<id>\d+)/media', [
+            [
+                'methods' => 'GET',
+                'callback' => [__CLASS__, 'get_media'],
+                'permission_callback' => [__CLASS__, 'check_auth'],
+            ],
+            [
+                'methods' => 'POST',
+                'callback' => [__CLASS__, 'update_media'],
+                'permission_callback' => [__CLASS__, 'check_auth'],
+            ],
+        ]);
+
         register_rest_route(self::NAMESPACE_, '/listings/(?P<id>\d+)/tier', [
             'methods' => 'POST',
             'callback' => [__CLASS__, 'set_tier'],
@@ -464,13 +477,7 @@ class C767_REST_Listings
         ]);
     }
 
-    /**
-     * Owner-only on/off switch for a listing's public "Request a booking"
-     * form — DashboardPage.jsx's per-listing toggle. Anyone can flip their
-     * own listing's switch regardless of tier; there's no plan requirement
-     * on this, unlike Classified's paid Stripe gate.
-     */
-    private static function owned_listing_for_booking(WP_REST_Request $request)
+    private static function owned_listing(WP_REST_Request $request)
     {
         $user = C767_REST_Auth::user_from_request($request);
         if (is_wp_error($user)) {
@@ -489,9 +496,289 @@ class C767_REST_Listings
         return $post;
     }
 
+    public static function get_media(WP_REST_Request $request)
+    {
+        $post = self::owned_listing($request);
+        return is_wp_error($post) ? $post : self::listing_media_response($post->ID);
+    }
+
+    private static function listing_media_gallery($post_id)
+    {
+        $stored = get_post_meta($post_id, 'gallery', true);
+        $items = is_array($stored) ? $stored : json_decode((string) $stored, true);
+        $gallery = [];
+        foreach ((array) $items as $item) {
+            $url = esc_url_raw((string) ($item['url'] ?? $item['src'] ?? ''), ['http', 'https']);
+            if ($url !== '') {
+                $gallery[$url] = [
+                    'url' => $url,
+                    'alt' => sanitize_text_field((string) ($item['alt'] ?? '')),
+                ];
+            }
+        }
+        return array_values($gallery);
+    }
+
+    private static function listing_media_response($post_id)
+    {
+        $fit = self::sanitize_cover_fit(get_post_meta($post_id, 'cover_fit', true));
+        $response = rest_ensure_response([
+            'logo' => esc_url_raw((string) get_post_meta($post_id, 'logo', true)),
+            'logoPosition' => self::sanitize_position(get_post_meta($post_id, 'logo_position', true)),
+            'logoZoom' => (float) self::sanitize_zoom(get_post_meta($post_id, 'logo_zoom', true)),
+            'coverPhoto' => esc_url_raw((string) get_the_post_thumbnail_url($post_id, 'large')),
+            'coverPosition' => self::sanitize_position(get_post_meta($post_id, 'cover_position', true)),
+            'coverZoom' => (float) self::sanitize_zoom(get_post_meta($post_id, 'cover_zoom', true)),
+            'coverFit' => $fit === 'manual-cover' ? 'cover' : $fit,
+            'gallery' => self::listing_media_gallery($post_id),
+        ]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
+    }
+
+    private static function media_gallery_conflict()
+    {
+        return new WP_Error('c767_media_gallery_changed', 'The gallery was updated elsewhere. Reload the listing photos before saving again.', ['status' => 409]);
+    }
+
+    private static function selected_listing_gallery(WP_REST_Request $request, array $gallery)
+    {
+        $base = $request->get_param('galleryBase');
+        if ($base !== null) {
+            $expected = is_string($base) ? json_decode($base) : null;
+            if (!is_array($expected) || $expected !== array_values(array_filter($expected, 'is_string'))) {
+                return new WP_Error('c767_invalid_media_gallery', 'The gallery selection could not be read.', ['status' => 400]);
+            }
+            if ($expected !== array_column($gallery, 'url')) {
+                return self::media_gallery_conflict();
+            }
+        }
+
+        $selection = $request->get_param('existingGallery');
+        if ($selection === null) {
+            return $gallery;
+        }
+        $items = is_string($selection) ? json_decode($selection) : null;
+        if (!is_array($items)) {
+            return new WP_Error('c767_invalid_media_gallery', 'The gallery selection could not be read.', ['status' => 400]);
+        }
+
+        $available = array_column($gallery, null, 'url');
+        $selected = [];
+        foreach ($items as $item) {
+            $url = $item->url ?? null;
+            if (!is_string($url) || !isset($available[$url])) {
+                return self::media_gallery_conflict();
+            }
+            $selected[$url] = $available[$url];
+        }
+        return array_values($selected);
+    }
+
+    private static function listing_media_uploads(array $files)
+    {
+        $uploads = [];
+        $max_size = (int) wp_max_upload_size();
+        foreach (['logo', 'coverPhoto', 'gallery'] as $field) {
+            if (!isset($files[$field])) {
+                continue;
+            }
+            $raw = $files[$field];
+            $batch = [$raw];
+            if ($field === 'gallery' && is_array($raw['name'] ?? null)) {
+                $batch = [];
+                foreach ($raw['name'] as $index => $name) {
+                    $batch[] = [
+                        'name' => $name,
+                        'type' => $raw['type'][$index] ?? '',
+                        'tmp_name' => $raw['tmp_name'][$index] ?? '',
+                        'error' => $raw['error'][$index] ?? UPLOAD_ERR_NO_FILE,
+                        'size' => $raw['size'][$index] ?? 0,
+                    ];
+                }
+            }
+            foreach ($batch as $file) {
+                $error = $file['error'] ?? null;
+                if ($error === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                    || (is_int($file['size'] ?? null) && $max_size > 0 && $file['size'] > $max_size)) {
+                    return new WP_Error('c767_media_upload_too_large', 'One of the photos is too large. Resize it and try again.', ['status' => 413]);
+                }
+                if ($error !== UPLOAD_ERR_OK || !is_string($file['name'] ?? null)
+                    || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) {
+                    return new WP_Error('c767_media_upload_failed', 'One of the photos could not be uploaded. Choose the photo again and retry.', ['status' => 400]);
+                }
+                if ($field === 'coverPhoto') {
+                    $valid = self::validate_cover_upload($file, 2 * MB_IN_BYTES);
+                    if (is_wp_error($valid)) {
+                        return $valid;
+                    }
+                } elseif (!wp_get_image_mime($file['tmp_name'])) {
+                    return new WP_Error('c767_invalid_listing_photo', 'Choose a valid image for your profile or gallery.', ['status' => 400]);
+                }
+                $uploads[] = ['field' => $field, 'file' => $file];
+            }
+        }
+        return $uploads;
+    }
+
+    private static function save_listing_media_meta($post_id, array $meta)
+    {
+        $written = [];
+        foreach ($meta as $key => $value) {
+            $original = get_post_meta($post_id, $key, true);
+            $existed = metadata_exists('post', $post_id, $key);
+            if (($value === null && !$existed) || ($value !== null && $original === $value)) {
+                continue;
+            }
+            $success = $value === null
+                ? delete_post_meta($post_id, $key, $original)
+                : update_post_meta($post_id, $key, wp_slash($value), $original);
+            if (!$success && !($value !== null && get_post_meta($post_id, $key, true) === $value)) {
+                // Restore only fields which still contain this request's change.
+                foreach (array_reverse($written, true) as $written_key => [$prior, $had_value, $stored]) {
+                    if (get_post_meta($post_id, $written_key, true) !== ($stored ?? '')) {
+                        continue;
+                    }
+                    if ($had_value) {
+                        update_post_meta($post_id, $written_key, wp_slash($prior), $stored ?? '');
+                    } else {
+                        delete_post_meta($post_id, $written_key, $stored);
+                    }
+                }
+                return new WP_Error('c767_listing_media_save_failed', 'The listing photos could not be saved. Reload and try again.', ['status' => 500]);
+            }
+            $written[$key] = [$original, $existed, $value];
+        }
+        return array_keys($written);
+    }
+
+    public static function update_media(WP_REST_Request $request)
+    {
+        $post = self::owned_listing($request);
+        if (is_wp_error($post)) {
+            return $post;
+        }
+        $post_id = $post->ID;
+        $remove_logo = rest_sanitize_boolean($request->get_param('removeLogo'));
+        $remove_cover = rest_sanitize_boolean($request->get_param('removeCover'));
+        $uploads = self::listing_media_uploads($request->get_file_params());
+        if (is_wp_error($uploads)) {
+            return $uploads;
+        }
+        $fields = array_column($uploads, 'field');
+        if (($remove_logo && in_array('logo', $fields, true)) || ($remove_cover && in_array('coverPhoto', $fields, true))) {
+            return new WP_Error('c767_conflicting_media_changes', 'Choose to remove or replace each photo.', ['status' => 400]);
+        }
+
+        $stored_gallery = self::listing_media_gallery($post_id);
+        $gallery = self::selected_listing_gallery($request, $stored_gallery);
+        if (is_wp_error($gallery)) {
+            return $gallery;
+        }
+        $changes_gallery = $request->get_param('existingGallery') !== null || in_array('gallery', $fields, true);
+        $meta = [];
+        foreach ([
+            'logoPosition' => ['logo_position', 'sanitize_position'],
+            'logoZoom' => ['logo_zoom', 'sanitize_zoom'],
+            'coverPosition' => ['cover_position', 'sanitize_position'],
+            'coverZoom' => ['cover_zoom', 'sanitize_zoom'],
+            'coverFit' => ['cover_fit', 'sanitize_cover_fit'],
+        ] as $param => [$key, $sanitize]) {
+            $value = $request->get_param($param);
+            if (is_scalar($value)) {
+                $meta[$key] = self::$sanitize($param === 'coverFit' && $value === 'cover' ? 'manual-cover' : $value);
+            }
+        }
+        if (!$fields && !$meta && !$remove_logo && !$remove_cover && !$changes_gallery) {
+            return new WP_Error('c767_no_media_changes', 'No photo changes reached the server. If you selected large files, resize them or upload fewer at a time.', ['status' => 400]);
+        }
+
+        $attachment_ids = [];
+        $saved = false;
+        try {
+            $cover_id = 0;
+            if ($uploads) {
+                require_once ABSPATH . 'wp-admin/includes/image.php';
+                require_once ABSPATH . 'wp-admin/includes/file.php';
+                require_once ABSPATH . 'wp-admin/includes/media.php';
+            }
+            // Prepare every attachment before changing any listing references.
+            foreach ($uploads as ['field' => $field, 'file' => $file]) {
+                $attachment_id = media_handle_sideload($file, $post_id);
+                if (is_wp_error($attachment_id)) {
+                    return new WP_Error('c767_listing_media_processing_failed', 'One of the photos could not be saved. Try a different image.', ['status' => 400]);
+                }
+                $attachment_ids[] = $attachment_id;
+                $url = esc_url_raw((string) wp_get_attachment_url($attachment_id));
+                if ($url === '' || ($field === 'coverPhoto' && !wp_get_attachment_image($attachment_id, 'thumbnail'))) {
+                    return new WP_Error('c767_listing_media_processing_failed', 'One of the photos could not be displayed. Try a different image.', ['status' => 400]);
+                }
+                if ($field === 'coverPhoto') {
+                    $cover_id = $attachment_id;
+                } elseif ($field === 'logo') {
+                    $meta['logo'] = $url;
+                } else {
+                    $gallery[] = [
+                        'url' => $url,
+                        'alt' => sanitize_text_field(pathinfo($file['name'], PATHINFO_FILENAME)),
+                    ];
+                }
+            }
+
+            // Another editor may have saved while these uploads were processing.
+            wp_cache_delete($post_id, 'post_meta');
+            if ($changes_gallery && self::listing_media_gallery($post_id) !== $stored_gallery) {
+                return self::media_gallery_conflict();
+            }
+            $old_logo = esc_url_raw((string) get_post_meta($post_id, 'logo', true));
+            if ($remove_logo) {
+                $meta['logo'] = null;
+                $meta['logo_position'] = null;
+                $meta['logo_zoom'] = null;
+            }
+            if ($remove_cover) {
+                $meta['_thumbnail_id'] = null;
+                $meta['cover_position'] = null;
+                $meta['cover_zoom'] = null;
+                $meta['cover_fit'] = null;
+            } elseif ($cover_id) {
+                $meta['_thumbnail_id'] = (string) $cover_id;
+            }
+            if ($changes_gallery && $gallery !== $stored_gallery) {
+                $meta['gallery'] = wp_json_encode($gallery);
+            }
+            $changes = self::save_listing_media_meta($post_id, $meta);
+            if (is_wp_error($changes)) {
+                return $changes;
+            }
+            $saved = true;
+            if ($remove_logo && $old_logo !== '' && delete_user_meta($post->post_author, 'c767_profile_photo_url', $old_logo)) {
+                delete_user_meta($post->post_author, 'c767_profile_photo_position');
+                delete_user_meta($post->post_author, 'c767_profile_photo_zoom');
+            } elseif (array_intersect($changes, ['logo', 'logo_position', 'logo_zoom'])) {
+                self::sync_user_profile_photo($post_id, $post->post_author);
+            }
+            return self::listing_media_response($post_id);
+        } finally {
+            if (!$saved && $attachment_ids) {
+                $references = array_column(self::listing_media_gallery($post_id), 'url');
+                $references[] = (string) get_post_meta($post_id, 'logo', true);
+                $thumbnail_id = (int) get_post_thumbnail_id($post_id);
+                foreach ($attachment_ids as $attachment_id) {
+                    if ($attachment_id !== $thumbnail_id && !in_array(wp_get_attachment_url($attachment_id), $references, true)) {
+                        wp_delete_attachment($attachment_id, true);
+                    }
+                }
+            }
+        }
+    }
+
     public static function get_booking_settings(WP_REST_Request $request)
     {
-        $post = self::owned_listing_for_booking($request);
+        $post = self::owned_listing($request);
         if (is_wp_error($post)) {
             return $post;
         }
@@ -541,7 +828,7 @@ class C767_REST_Listings
 
     public static function set_booking_enabled(WP_REST_Request $request)
     {
-        $post = self::owned_listing_for_booking($request);
+        $post = self::owned_listing($request);
         if (is_wp_error($post)) {
             return $post;
         }
@@ -823,7 +1110,7 @@ class C767_REST_Listings
 
     public static function resume_draft(WP_REST_Request $request)
     {
-        $post = self::owned_listing_for_booking($request);
+        $post = self::owned_listing($request);
         if (is_wp_error($post)) {
             return $post;
         }
@@ -1107,13 +1394,13 @@ class C767_REST_Listings
      * an empty tmp_name, handle_uploads() skipped it, and the API still
      * reported a successful listing — leaving the owner with no cover photo.
      */
-    private static function validate_cover_upload()
+    private static function validate_cover_upload($file = null, $limit = null)
     {
-        if (!isset($_FILES['coverPhoto'])) {
+        $file = $file ?? $_FILES['coverPhoto'] ?? null;
+        if ($file === null) {
             return true;
         }
 
-        $file = $_FILES['coverPhoto'];
         $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
         if ($error === UPLOAD_ERR_NO_FILE) {
             return true;
@@ -1134,6 +1421,9 @@ class C767_REST_Listings
         }
 
         $max_size = (int) wp_max_upload_size();
+        if ($limit !== null) {
+            $max_size = $max_size > 0 ? min($max_size, $limit) : $limit;
+        }
         if ($max_size > 0 && (int) ($file['size'] ?? 0) > $max_size) {
             return new WP_Error(
                 'c767_cover_too_large',

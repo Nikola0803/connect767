@@ -971,6 +971,50 @@ export async function getBookingSettings(listingId) {
   return customClient.get(`/listings/${listingId}/booking`);
 }
 
+export function getListingMedia(listingId) {
+  return customClient.get(`/listings/${listingId}/media`, {}, { cache: "no-store" });
+}
+
+export async function saveListingMedia(listingId, form, initialMedia) {
+  const payload = new FormData();
+  const removeLogo = Boolean(initialMedia.logo && !form.logoPreview && !form.logoFile);
+  const removeCover = Boolean(initialMedia.coverPhoto && !form.photoPreview && !form.photoFile);
+  if (form.logoFile) payload.append("logo", form.logoFile);
+  if (form.photoFile) payload.append("coverPhoto", form.photoFile);
+  if (removeLogo) payload.append("removeLogo", "1");
+  if (removeCover) payload.append("removeCover", "1");
+
+  const cropFields = [
+    ...(!removeLogo && (form.logoPreview || form.logoFile) ? ["logoPosition", "logoZoom"] : []),
+    ...(!removeCover && (form.photoPreview || form.photoFile) ? ["coverPosition", "coverZoom", "coverFit"] : []),
+  ];
+  for (const field of cropFields) {
+    const value = form[field];
+    if (value != null && String(value) !== String(initialMedia[field])) {
+      payload.append(field, field === "coverFit" && value === "cover" ? "manual-cover" : value);
+    }
+  }
+
+  const originalGallery = initialMedia.gallery || [];
+  const keptUrls = new Set(form.galleryPreviews || originalGallery.map(({ url }) => url));
+  const keptGallery = originalGallery.filter(({ url }) => keptUrls.has(url));
+  const galleryFiles = form.galleryFiles || [];
+  if (keptGallery.length !== originalGallery.length || galleryFiles.length) {
+    payload.append("galleryBase", JSON.stringify(originalGallery.map(({ url }) => url)));
+    payload.append("existingGallery", JSON.stringify(keptGallery));
+    for (const file of galleryFiles) payload.append("gallery[]", file);
+  }
+
+  if (payload.keys().next().done) return initialMedia;
+  const saved = await customClient.post(`/listings/${listingId}/media`, payload, {
+    timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
+  });
+  if (removeLogo || form.logoFile || payload.has("logoPosition") || payload.has("logoZoom")) {
+    await refreshCurrentUser().catch(() => null);
+  }
+  return saved;
+}
+
 /**
  * Edit an existing listing — AddListingPage.jsx reuses the submission
  * wizard in "edit mode" (route /listings/:slug/edit) rather than a

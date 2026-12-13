@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.11 =
+* Add a listing owner media endpoint for editing profile photos, cover photos, and galleries independently of listing settings.
+
 = 2.17.10 =
 * Add Consultation as a booking type with meeting durations, free and paid pricing, and confirmed meeting links.
 
