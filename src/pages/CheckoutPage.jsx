@@ -25,7 +25,7 @@ import DeliveryAddressReview from "../components/DeliveryAddressReview";
 import { UsShippingStatus, UsShippingStreet, useUsShippingAddress } from "../components/UsShippingAddress";
 import { readyMadeCartIssues } from "../lib/readyMadeMinimums";
 import { readyMadeSockDisclosure } from "../lib/readyMadeSocks";
-import { getStoredToken } from "../lib/apiClient";
+import { getStoredToken, getStoredUser } from "../lib/apiClient";
 import ReadyMadeCheckoutRoster, { EMBROIDERED_LOGO_PRICE, EXTRA_SOCK_PRICE, INSIDE_COLLAR_PRICE, LONG_SLEEVE_PRICE, POLO_COLLAR_PRICE, SUPPORTER_JERSEY_PRICE, readyMadeExtrasStatus, readyMadeRosterStatus } from "../components/ReadyMadeCheckoutRoster";
 import PrintableUniformQuote from "../components/uniform-studio/PrintableUniformQuote";
 import useReadyMadeArtwork from "../hooks/useReadyMadeArtwork";
@@ -36,6 +36,8 @@ import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
 import { authRedirectHref, returnPathFor } from "../lib/authReturnPath";
 import { deliveryAddressSnapshot, deliveryAddressUsesPostalCode, deliveryPhoneValid } from "../lib/deliveryAddress";
 import { dominicaCheckoutOptions } from "../lib/dominicaCheckout";
+import { hostedOrderReference, rememberHostedCheckout, safeHostedPaymentUrl } from "../lib/hostedCheckout";
+import useHostedCheckout from "../hooks/useHostedCheckout";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -111,6 +113,8 @@ export default function CheckoutPage() {
   const {
     items,
     clearCart,
+    removePurchasedItems,
+    cartReady = true,
     readyMadeRoster,
     setReadyMadeRoster,
     readyMadeExtras,
@@ -124,6 +128,8 @@ export default function CheckoutPage() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const checkoutScope = isAuthenticated ? `account:${getStoredUser()?.id || ""}` : "guest";
+  const hosted = useHostedCheckout(checkoutScope, cartReady, removePurchasedItems);
   const [config, setConfig] = useState(null);
   const [email, setEmail] = useState("");
   const [shipping, setShipping] = useState(emptyShipping);
@@ -131,6 +137,7 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [fallingBack, setFallingBack] = useState(false);
+  const startingHosted = useRef(false);
   const [startingEmbeddedCheckout, setStartingEmbeddedCheckout] = useState(false);
   const [startingPaypalCheckout, setStartingPaypalCheckout] = useState(false);
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
@@ -389,6 +396,16 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
+    const restorePaymentHandoff = (event) => {
+      if (!event.persisted) return;
+      startingHosted.current = false;
+      setFallingBack(false);
+    };
+    window.addEventListener("pageshow", restorePaymentHandoff);
+    return () => window.removeEventListener("pageshow", restorePaymentHandoff);
+  }, []);
+
+  useEffect(() => {
     const currentKeys = new Set(readyMadeItemKeys.split("|").filter(Boolean));
     setReadyMadeRoster((current) => current.filter((row) => currentKeys.has(row.productKey)));
   }, [readyMadeItemKeys]);
@@ -434,15 +451,20 @@ export default function CheckoutPage() {
   };
 
   const useWooCommerceFallback = async () => {
-    if (orderStarting || !requireCheckoutShipping()) return;
+    if (startingHosted.current || hosted.attempt || orderStarting || !requireCheckoutShipping()) return;
+    startingHosted.current = true;
     setFallingBack(true);
     setError(null);
     try {
       const result = await checkout(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
-      clearCart();
-      window.location.href = result.checkoutUrl;
+      const paymentUrl = safeHostedPaymentUrl(result.checkoutUrl);
+      if (!paymentUrl) throw new Error("The checkout link was unavailable. Please try again.");
+      const reference = hostedOrderReference(result.orderId, result.accessToken);
+      if (reference) rememberHostedCheckout(reference, checkoutScope, items);
+      window.location.assign(paymentUrl);
     } catch (err) {
       setError(err.message || "Couldn't start checkout. Please try again.");
+      startingHosted.current = false;
       setFallingBack(false);
     }
   };
@@ -475,10 +497,13 @@ export default function CheckoutPage() {
     }
   };
 
+  if (hosted.attempt) return <HostedPaymentReturn hosted={hosted} />;
+
   if (items.length === 0) {
     return (
       <div className="pt-16 md:pt-20 min-h-[60vh] flex items-center justify-center px-4 text-center">
         <div>
+          {hosted.notice && <p role="status" className="mb-3 text-sm text-foreground-700">{hosted.notice}</p>}
           <p className="text-foreground-600 mb-4">Your cart is empty.</p>
           <Button to="/shop" variant="primary">
             Back to shop
@@ -494,6 +519,7 @@ export default function CheckoutPage() {
     <div className="pt-16 md:pt-20">
       <div className="w-full px-4 md:px-8 lg:px-12 pt-10 pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-10 max-w-2xl mx-auto">
         <h1 className="font-heading text-3xl font-light text-foreground-950 mb-6">Checkout</h1>
+        {hosted.notice && <p role="status" className="mb-4 rounded-xl border border-primary-200 bg-primary-50 p-3 text-sm text-primary-900">{hosted.notice}</p>}
 
         {hasReadyMadeDesigns && (
           <div aria-label="Ready-made checkout progress" className="mb-6 grid grid-cols-2 gap-2 rounded-2xl border border-background-200 bg-background-50 p-2">
@@ -918,6 +944,39 @@ export default function CheckoutPage() {
           </Elements>
         ))}
       </div>
+    </div>
+  );
+}
+
+function HostedPaymentReturn({ hosted }) {
+  const awaitingResult = hosted.status === "checking" || hosted.status === "paid" || hosted.status === "closed";
+  let message = "Checking the order with WooCommerce…";
+  if (hosted.status === "payable") {
+    message = "This order still needs payment. Resume the same order when you’re ready.";
+  } else if (hosted.status === "pending") {
+    message = "WooCommerce is still processing this order. Check the status again before retrying payment.";
+  } else if (hosted.status === "unavailable") {
+    message = "We couldn’t verify payment. Check this order’s status before paying again.";
+  }
+
+  return (
+    <div className="mx-auto min-h-[60vh] max-w-2xl px-4 pb-20 pt-28 md:px-8">
+      <h1 className="mb-5 font-heading text-3xl font-light text-foreground-950">Checkout</h1>
+      <section aria-labelledby="hosted-payment-heading" className="rounded-xl border border-background-200 bg-background-50 p-5">
+        <h2 id="hosted-payment-heading" className="text-base font-semibold text-foreground-950">Payment for order #{hosted.attempt.orderId}</h2>
+        <p role="status" className="mt-2 text-sm text-foreground-700">{message}</p>
+        {!awaitingResult && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {hosted.status === "payable" && hosted.checkoutUrl && (
+              <Button href={hosted.checkoutUrl} onClick={hosted.rememberResume} className="min-h-11">Resume payment</Button>
+            )}
+            <Button variant="outline" onClick={hosted.checkStatus} className="min-h-11">Check payment status</Button>
+            {hosted.status === "unavailable" && hosted.dismiss && (
+              <Button variant="ghost" onClick={hosted.dismiss} className="min-h-11">Back to checkout</Button>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

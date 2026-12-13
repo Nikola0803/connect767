@@ -34,6 +34,8 @@ class C767_WooCommerce
     const STORE_AVAILABILITY_META = '_c767_store_availability';
     const SHOP_CACHE_VERSION_OPTION = 'c767_shop_cache_version';
     const SHOP_CACHE_TTL = 300;
+    private const HOSTED_CHECKOUT_META = '_c767_hosted_shop_checkout';
+    private static $hosted_return_order_id = 0;
     private const EMAIL_ORDER_DETAILS_TEMPLATES = [
         'emails/email-order-details.php' => false,
         'emails/plain/email-order-details.php' => true,
@@ -87,6 +89,11 @@ class C767_WooCommerce
 
         add_filter('woocommerce_email_enabled_customer_on_hold_order', [__CLASS__, 'disable_standard_quote_on_hold_email'], 20, 2);
         add_action('woocommerce_order_status_changed', [__CLASS__, 'link_paid_hosted_order'], 10, 4);
+        add_action('before_woocommerce_pay_form', [__CLASS__, 'render_hosted_checkout_return']);
+        add_action('woocommerce_thankyou', [__CLASS__, 'render_hosted_checkout_return'], 20);
+        add_action('wp_footer', [__CLASS__, 'render_hosted_receipt_return']);
+        add_filter('woocommerce_get_cancel_order_url', [__CLASS__, 'hosted_cancel_redirect'], 10, 3);
+        add_filter('woocommerce_get_cancel_order_url_raw', [__CLASS__, 'hosted_cancel_redirect'], 10, 3);
 
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
     }
@@ -589,6 +596,16 @@ class C767_WooCommerce
             'permission_callback' => '__return_true',
         ]);
 
+        register_rest_route(self::NAMESPACE_, '/checkout/hosted/status', [
+            'methods' => 'POST',
+            'callback' => [__CLASS__, 'hosted_checkout_status'],
+            'permission_callback' => '__return_true',
+            'args' => [
+                'orderId' => ['type' => 'integer', 'required' => true, 'minimum' => 1],
+                'accessToken' => ['type' => 'string', 'required' => true],
+            ],
+        ]);
+
         register_rest_route(self::NAMESPACE_, '/checkout/local-dominica', [
             'methods' => 'POST',
             'callback' => [__CLASS__, 'local_dominica_checkout'],
@@ -691,6 +708,96 @@ class C767_WooCommerce
         }
         $order->delete_meta_data('_c767_hosted_checkout_customer');
         $order->save();
+    }
+
+    private static function is_hosted_shop_order($order)
+    {
+        return $order instanceof WC_Order
+            && $order->get_type() === 'shop_order'
+            && $order->get_meta(self::HOSTED_CHECKOUT_META) === 'yes';
+    }
+
+    /**
+     * Read WooCommerce's recorded order state. Gateway processing stays on the
+     * native order-pay and order-received pages.
+     */
+    public static function hosted_checkout_status(WP_REST_Request $request)
+    {
+        $limited = C767_Stripe_Checkout::check_public_rate_limit('shop-hosted-status', 60);
+        if (is_wp_error($limited)) {
+            return $limited;
+        }
+
+        $order = wc_get_order((int) $request->get_param('orderId'));
+        if (!self::is_hosted_shop_order($order)) {
+            return new WP_Error('c767_order_forbidden', 'Unable to access this checkout.', ['status' => 403]);
+        }
+
+        $access = C767_Stripe_Checkout::verify_order_access($order, $request->get_param('accessToken'));
+        if (is_wp_error($access)) {
+            return new WP_Error('c767_order_forbidden', 'Unable to access this checkout.', ['status' => 403]);
+        }
+
+        $data = ['orderId' => $order->get_id()];
+        if ($order->has_status(['cancelled', 'refunded', 'trash'])) {
+            $data['status'] = 'closed';
+        } elseif ($order->is_paid() || $order->get_date_paid()) {
+            $data['status'] = 'paid';
+        } elseif ($order->needs_payment()) {
+            $data['status'] = 'payable';
+            $data['checkoutUrl'] = $order->get_checkout_payment_url();
+        } else {
+            $data['status'] = 'pending';
+        }
+
+        $response = rest_ensure_response($data);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
+    }
+
+    /** Leave Woo's gateway receipt hooks in place and give customers a way back to the app. */
+    public static function render_hosted_checkout_return($order)
+    {
+        if (!$order instanceof WC_Order) {
+            $order = wc_get_order((int) $order);
+        }
+        if (!self::is_hosted_shop_order($order) || self::$hosted_return_order_id === $order->get_id()) {
+            return;
+        }
+
+        // The keyed Woo page must already be in use to reveal the app token.
+        $key = isset($_GET['key']) && is_string($_GET['key']) ? wc_clean(wp_unslash($_GET['key'])) : '';
+        $token = (string) $order->get_meta('_c767_checkout_access_token');
+        if ($key === '' || $token === '' || !hash_equals($order->get_order_key(), $key)) {
+            return;
+        }
+
+        $url = c767_frontend_url('/checkout#hosted-order=' . $order->get_id() . '&token=' . rawurlencode($token));
+        self::$hosted_return_order_id = $order->get_id();
+        printf('<p class="c767-hosted-checkout-return"><a href="%s">%s</a></p>', esc_url($url), esc_html('Return to Connect767 checkout'));
+
+        if (current_filter() === 'before_woocommerce_pay_form' && $order->needs_payment()
+            && !$order->get_date_paid() && current_user_can('cancel_order', $order->get_id())) {
+            printf('<p><a href="%s">%s</a></p>', esc_url($order->get_cancel_order_url()), esc_html('Cancel unpaid order and return'));
+        }
+    }
+
+    public static function render_hosted_receipt_return()
+    {
+        // WooCommerce can show its email or login gate before the thank-you action.
+        if (is_order_received_page()) {
+            self::render_hosted_checkout_return(get_query_var('order-received'));
+        }
+    }
+
+    /** Keep the native cancellation URL and nonce. Only change its destination. */
+    public static function hosted_cancel_redirect($url, $order, $redirect)
+    {
+        if ($redirect !== '' || !self::is_hosted_shop_order($order)) {
+            return $url;
+        }
+        $url = add_query_arg('redirect', rawurlencode(c767_frontend_url('/checkout')), wp_specialchars_decode($url, ENT_QUOTES));
+        return current_filter() === 'woocommerce_get_cancel_order_url' ? esc_url($url) : esc_url_raw($url);
     }
 
     public static function list_products(WP_REST_Request $request)
@@ -2111,17 +2218,22 @@ class C767_WooCommerce
             return $order;
         }
 
+        $access_token = C767_Stripe_Checkout::ensure_order_access_token($order);
+        $order->update_meta_data(self::HOSTED_CHECKOUT_META, 'yes');
         if ($customer_id) {
             $order->update_meta_data('_c767_hosted_checkout_customer', $customer_id);
-            $order->save();
         }
+        $order->save_meta_data();
         do_action('c767_checkout_order_created', $order);
 
-        return rest_ensure_response([
+        $response = rest_ensure_response([
             'orderId' => $order->get_id(),
+            'accessToken' => $access_token,
             'checkoutUrl' => $order->get_checkout_payment_url(),
             'total' => $order->get_total(),
         ]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     /**

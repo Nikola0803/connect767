@@ -1,10 +1,11 @@
 import { Suspense, useEffect, useRef } from "react";
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
-import { Environment, OrbitControls, ContactShadows, Html } from "@react-three/drei";
+import { OrbitControls, ContactShadows, Html } from "@react-three/drei";
 import GarmentModel from "./GarmentModel";
 import DesignPlane from "./DesignPlane";
 import InteractiveGarment from "./InteractiveGarment";
+import ProductLighting from "./ProductLighting";
 import { resolveAnchor } from "./zoneAnchors";
 import { studioBackgroundGradient } from "../../uniform-studio/studioBackgrounds";
 
@@ -136,7 +137,7 @@ export default function Product3DStage({
           />
           <directionalLight position={[-4, 2.5, 3]} intensity={isUniformKit ? 1.05 : 0.35} />
           <directionalLight position={[1.5, 3, -4]} intensity={isUniformKit ? 1.35 : 0.25} />
-          {!lowPower && <Environment preset={isUniformKit ? "studio" : "city"} environmentIntensity={isUniformKit ? 0.62 : 0.35} />}
+          {!lowPower && <ProductLighting uniform={isUniformKit} />}
 
           {interactive ? (
             /* Deliberately NOT wrapped in the offset group. DecalGeometry
