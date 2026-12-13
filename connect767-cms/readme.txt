@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.12 =
+* Preserve the cart after a hosted WooCommerce checkout is canceled and verify payment status before removing purchased items.
+
 = 2.17.11 =
 * Add a listing owner media endpoint for editing profile photos, cover photos, and galleries independently of listing settings.
 

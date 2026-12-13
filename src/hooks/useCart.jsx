@@ -34,17 +34,17 @@ function normalizedStockQuantity(source) {
 function loadPersistedItems() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed : null;
   } catch {
     // Corrupt JSON, localStorage disabled (private browsing), etc. —
     // fail open to an empty cart rather than crash the whole app.
-    return [];
+    return null;
   }
 }
 
 export function CartProvider({ children }) {
-  const [items, setItems] = useState(loadPersistedItems);
+  const [items, setItems] = useState(() => loadPersistedItems() || []);
   const itemsRef = useRef(items);
   const [isOpen, setIsOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState(null);
@@ -300,6 +300,36 @@ export function CartProvider({ children }) {
     rosterDraft.clear();
   };
 
+  const removePurchasedItems = (lines) => {
+    const purchased = new Map(lines
+      .filter((line) => typeof line?.key === "string" && Number.isSafeInteger(line.qty) && line.qty > 0)
+      .map(({ key, qty }) => [key, qty]));
+    // A tab restored from the browser cache may predate changes in another tab.
+    const currentItems = loadPersistedItems() || itemsRef.current;
+    const purchasedKitKeys = new Set();
+    const nextItems = currentItems.flatMap((item) => {
+      const count = purchased.get(item.key);
+      if (!count) return [item];
+      if (item.readyMade) purchasedKitKeys.add(item.key);
+      const qty = item.qty - count;
+      return qty > 0 ? [{ ...item, qty }] : [];
+    });
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    try {
+      // Persist before the hosted checkout attempt is consumed.
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextItems));
+    } catch {
+      // In-memory cart updates are still available.
+    }
+    if (!purchasedKitKeys.size) return;
+    if (!nextItems.some((item) => item.readyMade)) rosterDraft.clear();
+    else {
+      rosterDraft.setRoster((rows) => rows.filter((row) => !purchasedKitKeys.has(row.productKey)));
+      rosterDraft.setEntry((entry) => purchasedKitKeys.has(entry?.productKey) ? null : entry);
+    }
+  };
+
   const count = useMemo(() => items.reduce((sum, item) => sum + item.qty, 0), [items]);
 
   const value = {
@@ -312,6 +342,8 @@ export function CartProvider({ children }) {
     changeVariation,
     removeItem,
     clearCart,
+    removePurchasedItems,
+    cartReady: accountReady,
     readyMadeRoster: rosterDraft.roster,
     setReadyMadeRoster: rosterDraft.setRoster,
     readyMadeExtras: rosterDraft.extras,

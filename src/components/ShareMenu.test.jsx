@@ -158,8 +158,10 @@ describe("ShareMenu", () => {
     expect(writeText).toHaveBeenCalledWith(url);
     expect(field).toHaveValue(url);
     expect(field).toHaveAttribute("readonly");
-    expect(field.selectionStart).toBe(0);
-    expect(field.selectionEnd).toBe(url.length);
+    await waitFor(() => {
+      expect(field.selectionStart).toBe(0);
+      expect(field.selectionEnd).toBe(url.length);
+    });
   });
 
   it("can keep the Share label visible in compact feed actions", () => {

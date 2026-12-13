@@ -373,6 +373,10 @@ export async function checkout(items, email, shipping, orderContext = {}) {
   });
 }
 
+export function getHostedCheckoutStatus({ orderId, accessToken }, signal) {
+  return customClient.post("/checkout/hosted/status", { orderId, accessToken }, { signal });
+}
+
 /**
  * Embedded Stripe checkout — collects card details directly in the React
  * app (via Stripe's own Payment Element, see CheckoutPage.jsx) instead of
