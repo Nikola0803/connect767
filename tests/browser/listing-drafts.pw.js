@@ -1,8 +1,10 @@
 import { capture, expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
 const owner = { id: 42, name: "Listing Owner", email: "owner@example.test", accountType: "business" };
+const draftPath = "/wp-json/connect767/v1/listings/draft";
+const syncFailureNotice = "Draft saved on this device. Account sync failed. Resume the draft to try again.";
 
-async function signInFixture(page) {
+async function signInFixture(page, listingRoutes = {}) {
   await page.addInitScript((account) => {
     if (location.hostname !== "127.0.0.1") return;
     localStorage.setItem("c767_auth_token", "listing-draft-fixture-token");
@@ -15,7 +17,15 @@ async function signInFixture(page) {
     "GET /connect767/v1/listings/mine": [],
     "GET /connect767/v1/bookings/mine": [],
     "POST /connect767/v1/marketing/events": { recorded: true },
+    ...listingRoutes,
   });
+}
+
+async function disableDraftSync(page) {
+  await page.route(mockCmsUrl + draftPath, (route) => route.fulfill({
+    status: 404,
+    json: { code: "rest_no_route", message: "No route was found matching the URL and request method." },
+  }));
 }
 
 test("a guest can save and resume a listing without registering or submitting it", async ({ page }) => {
@@ -188,6 +198,7 @@ test("a guest submits listing, business account and booking settings together an
 
 test("business owner resumes a listing, then chooses between two drafts", async ({ page }, testInfo) => {
   await signInFixture(page);
+  await disableDraftSync(page);
   await openRoute(page, mockCmsUrl + "/dashboard", "Dashboard");
 
   async function startDraft(title) {
@@ -197,8 +208,9 @@ test("business owner resumes a listing, then chooses between two drafts", async 
     const name = page.locator("#businessName");
     await name.fill(title);
     await expect(page).toHaveURL(/\?draft=[0-9a-f-]+$/);
-    await expect(page.getByText("Draft saved on this device.")).toBeVisible();
     await page.getByRole("button", { name: "Save & exit" }).click();
+    await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+    await expect(page.getByText(syncFailureNotice)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Unfinished listings" })).toBeVisible();
   }
 
@@ -223,6 +235,7 @@ test("business owner resumes a listing, then chooses between two drafts", async 
 
 test("listing uploads survive leaving the wizard and reloading the resumed draft", async ({ page }) => {
   await signInFixture(page);
+  await disableDraftSync(page);
   await openRoute(page, mockCmsUrl + "/listings/submit?tier=free", /Create your listing/i);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#businessName").fill("Photo Studio");
@@ -244,10 +257,68 @@ test("listing uploads survive leaving the wizard and reloading the resumed draft
   await page.getByText("Add photos", { exact: true }).locator("..").locator('input[type="file"]').setInputFiles(image);
   await expect(page.getByAltText("Gallery upload 1")).toHaveAttribute("src", /^blob:/);
   await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+  await expect(page.getByText(syncFailureNotice)).toBeVisible();
   await page.getByRole("link", { name: "Resume My Listing" }).click();
   await expect(page.getByRole("heading", { name: "Help customers connect" })).toBeVisible();
   await expect(photo.getByAltText("Position preview")).toHaveAttribute("src", /^blob:/);
   await expect(page.getByAltText("Gallery upload 1")).toHaveAttribute("src", /^blob:/);
   await page.reload();
   await expect(page.getByAltText("Gallery upload 1")).toHaveAttribute("src", /^blob:/);
+});
+
+test("a synced listing draft appears once and can be resumed in a fresh browser", async ({ page, browser }) => {
+  const draftId = 316;
+  const title = "Roseau Design Studio";
+  let savedDraft;
+  const listingRoutes = {
+    "POST /connect767/v1/listings/draft": async (request) => {
+      const contentType = request.headers()["content-type"];
+      let snapshot;
+      if (contentType.startsWith("multipart/form-data")) {
+        const parts = await new Request(request.url(), {
+          method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+        }).formData();
+        snapshot = { step: Number(parts.get("step")), form: JSON.parse(parts.get("form")) };
+      } else {
+        snapshot = request.postDataJSON();
+      }
+      savedDraft = { id: draftId, status: "draft", stage: "details", step: snapshot.step, form: snapshot.form };
+      return { id: draftId, status: "draft", step: snapshot.step };
+    },
+    "GET /connect767/v1/listings/mine": () => savedDraft ? [{
+      id: draftId, title: savedDraft.form.businessName, status: "draft", draftStage: "details", draftStep: savedDraft.step,
+    }] : [],
+    [`POST /connect767/v1/listings/${draftId}/resume`]: () => savedDraft,
+    [`GET /connect767/v1/listings/${draftId}/booking`]: {},
+  };
+  await signInFixture(page, listingRoutes);
+  await openRoute(page, mockCmsUrl + "/listings/submit?tier=free", /Create your listing/i);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#businessName").fill(title);
+
+  const uploadSave = page.waitForResponse((response) => response.url() === mockCmsUrl + draftPath
+    && response.request().headers()["content-type"]?.startsWith("multipart/form-data"));
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  expect((await uploadSave).status()).toBe(200);
+  await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+  await expect(page.getByText(syncFailureNotice)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Resume My Listing" })).toHaveAttribute("href", /\?draft=/);
+  await expect(page.getByRole("link", { name: `Resume ${title}` })).toHaveCount(1);
+
+  const secondBrowser = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    await secondBrowser.route("**/*", (route) => (
+      new URL(route.request().url()).origin === mockCmsUrl ? route.continue() : route.abort()
+    ));
+    const freshPage = await secondBrowser.newPage();
+    await signInFixture(freshPage, listingRoutes);
+    await openRoute(freshPage, mockCmsUrl + "/dashboard", "Dashboard");
+    const resume = freshPage.getByRole("link", { name: `Resume ${title}` });
+    await expect(resume).toHaveAttribute("href", `/listings/submit?savedDraft=${draftId}`);
+    await resume.click();
+    await expect(freshPage.locator("#businessName")).toHaveValue(title);
+  } finally {
+    await secondBrowser.close();
+  }
 });
