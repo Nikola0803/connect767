@@ -727,6 +727,11 @@ export default function AddListingPage() {
     confirmPassword: previewStep ? "Preview123!" : "",
     agree: Boolean(previewStep),
   }));
+  // Mobile in-app browsers can populate native inputs without dispatching the
+  // React events used by controlled fields. Keep the last DOM-backed account
+  // snapshot available after step 1 unmounts so final submission cannot fall
+  // back to an older `agree: false` render.
+  const latestAccount = useRef(account);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
@@ -990,9 +995,12 @@ export default function AddListingPage() {
     if (submitting) return;
     setSubmitError(null);
     const submittedAccount = !isEditing && !auth.isAuthenticated
-      ? accountFromVisibleControls(account)
+      ? accountFromVisibleControls(latestAccount.current)
       : account;
-    if (submittedAccount !== account) setAccount(submittedAccount);
+    if (submittedAccount !== account) {
+      latestAccount.current = submittedAccount;
+      setAccount(submittedAccount);
+    }
     const missingBusinessFields = [
       [form.tier, "Listing plan"],
       [form.businessName.trim(), "Listing name"],
@@ -1247,10 +1255,12 @@ export default function AddListingPage() {
     // A checkbox click or another field interaction can be the first event
     // Instagram/Messenger emits after native autofill. Snapshot every visible
     // control before this update redraws the panel and loses those values.
-    setAccount((current) => ({
-      ...accountFromVisibleControls(current),
+    const nextAccount = {
+      ...accountFromVisibleControls(latestAccount.current),
       [field]: nextValue,
-    }));
+    };
+    latestAccount.current = nextAccount;
+    setAccount(nextAccount);
     setSubmitError(null);
     if (requiredAttentionStep === 1) setRequiredAttentionStep(null);
   };
@@ -1312,9 +1322,12 @@ export default function AddListingPage() {
 
   const goNext = () => {
     const accountForValidation = step === 1 && !isEditing && !auth.isAuthenticated
-      ? accountFromVisibleControls(account)
+      ? accountFromVisibleControls(latestAccount.current)
       : account;
-    if (accountForValidation !== account) setAccount(accountForValidation);
+    if (accountForValidation !== account) {
+      latestAccount.current = accountForValidation;
+      setAccount(accountForValidation);
+    }
     if (!canContinue(accountForValidation)) {
       const missingFields = missingRequiredFieldIds(accountForValidation);
       setRequiredAttentionStep(step);
