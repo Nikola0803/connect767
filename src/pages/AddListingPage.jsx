@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
@@ -13,6 +13,7 @@ import {
   getMyListings,
   getBookingSettings,
   saveBookingSettings,
+  saveServerListingDraft,
   resumeSavedListingDraft,
   getCheckoutConfig,
   createListingPaymentIntent,
@@ -771,11 +772,13 @@ export default function AddListingPage() {
   const [loadedLocalDraft, setLoadedLocalDraft] = useState("");
   const [guestDraftResumeStep, setGuestDraftResumeStep] = useState(null);
   const [draftSaveStatus, setDraftSaveStatus] = useState("");
+  const [serverDraftSaveStatus, setServerDraftSaveStatus] = useState("");
   const [localDraftError, setLocalDraftError] = useState("");
   const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
   const [guestDrafts, setGuestDrafts] = useState([]);
   const draftFinished = useRef(false);
   const createdListingId = useRef(null);
+  const serverDraftWrites = useRef(Promise.resolve());
   const latestForm = useRef(form);
   latestForm.current = form;
   const socialLinks = Object.fromEntries(socialPlatforms.map((platform) => {
@@ -795,6 +798,29 @@ export default function AddListingPage() {
     setDraftStarted(true);
     trackMarketingEventOnce("listing_started", `listing_${activeDraftId}`, { path: "/listings/submit", eventKey: activeDraftId });
   };
+
+  const persistServerDraft = useCallback((snapshot, snapshotStep, { includeUploads = false } = {}) => {
+    if (!auth.isAuthenticated || isEditing || previewStep || draftFinished.current) {
+      return Promise.resolve(null);
+    }
+    setServerDraftSaveStatus("saving");
+    const write = () => saveServerListingDraft({
+      clientDraftId: activeDraftId,
+      listingId: createdListingId.current,
+      form: snapshot,
+      step: snapshotStep,
+      includeUploads,
+    }).then((result) => {
+      if (result?.id) createdListingId.current = result.id;
+      setServerDraftSaveStatus("saved");
+      return result;
+    }).catch((error) => {
+      setServerDraftSaveStatus("error");
+      throw error;
+    });
+    serverDraftWrites.current = serverDraftWrites.current.catch(() => null).then(write);
+    return serverDraftWrites.current;
+  }, [activeDraftId, auth.isAuthenticated, isEditing, previewStep]);
 
   useEffect(() => {
     if (isEditing || previewStep || auth.isAuthenticated || localDraftId || draftStarted) return;
@@ -876,6 +902,21 @@ export default function AddListingPage() {
   }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, form, guestDraftResumeStep, isEditing, loadingLocalDraft,
     localDraftId, localDraftOwner, meetingMaximumError, previewStep, searchParams, setSearchParams, step]);
 
+  useEffect(() => {
+    if (!draftStarted || !auth.isAuthenticated || isEditing || previewStep || draftFinished.current) return;
+    const timer = window.setTimeout(() => {
+      persistServerDraft(form, step).then((result) => {
+        if (!result?.id) return;
+        saveListingDraft(draftOwner, activeDraftId, form, {
+          ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
+          savedListingId: result.id,
+        }).catch(() => {});
+      }).catch(() => {});
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [activeDraftId, auth.isAuthenticated, coverPhotoError, draftOwner, draftStarted, form, isEditing,
+    meetingMaximumError, persistServerDraft, previewStep, step]);
+
   useEffect(() => () => {
     const current = latestForm.current;
     [current.logoPreview, current.photoPreview, ...current.galleryPreviews].forEach((url) => {
@@ -923,7 +964,7 @@ export default function AddListingPage() {
       if (draft.stage === "payment") {
         setPendingPayment({ listingId: draft.id });
       } else {
-        setStep(draft.stage === "contact" ? 3 : 2);
+        setStep(Math.max(2, Math.min(4, Number(draft.step) || (draft.stage === "contact" ? 3 : 2))));
       }
     }).catch((error) => {
       if (active) setLoadError(error.message || "Couldn't open your saved listing draft.");
@@ -1127,6 +1168,16 @@ export default function AddListingPage() {
     setSubmitting(true);
     const listing = { ...form, ...socialLinks };
     try {
+      // Flush the latest plan and form values before completing the same CMS
+      // record. If the draft endpoint is temporarily unavailable, the normal
+      // final submission path still remains available.
+      if (auth.isAuthenticated && !isEditing) {
+        await persistServerDraft(listing, step).catch(() => null);
+      }
+      // Stop new autosaves and let any already-queued write finish before the
+      // final update publishes/completes this same CMS record.
+      draftFinished.current = true;
+      await serverDraftWrites.current.catch(() => null);
       if (isEditing) {
         const updated = await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId) });
         draftFinished.current = true;
@@ -1174,6 +1225,7 @@ export default function AddListingPage() {
         setSubmitted(true);
       }
     } catch (err) {
+      draftFinished.current = false;
       if (err.payload?.code === "c767_email_exists") setStep(1);
       setSubmitError(err.message || "Something went wrong submitting your listing.");
     } finally {
@@ -1429,6 +1481,13 @@ export default function AddListingPage() {
         ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
         savedListingId: createdListingId.current,
       });
+      if (auth.isAuthenticated && !isEditing) {
+        // Routine autosaves intentionally remain text-only. An explicit save
+        // is the right time to upload the current media once without making
+        // mobile users repeatedly resend large files on every field change.
+        const result = await persistServerDraft(form, step, { includeUploads: true });
+        if (result?.id) createdListingId.current = result.id;
+      }
       navigate(auth.isAuthenticated ? "/dashboard" : "/listings");
     } catch {
       setDraftSaveStatus("error");
@@ -1617,7 +1676,17 @@ export default function AddListingPage() {
           )}
           {draftOwner && draftStarted && !isEditing && !previewStep && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
-              <p role="status">{draftSaveStatus === "error" ? "This browser could not save the draft. Keep this page open to finish." : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"}</p>
+              <p role="status">{
+                draftSaveStatus === "error"
+                  ? "This browser could not save the draft. Keep this page open to finish."
+                  : serverDraftSaveStatus === "error"
+                    ? "Saved on this device, but account sync failed. Select Save & exit to retry."
+                    : auth.isAuthenticated && serverDraftSaveStatus === "saved"
+                      ? "Draft saved to your account."
+                      : auth.isAuthenticated && serverDraftSaveStatus === "saving"
+                        ? "Saving draft to your account…"
+                        : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"
+              }</p>
               <button type="button" onClick={saveAndExit} disabled={submitting} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
               {(form.bookingEnabled || form.sellProducts) && (
                 <p className="w-full">For privacy, re-enter unsaved payout details and private meeting details when you resume.</p>

@@ -7,6 +7,7 @@ import {
   removeListingAccountRecovery,
   removeListingDraft,
   removeListingEditRecovery,
+  savedListingDrafts,
   saveListingDraft,
   saveListingAccountRecovery,
   saveListingEditRecovery,
@@ -92,5 +93,18 @@ describe("mobile-safe listing persistence", () => {
     await removeListingDraft(draftId);
     expect(await getListingDraft("guest", draftId)).toBeNull();
     expect(await getListingDrafts("guest")).toEqual([]);
+  });
+
+  it("uses the CMS draft step when displaying resumable progress", () => {
+    expect(savedListingDrafts([{
+      id: 72,
+      title: "Island Studio",
+      draftStage: "details",
+      draftStep: 4,
+    }])).toEqual([expect.objectContaining({
+      completed: 3,
+      total: 4,
+      remaining: ["Review & publish"],
+    })]);
   });
 });

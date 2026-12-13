@@ -286,14 +286,16 @@ export function savedListingDrafts(listings = []) {
   return listings.filter((listing) => Boolean(listing.draftStage)).map((listing) => {
     const payment = listing.draftStage === "payment";
     const contact = listing.draftStage === "contact";
+    const savedStep = Math.max(1, Math.min(4, Number(listing.draftStep) || (contact ? 3 : 1)));
+    const remainingSteps = ["Choose a plan", "Listing details", "Contact & photos", "Review & publish"];
     return {
       id: `saved-${listing.id}`,
       listingId: listing.id,
       title: listing.title || "Untitled listing",
       href: `/listings/submit?savedDraft=${encodeURIComponent(listing.id)}`,
-      completed: payment ? 4 : contact ? 2 : 0,
+      completed: payment ? 4 : Math.max(0, savedStep - 1),
       total: payment ? 5 : 4,
-      remaining: payment ? ["Classified payment"] : contact ? ["Contact & photos", "Review & publish"] : ["Review listing details", "Submit listing"],
+      remaining: payment ? ["Classified payment"] : remainingSteps.slice(Math.max(0, savedStep - 1)),
     };
   });
 }

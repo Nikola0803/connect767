@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.9 =
+* Adds authenticated server-side listing drafts with cross-device dashboard recovery.
+* Keeps the existing mobile browser fallback while excluding passwords, payout details and private meeting credentials from draft synchronization.
+
 = 2.17.8 =
 * Restrict directory profile reminders to business listing accounts so Buyers Accounts never receive listing-onboarding reminders.
 
