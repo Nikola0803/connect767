@@ -27,6 +27,8 @@ import {
 import { getStripe } from "../lib/stripeClient";
 import Button from "../components/ui/Button";
 import ListingIndustryPicker from "../components/ListingIndustryPicker";
+import ListingSearchPicker from "../components/ListingSearchPicker";
+import { listingCountryOptions } from "../data/listingCountries";
 import ListingTierCards from "../components/ListingTierCards";
 import DemoModeNotice from "../components/DemoModeNotice";
 import ListingProfile from "../components/ListingProfile";
@@ -1439,9 +1441,8 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     }));
   };
 
-  const updateListingLocation = (field) => (event) => {
+  const updateListingLocation = (field, value) => {
     noteListingStarted();
-    const value = event.target.value;
     setForm((current) => {
       const next = { ...current, [field]: value };
       return {
@@ -2082,13 +2083,16 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                   label="Country"
                   htmlFor="locationCountry"
                   required
-                  error={showBusinessRequiredErrors && locationCountryIsIncomplete ? "Enter a country." : ""}
+                  error={showBusinessRequiredErrors && locationCountryIsIncomplete ? "Select a country." : ""}
                 >
-                  <Input
+                  <ListingSearchPicker
                     id="locationCountry"
-                    placeholder="e.g. Dominica"
                     value={form.locationCountry}
-                    onChange={updateListingLocation("locationCountry")}
+                    options={listingCountryOptions}
+                    listLabel="Countries and territories"
+                    placeholder="Search countries"
+                    noResults="No countries found. Try another search."
+                    onChange={(country) => updateListingLocation("locationCountry", country)}
                     error={showBusinessRequiredErrors && locationCountryIsIncomplete}
                     aria-invalid={showBusinessRequiredErrors && locationCountryIsIncomplete}
                     required
@@ -2105,7 +2109,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     id="locationArea"
                     placeholder="e.g. Roseau"
                     value={form.locationArea}
-                    onChange={updateListingLocation("locationArea")}
+                    onChange={(event) => updateListingLocation("locationArea", event.target.value)}
                     error={showBusinessRequiredErrors && locationAreaIsIncomplete}
                     aria-invalid={showBusinessRequiredErrors && locationAreaIsIncomplete}
                     required

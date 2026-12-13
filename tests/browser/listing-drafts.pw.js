@@ -63,6 +63,7 @@ test("a guest can save and resume a listing without registering or submitting it
   await page.locator("#yearsExperience").fill("5");
   await page.locator("#description").fill("Listing details that must survive a draft resume.");
   await page.locator("#locationCountry").fill("Dominica");
+  await page.getByRole("option", { name: "Dominica", exact: true }).click();
   await page.locator("#locationArea").fill("Roseau");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#contactEmail").fill(listingEmail);
@@ -88,6 +89,7 @@ test("a guest can save and resume a listing without registering or submitting it
   await expect(page.locator("#contactEmail")).toHaveValue(listingEmail);
   await page.getByRole("main").getByRole("button", { name: /\bBack$/ }).click();
   await expect(page.locator("#businessName")).toHaveValue("Guest Photo Studio");
+  await expect(page.locator("#locationCountry")).toHaveValue("Dominica");
 
   const storesPassword = await page.evaluate((password) => new Promise((resolve, reject) => {
     const request = indexedDB.open("c767-listing-drafts");
@@ -162,8 +164,9 @@ test("a guest submits listing, business account and booking settings together an
   await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
   await page.locator("#yearsExperience").fill("5");
   await page.locator("#description").fill("A complete listing used to test submission.");
-  await page.locator("#locationCountry").fill("Dominica");
-  await page.locator("#locationArea").fill("Roseau");
+  await page.locator("#locationCountry").fill("St.Maarten");
+  await page.getByRole("option", { name: "Sint Maarten Dutch part" }).click();
+  await page.locator("#locationArea").fill("Philipsburg");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#contactEmail").fill("contact-listing@example.test");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -187,6 +190,7 @@ test("a guest submits listing, business account and booking settings together an
   expect(submitted[0].authorization).toBeUndefined();
   expect(submitted[0].fields).toMatchObject({
     businessName: "Guest Test Listing",
+    location: "Philipsburg, Sint Maarten",
     email: "contact-listing@example.test",
     registrationName: newOwner.name,
     registrationEmail: newOwner.email,
@@ -245,6 +249,7 @@ test("listing uploads survive leaving the wizard and reloading the resumed draft
   await page.locator("#yearsExperience").fill("5");
   await page.locator("#description").fill("A sample listing with saved photos.");
   await page.locator("#locationCountry").fill("Dominica");
+  await page.getByRole("option", { name: "Dominica", exact: true }).click();
   await page.locator("#locationArea").fill("Roseau");
   await page.getByRole("button", { name: "Continue" }).click();
 
