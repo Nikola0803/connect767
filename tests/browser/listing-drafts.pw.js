@@ -35,23 +35,48 @@ test("a guest can save and resume a listing without registering or submitting it
   await openRoute(page, wizard, /Create your listing/i);
   await page.getByRole("button", { name: "Select Free Listing" }).click();
   const accountPassword = page.locator("#accountPassword");
+  const confirmation = page.locator("#accountConfirmPassword");
+  const accountName = "Guest Listing Owner";
+  const accountEmail = "guest-listing@example.test";
+  const listingEmail = "guest-contact@example.test";
   const testPassword = "local-preview-only-567";
-  if (await accountPassword.isVisible()) {
-    await page.locator("#accountName").fill("Guest Listing Owner");
-    await page.locator("#accountEmail").fill("guest-listing@example.test");
-    await accountPassword.fill(testPassword);
-    await page.locator("#accountConfirmPassword").fill(testPassword);
-    await page.locator("#accountTerms").check();
-  }
+  await page.locator("#accountName").fill(accountName);
+  await page.locator("#accountEmail").fill(accountEmail);
+  await accountPassword.fill(testPassword);
+  await confirmation.fill(testPassword);
+  await page.locator("#accountTerms").check();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#businessName").fill("Guest Photo Studio");
+  await page.locator("#category").fill("Catering");
+  await page.locator("#category-industries-catering").click();
+  await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
+  await page.locator("#yearsExperience").fill("5");
+  await page.locator("#description").fill("Listing details that must survive a draft resume.");
+  await page.locator("#locationCountry").fill("Dominica");
+  await page.locator("#locationArea").fill("Roseau");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#contactEmail").fill(listingEmail);
   await page.getByRole("button", { name: "Save & exit" }).click();
   await expect(page).toHaveURL(mockCmsUrl + "/listings");
 
+  const expectPasswordReentry = async () => {
+    await expect(page.getByText("Re-enter your password to continue your saved listing.")).toBeVisible();
+    await expect(page.locator("#accountName")).toHaveValue(accountName);
+    await expect(page.locator("#accountEmail")).toHaveValue(accountEmail);
+    await expect(page.locator("#accountTerms")).toBeChecked();
+    await expect(accountPassword).toHaveValue("");
+    await expect(confirmation).toHaveValue("");
+  };
   await openRoute(page, wizard, /Create your listing/i);
   await page.getByRole("link", { name: "Resume Guest Photo Studio" }).click();
-  await expect(page.locator("#businessName")).toHaveValue("Guest Photo Studio");
+  await expectPasswordReentry();
   await page.reload();
+  await expectPasswordReentry();
+  await accountPassword.fill(testPassword);
+  await confirmation.fill(testPassword);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator("#contactEmail")).toHaveValue(listingEmail);
+  await page.getByRole("main").getByRole("button", { name: /\bBack$/ }).click();
   await expect(page.locator("#businessName")).toHaveValue("Guest Photo Studio");
 
   const storesPassword = await page.evaluate((password) => new Promise((resolve, reject) => {
@@ -62,7 +87,8 @@ test("a guest can save and resume a listing without registering or submitting it
       const rows = database.transaction("drafts").objectStore("drafts").getAll();
       rows.onerror = () => reject(rows.error);
       rows.onsuccess = () => {
-        resolve(JSON.stringify(rows.result).includes(password));
+        const browserStorage = [...Object.values(localStorage), ...Object.values(sessionStorage)];
+        resolve(JSON.stringify([...rows.result, ...browserStorage]).includes(password));
         database.close();
       };
     };
