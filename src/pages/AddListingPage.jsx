@@ -585,7 +585,7 @@ function StepIndicator({ current }) {
   );
 }
 
-function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors = false }) {
+function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors = false, resumingDraft = false }) {
   const termsAreMissing = showRequiredErrors && !account.agree;
   const nameIsMissing = showRequiredErrors && !account.name.trim();
   const emailIsInvalid = showRequiredErrors && !hasValidEmail(account.email);
@@ -601,7 +601,9 @@ function OwnerAccountPanel({ account, onChange, signInHref, showRequiredErrors =
         <div>
           <h2 className="font-heading text-lg font-semibold text-primary-950 sm:text-xl">Your Listing Account Details</h2>
           <p className="mt-1 text-xs leading-relaxed text-foreground-600">
-            We’ll create your business listing account when you submit your completed listing.
+            {resumingDraft
+              ? "Re-enter your password to continue your saved listing."
+              : "We’ll create your business listing account when you submit your completed listing."}
           </p>
         </div>
       </div>
@@ -767,6 +769,7 @@ export default function AddListingPage() {
   const listingStarted = useRef(false);
   const [draftStarted, setDraftStarted] = useState(false);
   const [loadedLocalDraft, setLoadedLocalDraft] = useState("");
+  const [guestDraftResumeStep, setGuestDraftResumeStep] = useState(null);
   const [draftSaveStatus, setDraftSaveStatus] = useState("");
   const [localDraftError, setLocalDraftError] = useState("");
   const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
@@ -784,6 +787,7 @@ export default function AddListingPage() {
   const invalidSocialPlatforms = socialPlatforms.filter((platform) => socialLinks[platform] === null);
   const draftOwnerChanged = Boolean(draftStarted && localDraftOwner
     && localDraftOwner !== GUEST_DRAFT_OWNER && localDraftOwner !== draftOwner);
+  const loadingLocalDraft = Boolean(localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId);
 
   const noteListingStarted = () => {
     if (isEditing || listingStarted.current || previewStep) return;
@@ -819,9 +823,21 @@ export default function AddListingPage() {
       const restored = normalizeListingLocationFields({ ...initialForm, ...restoreListingDraftForm(draft.form) });
       setForm(restored);
       const restoredStep = listingDraftProgress(restored, draft.progress?.step || 1, false, false).step;
-      const credentialsMustBeReentered = !auth.isAuthenticated &&
-        (!latestAccount.current.password || !latestAccount.current.confirmPassword);
-      setStep(credentialsMustBeReentered ? 1 : restoredStep);
+      if (!auth.isAuthenticated) {
+        const recovered = getListingAccountRecovery(localDraftId)?.account;
+        const restoredAccount = {
+          name: recovered?.name || "",
+          email: recovered?.email || "",
+          password: "",
+          confirmPassword: "",
+          agree: Boolean(recovered?.agree),
+        };
+        latestAccount.current = restoredAccount;
+        setAccount(restoredAccount);
+      }
+      const resumeAfterPassword = !auth.isAuthenticated && restoredStep > 1;
+      setGuestDraftResumeStep(resumeAfterPassword ? restoredStep : null);
+      setStep(resumeAfterPassword ? 1 : restoredStep);
       setLoadedLocalDraft(localDraftId);
       setLocalDraftOwner(draft.owner);
       setDraftSaveStatus("saved");
@@ -837,12 +853,12 @@ export default function AddListingPage() {
 
   useEffect(() => {
     if (isEditing || previewStep || !draftStarted || !draftOwner || draftFinished.current
-      || (localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId)
+      || loadingLocalDraft
       || draftOwnerChanged) return;
     let active = true;
     setDraftSaveStatus("saving");
     saveListingDraft(draftOwner, activeDraftId, form, {
-      ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
+      ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
       savedListingId: createdListingId.current,
     }).then(() => {
       if (!active) return;
@@ -857,7 +873,7 @@ export default function AddListingPage() {
       if (active) setDraftSaveStatus("error");
     });
     return () => { active = false; };
-  }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, entryDraftId, form, isEditing, loadedLocalDraft,
+  }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, form, guestDraftResumeStep, isEditing, loadingLocalDraft,
     localDraftId, localDraftOwner, meetingMaximumError, previewStep, searchParams, setSearchParams, step]);
 
   useEffect(() => () => {
@@ -873,9 +889,9 @@ export default function AddListingPage() {
   }, [editRecoveryKey, form, isEditing, listingId, loadingExisting]);
 
   useEffect(() => {
-    if (isEditing || auth.isAuthenticated || previewStep || draftFinished.current) return;
+    if (isEditing || auth.isAuthenticated || previewStep || loadingLocalDraft || localDraftError || draftFinished.current) return;
     saveListingAccountRecovery(activeDraftId, account);
-  }, [account, activeDraftId, auth.isAuthenticated, isEditing, previewStep]);
+  }, [account, activeDraftId, auth.isAuthenticated, isEditing, loadingLocalDraft, localDraftError, previewStep]);
 
   useEffect(() => {
     const preserveLatestValues = () => {
@@ -1395,6 +1411,11 @@ export default function AddListingPage() {
     noteListingStarted();
     if (step === 1 && !isEditing) {
       setForm((current) => prefillListingFromAccount(current, auth.isAuthenticated ? auth : accountForValidation));
+      if (guestDraftResumeStep !== null) {
+        setStep(listingDraftProgress(form, guestDraftResumeStep, coverPhotoError, meetingMaximumError).step);
+        setGuestDraftResumeStep(null);
+        return;
+      }
     }
     setStep((s) => Math.min(4, s + 1));
   };
@@ -1405,7 +1426,7 @@ export default function AddListingPage() {
     setDraftSaveStatus("saving");
     try {
       await saveListingDraft(draftOwner, activeDraftId, form, {
-        ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
+        ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
         savedListingId: createdListingId.current,
       });
       navigate(auth.isAuthenticated ? "/dashboard" : "/listings");
@@ -1445,7 +1466,7 @@ export default function AddListingPage() {
     );
   }
 
-  if ((isEditing && loadingExisting) || (localDraftId && localDraftId !== entryDraftId && loadedLocalDraft !== localDraftId)) {
+  if ((isEditing && loadingExisting) || loadingLocalDraft) {
     return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
   }
 
@@ -1643,7 +1664,7 @@ export default function AddListingPage() {
                 </p>
               )}
               {!isEditing && !auth.isAuthenticated && (
-                <OwnerAccountPanel account={account} onChange={updateAccount} signInHref={signInHref} showRequiredErrors={showAccountRequiredErrors} />
+                <OwnerAccountPanel key={activeDraftId} account={account} onChange={updateAccount} signInHref={signInHref} showRequiredErrors={showAccountRequiredErrors} resumingDraft={guestDraftResumeStep !== null} />
               )}
             </section>
           )}
