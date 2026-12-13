@@ -1,53 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getListingBySlug } from "../data/repository";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
 import DirectoryListingCard from "./DirectoryListingCard";
 
-const visibleHistory = () => getRecentlyViewed().slice(0, 4);
-
-export default function RecentlyViewed({ loadListing = getListingBySlug }) {
+export default function RecentlyViewed() {
   const [items, setItems] = useState(() => getRecentlyViewed().slice(0, 4));
 
   useEffect(() => {
-    let cancelled = false;
-    let refreshVersion = 0;
-
-    const refresh = async () => {
-      const version = ++refreshVersion;
-      const savedItems = visibleHistory();
-      setItems(savedItems);
-
-      // Local storage preserves the discovery order, but its listing fields
-      // are only a snapshot from the last profile visit. Hydrate those rows
-      // from the canonical listing endpoint so edits such as a new location,
-      // title or cover photo cannot leave a stale Recently viewed card behind.
-      const currentItems = await Promise.all(savedItems.map(async (item) => {
-        if (item.type !== "listing") return item;
-        try {
-          const current = await loadListing(item.slug);
-          return current
-            ? { ...item, ...current, type: "listing", viewedAt: item.viewedAt }
-            : item;
-        } catch {
-          // Recently viewed is optional discovery UI. Keep the saved card
-          // usable if one background refresh is temporarily unavailable.
-          return item;
-        }
-      }));
-
-      if (!cancelled && version === refreshVersion) setItems(currentItems);
-    };
-
-    refresh();
+    const refresh = () => setItems(getRecentlyViewed().slice(0, 4));
     window.addEventListener("storage", refresh);
     window.addEventListener("c767-recently-viewed", refresh);
     return () => {
-      cancelled = true;
       window.removeEventListener("storage", refresh);
       window.removeEventListener("c767-recently-viewed", refresh);
     };
-  }, [loadListing]);
+  }, []);
 
   if (items.length === 0) return null;
 
@@ -75,19 +42,23 @@ export default function RecentlyViewed({ loadListing = getListingBySlug }) {
               to={`/shop/${item.slug}`}
               className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
             >
-              <div
-                data-testid="recent-product-image-frame"
-                className="relative m-2 mb-0 flex aspect-[16/9] items-center justify-center overflow-hidden rounded-[1.15rem] bg-background-100"
-              >
+              <div className="relative m-2 mb-0 aspect-[16/9] overflow-hidden rounded-[1.15rem] bg-background-100" aria-hidden="true">
                 {item.image ? (
-                  <img
-                    data-testid="recent-product-image"
-                    src={item.image}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="block h-full w-full max-h-full max-w-full object-contain object-center"
-                  />
+                  <>
+                    <img
+                      src={item.image}
+                      alt=""
+                      loading="lazy"
+                      className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+                    />
+                    <div className="absolute inset-0 bg-background-50/15" />
+                    <img
+                      src={item.image}
+                      alt=""
+                      loading="lazy"
+                      className="relative z-[1] h-full w-full object-contain transition duration-300 group-hover:scale-[1.02]"
+                    />
+                  </>
                 ) : null}
               </div>
               <div className="flex flex-1 flex-col p-3">
