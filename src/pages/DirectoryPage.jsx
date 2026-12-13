@@ -474,13 +474,8 @@ export default function DirectoryPage() {
 
       <div className="w-full px-4 pb-14 pt-6 md:px-8 md:pt-8 lg:px-12">
         <div className="raised-panel mx-auto max-w-[84rem]">
-          <div className="mb-7 flex flex-col gap-4 border-b border-background-200/80 pb-5 sm:flex-row sm:items-end">
-            <div>
-              <h2 className="font-heading text-2xl md:text-4xl font-light text-foreground-950">
-                Directory <span className="text-accent-500 italic">Listings</span>
-              </h2>
-            </div>
-            <div className="sm:ml-auto flex items-center gap-2">
+          <div className="mb-7 flex items-center justify-end gap-2 border-b border-background-200/80 pb-5">
+            <div className="flex items-center gap-2">
               <label className="sr-only" htmlFor="directory-sort">Sort</label>
               <select
                 id="directory-sort"
