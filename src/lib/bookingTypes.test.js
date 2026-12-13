@@ -2,18 +2,35 @@ import { describe, expect, it } from "vitest";
 import {
   bookingRateUnit,
   bookingRateLabel,
+  bookingTypeLabel,
   bookingTypeOptions,
+  isRentalBookingType,
+  normalizeBookingPriceUnit,
+  normalizeBookingType,
   normalizeRentalRateUnit,
   rentalBookingTypes,
   rentalUnitsBetween,
 } from "./bookingTypes";
 
 describe("booking types", () => {
-  it("offers every Rental industry plus Appointment or service", () => {
-    expect(bookingTypeOptions[0]).toEqual({ value: "appointment", label: "Appointment or service" });
-    expect(bookingTypeOptions.slice(1).map((option) => option.value)).toEqual(
+  it("offers appointment and consultation options before the rental industries", () => {
+    expect(bookingTypeOptions.slice(0, 2)).toEqual([
+      { value: "appointment", label: "Appointment or service" },
+      { value: "consultation", label: "Consultation" },
+    ]);
+    expect(bookingTypeOptions.slice(2).map((option) => option.value)).toEqual(
       rentalBookingTypes.map((industry) => industry.slug),
     );
+  });
+
+  it("keeps consultations distinct and uses meeting pricing", () => {
+    expect(normalizeBookingType("consultation")).toBe("consultation");
+    expect(bookingTypeLabel("consultation")).toBe("Consultation");
+    expect(isRentalBookingType("consultation")).toBe(false);
+    expect(bookingRateUnit("consultation")).toBe("booking");
+    expect(normalizeBookingPriceUnit("free", "consultation")).toBe("free");
+    expect(normalizeBookingType("rental")).toBe("rental");
+    expect(normalizeBookingType("unknown")).toBe("appointment");
   });
 
   it.each([

@@ -16,6 +16,7 @@ export const rentalRateUnitOptions = [
 export const rentalBookingTypes = rentalCategory?.industries || [];
 export const bookingTypeOptions = [
   { value: "appointment", label: "Appointment or service" },
+  { value: "consultation", label: "Consultation" },
   ...rentalBookingTypes.map(({ slug, label }) => ({ value: slug, label })),
 ];
 
@@ -64,13 +65,12 @@ export function bookingRateLabel(type, selectedUnit = "") {
 }
 
 export function bookingTypeLabel(type) {
-  if (type === "appointment") return "Appointment or service";
   if (type === "rental") return "Rental stay";
-  return rentalBookingTypes.find(({ slug }) => slug === type)?.label || "Rental";
+  return bookingTypeOptions.find(({ value }) => value === type)?.label || "Rental";
 }
 
 export function normalizeBookingType(type) {
-  return type === "appointment" || isRentalBookingType(type) ? type : "appointment";
+  return type === "rental" || bookingTypeOptions.some(({ value }) => value === type) ? type : "appointment";
 }
 
 export function rentalUnitsBetween(startDate, endDate, unit) {

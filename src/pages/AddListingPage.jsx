@@ -2112,7 +2112,7 @@ export default function AddListingPage() {
                       <FormField
                         label="Booking type"
                         htmlFor="bookingType"
-                        hint="Choose the service or exact rental industry. The correct rate period is applied automatically."
+                        hint="Choose an appointment, consultation, or rental type."
                       >
                         <Select id="bookingType" value={form.bookingType} onChange={(event) => setForm((current) => ({
                           ...current,
@@ -2248,7 +2248,7 @@ export default function AddListingPage() {
                           ? "per-minute rate"
                           : form.bookingPriceUnit === "hour"
                             ? "hourly rate"
-                            : "appointment rate"}
+                            : form.bookingType === "consultation" ? "consultation rate" : "appointment rate"}
                       onChange={(bookingRateRules) => setForm((current) => ({ ...current, bookingRateRules }))}
                       onSave={saveSpecialRates}
                     />}

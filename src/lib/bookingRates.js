@@ -1,3 +1,5 @@
+import { isRentalBookingType } from "./bookingTypes";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const pad = (value) => String(value).padStart(2, "0");
@@ -91,7 +93,7 @@ export function bookingPriceForSelection({
   durationMinutes = 30,
   priceUnit = "appointment",
 }) {
-  if (bookingType === "appointment") {
+  if (!isRentalBookingType(bookingType)) {
     if (priceUnit === "free") return 0;
     const rate = bookingRateForDate(preferredDate, basePriceCents, rules);
     const minutes = Math.max(15, Number(durationMinutes) || 30);

@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.10 =
+* Add Consultation as a booking type with meeting durations, free and paid pricing, and confirmed meeting links.
+
 = 2.17.9 =
 * Adds authenticated server-side listing drafts with cross-device dashboard recovery.
 * Keeps the existing mobile browser fallback while excluding passwords, payout details and private meeting credentials from draft synchronization.

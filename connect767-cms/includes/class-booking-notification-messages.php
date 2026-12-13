@@ -107,7 +107,7 @@ final class C767_Booking_Notification_Messages
             $lines[] = 'Location: ' . $location;
         }
         if ($private_details && !($schedule['allDay'] ?? false)
-            && in_array((string) get_post_meta($id, 'booking_type', true), ['', 'appointment'], true)) {
+            && in_array((string) get_post_meta($id, 'booking_type', true), ['', ...C767_REST_Listings::MEETING_BOOKING_TYPES], true)) {
             $meeting = esc_url_raw((string) get_post_meta($listing_id, 'booking_meeting_url', true), ['https']);
             $instructions = sanitize_textarea_field((string) get_post_meta($listing_id, 'booking_meeting_instructions', true));
             if ($meeting) {

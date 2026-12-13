@@ -106,16 +106,16 @@ describe("booking rate calendar", () => {
     ]).map((rule) => rule.id)).toEqual(["earlier", "later"]);
   });
 
-  it("prices meetings by the minute or hour", () => {
+  it.each(["appointment", "consultation"])("prices a meeting (%s) by the minute or hour", (bookingType) => {
     expect(bookingPriceForSelection({
-      bookingType: "appointment",
+      bookingType,
       preferredDate: "2030-07-03",
       basePriceCents: 200,
       durationMinutes: 45,
       priceUnit: "minute",
     })).toBe(9000);
     expect(bookingPriceForSelection({
-      bookingType: "appointment",
+      bookingType,
       preferredDate: "2030-07-03",
       basePriceCents: 12000,
       durationMinutes: 90,

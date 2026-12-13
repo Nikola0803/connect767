@@ -119,7 +119,7 @@ class C767_Meta_Fields
                 'label' => 'Booking type',
                 'type' => 'string',
                 'options' => [
-                    'appointment', 'rental', 'apartments', 'audio-equipment', 'boats',
+                    ...C767_REST_Listings::MEETING_BOOKING_TYPES, 'rental', 'apartments', 'audio-equipment', 'boats',
                     'electronics', 'heavy-equipment', 'hotels', 'jet-ski',
                     'long-term-rental-housing', 'musical-equipment',
                     'short-term-rental-housing', 'tools', 'vehicles',

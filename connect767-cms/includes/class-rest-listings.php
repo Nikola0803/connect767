@@ -17,6 +17,7 @@ class C767_REST_Listings
     private const CLIENT_DRAFT_ID_META = '_c767_listing_client_draft_id';
     private const DRAFT_FORM_META = '_c767_listing_draft_form';
     private const DRAFT_STEP_META = '_c767_listing_draft_step';
+    const MEETING_BOOKING_TYPES = ['appointment', 'consultation'];
     const RENTAL_BOOKING_TYPES = [
         'rental', 'apartments', 'audio-equipment', 'boats', 'electronics',
         'heavy-equipment', 'hotels', 'jet-ski', 'long-term-rental-housing',
@@ -24,10 +25,10 @@ class C767_REST_Listings
         'video-equipment', 'video-games', 'event-venues', 'tents-tables-and-chairs',
     ];
 
-    private static function sanitize_booking_type($value)
+    public static function sanitize_booking_type($value)
     {
         $type = sanitize_key((string) $value);
-        return $type === 'appointment' || in_array($type, self::RENTAL_BOOKING_TYPES, true)
+        return in_array($type, self::MEETING_BOOKING_TYPES, true) || in_array($type, self::RENTAL_BOOKING_TYPES, true)
             ? $type
             : 'appointment';
     }
@@ -35,7 +36,7 @@ class C767_REST_Listings
     public static function sanitize_booking_price_unit($value, $booking_type = 'appointment')
     {
         $unit = sanitize_key((string) $value);
-        if ($unit === 'free' && $booking_type === 'appointment') {
+        if ($unit === 'free' && in_array($booking_type, self::MEETING_BOOKING_TYPES, true)) {
             return 'free';
         }
         return in_array($unit, ['appointment', 'minute', 'hour'], true) ? $unit : 'appointment';
@@ -589,7 +590,7 @@ class C767_REST_Listings
         $hide_contact_info = $enabled && $has_paid_rate;
         $requested_duration = $request->get_param('bookingDurationMinutes');
         $requested_max_duration = $request->get_param('bookingMaxDurationMinutes');
-        if ($booking_type === 'appointment') {
+        if (in_array($booking_type, self::MEETING_BOOKING_TYPES, true)) {
             $duration = filter_var($requested_duration ?? 30, FILTER_VALIDATE_INT, [
                 'options' => ['min_range' => 15, 'max_range' => 480],
             ]);
