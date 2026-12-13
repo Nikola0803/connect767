@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LISTING_COVER } from "../lib/listingCover";
@@ -67,5 +67,57 @@ describe("recently viewed listing covers", () => {
     expect(cover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
     expect(cover.closest(".m-2")).toHaveClass("mb-0", "rounded-[1.15rem]");
     expect(screen.getByTestId("recent-listing-card")).toBeVisible();
+  });
+
+  it("refreshes stale listing fields from the current directory profile", async () => {
+    rememberRecentlyViewed({
+      type: "listing",
+      slug: "sia-innovations-zb-v",
+      title: "Sia Innovations zb.V",
+      location: "",
+      image: "/old-cover.jpg",
+    });
+
+    const loadListing = async () => ({
+      slug: "sia-innovations-zb-v",
+      title: "Sia Innovations zb.V",
+      location: "Colebay, St.Maarten",
+      image: "/current-cover.jpg",
+      categorySlug: "services",
+      industryLabel: "Construction",
+      price: "$$",
+    });
+
+    render(<RecentlyViewed loadListing={loadListing} />, { wrapper: MemoryRouter });
+
+    await waitFor(() => {
+      expect(screen.getByText("Colebay, St.Maarten")).toBeVisible();
+    });
+    expect(screen.queryByText("Location available on profile")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Sia Innovations/ })).toHaveAttribute(
+      "src",
+      "/current-cover.jpg",
+    );
+  });
+
+  it("shows the entire shop image without changing the recent card frame size", () => {
+    rememberRecentlyViewed({
+      type: "product",
+      slug: "supportive-sports-bra",
+      title: "Full Coverage Supportive Sports Bra",
+      image: "/full-product-image.jpg",
+    });
+
+    render(<RecentlyViewed />, { wrapper: MemoryRouter });
+
+    const frame = screen.getByTestId("recent-product-image-frame");
+    const image = screen.getByTestId("recent-product-image");
+    expect(frame).toHaveClass("aspect-[16/9]", "m-2", "mb-0");
+    expect(image).toHaveClass("object-contain", "object-center", "max-h-full", "max-w-full");
+    expect(image).not.toHaveClass("object-cover", "scale-110", "group-hover:scale-[1.02]");
+    expect(screen.getByRole("link", { name: /Full Coverage Supportive Sports Bra/ })).toHaveAttribute(
+      "href",
+      "/shop/supportive-sports-bra",
+    );
   });
 });
