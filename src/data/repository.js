@@ -1046,6 +1046,56 @@ export function resumeSavedListingDraft(id) {
   return customClient.post(`/listings/${encodeURIComponent(id)}/resume`, {});
 }
 
+const serverDraftTextFields = [
+  "businessName", "category", "priceTier", "description", "tags", "amenities", "location",
+  "phone", "email", "website", "instagram", "facebook", "youtube", "twitter", "whatsapp",
+  "education", "degreeType", "experienceLevel", "yearsExperience", "tier", "logoPosition",
+  "logoZoom", "coverPosition", "coverZoom", "coverFit", "bookingType", "bookingRentalRateUnit",
+  "bookingPriceUnit", "bookingDurationMinutes", "bookingMaxDurationMinutes", "bookingPrice",
+];
+
+/**
+ * Keep an authenticated user's unfinished wizard in WordPress as a private
+ * listing draft. The device draft remains the fast/offline recovery layer;
+ * this safe subset makes the same work resumable on another device.
+ * Passwords, payout/bank fields and meeting credentials are intentionally
+ * never included. Routine autosaves omit upload bytes; an explicit
+ * "Save & exit" may opt in to sending the current listing media once.
+ */
+export async function saveServerListingDraft({ clientDraftId, listingId, form, step, includeUploads = false }) {
+  if (!isLiveApi || !clientDraftId) return listingId ? { id: listingId, status: "draft", step } : null;
+  const safeForm = {};
+  serverDraftTextFields.forEach((key) => {
+    const value = form?.[key];
+    if (value !== undefined && value !== null) safeForm[key] = value;
+  });
+  safeForm.sellProducts = Boolean(form?.sellProducts);
+  safeForm.bookingEnabled = Boolean(form?.bookingEnabled);
+  if (Array.isArray(form?.bookingRateRules)) safeForm.bookingRateRules = form.bookingRateRules;
+  const draft = {
+    clientDraftId,
+    listingId: listingId || undefined,
+    step,
+    form: safeForm,
+  };
+  if (!includeUploads) return customClient.post("/listings/draft", draft);
+
+  const payload = new FormData();
+  payload.append("clientDraftId", clientDraftId);
+  if (listingId) payload.append("listingId", String(listingId));
+  payload.append("step", String(step));
+  payload.append("form", JSON.stringify(safeForm));
+  if (form?.logoFile) payload.append("logo", form.logoFile);
+  if (form?.photoFile) payload.append("coverPhoto", form.photoFile);
+  (form?.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
+  const existingGallery = (form?.galleryPreviews || []).filter((url) => /^https?:\/\//i.test(url)).map((url) => ({
+    url,
+    alt: form?.galleryAltByUrl?.[url] || "",
+  }));
+  payload.append("existingGallery", JSON.stringify(existingGallery));
+  return customClient.post("/listings/draft", payload, { timeoutMs: LISTING_UPLOAD_TIMEOUT_MS });
+}
+
 /**
  * Powers the account dashboard (DashboardPage.jsx). In local/demo mode
  * there's no backend to have actually persisted a prior submission to, so
