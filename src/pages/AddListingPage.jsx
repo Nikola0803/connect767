@@ -49,6 +49,7 @@ import {
   getListingDraft,
   getListingDrafts,
   isListingDraftId,
+  linkListingDraftToAccount,
   removeListingAccountRecovery,
   removeListingEditRecovery,
   removeListingDraft,
@@ -773,6 +774,7 @@ export default function AddListingPage() {
   const [guestDraftResumeStep, setGuestDraftResumeStep] = useState(null);
   const [draftSaveStatus, setDraftSaveStatus] = useState("");
   const [serverDraftSaveStatus, setServerDraftSaveStatus] = useState("");
+  const [savingAndExiting, setSavingAndExiting] = useState(false);
   const [localDraftError, setLocalDraftError] = useState("");
   const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
   const [guestDrafts, setGuestDrafts] = useState([]);
@@ -810,8 +812,11 @@ export default function AddListingPage() {
       form: snapshot,
       step: snapshotStep,
       includeUploads,
-    }).then((result) => {
-      if (result?.id) createdListingId.current = result.id;
+    }).then(async (result) => {
+      if (result?.id && result.id !== createdListingId.current) {
+        createdListingId.current = result.id;
+        await linkListingDraftToAccount(draftOwner, activeDraftId, result.id);
+      }
       setServerDraftSaveStatus("saved");
       return result;
     }).catch((error) => {
@@ -820,7 +825,7 @@ export default function AddListingPage() {
     });
     serverDraftWrites.current = serverDraftWrites.current.catch(() => null).then(write);
     return serverDraftWrites.current;
-  }, [activeDraftId, auth.isAuthenticated, isEditing, previewStep]);
+  }, [activeDraftId, auth.isAuthenticated, draftOwner, isEditing, previewStep]);
 
   useEffect(() => {
     if (isEditing || previewStep || auth.isAuthenticated || localDraftId || draftStarted) return;
@@ -890,7 +895,7 @@ export default function AddListingPage() {
       if (!active) return;
       setDraftSaveStatus("saved");
       if (localDraftOwner !== draftOwner) setLocalDraftOwner(draftOwner);
-      if (!localDraftId) {
+      if (!localDraftId && !savingAndExiting) {
         const params = new URLSearchParams(searchParams);
         params.set("draft", activeDraftId);
         setSearchParams(params, { replace: true });
@@ -900,22 +905,15 @@ export default function AddListingPage() {
     });
     return () => { active = false; };
   }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, form, guestDraftResumeStep, isEditing, loadingLocalDraft,
-    localDraftId, localDraftOwner, meetingMaximumError, previewStep, searchParams, setSearchParams, step]);
+    localDraftId, localDraftOwner, meetingMaximumError, previewStep, savingAndExiting, searchParams, setSearchParams, step]);
 
   useEffect(() => {
-    if (!draftStarted || !auth.isAuthenticated || isEditing || previewStep || draftFinished.current) return;
+    if (!draftStarted || !auth.isAuthenticated || isEditing || previewStep || savingAndExiting || draftFinished.current) return;
     const timer = window.setTimeout(() => {
-      persistServerDraft(form, step).then((result) => {
-        if (!result?.id) return;
-        saveListingDraft(draftOwner, activeDraftId, form, {
-          ...listingDraftProgress(form, step, coverPhotoError, meetingMaximumError),
-          savedListingId: result.id,
-        }).catch(() => {});
-      }).catch(() => {});
+      persistServerDraft(form, step).catch(() => {});
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [activeDraftId, auth.isAuthenticated, coverPhotoError, draftOwner, draftStarted, form, isEditing,
-    meetingMaximumError, persistServerDraft, previewStep, step]);
+  }, [auth.isAuthenticated, draftStarted, form, isEditing, persistServerDraft, previewStep, savingAndExiting, step]);
 
   useEffect(() => () => {
     const current = latestForm.current;
@@ -1094,7 +1092,7 @@ export default function AddListingPage() {
   }, [isManagingBookings, loadingExisting, step]);
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submitting || savingAndExiting) return;
     setSubmitError(null);
     const submittedAccount = !isEditing && !auth.isAuthenticated
       ? accountFromVisibleControls(latestAccount.current)
@@ -1474,23 +1472,33 @@ export default function AddListingPage() {
   const goBack = () => setStep((s) => Math.max(1, s - 1));
 
   const saveAndExit = async () => {
-    if (!draftOwner || draftOwnerChanged || draftFinished.current) return;
+    if (!draftOwner || draftOwnerChanged || draftFinished.current || savingAndExiting || submitting) return;
+    setSavingAndExiting(true);
     setDraftSaveStatus("saving");
     try {
       await saveListingDraft(draftOwner, activeDraftId, form, {
         ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
         savedListingId: createdListingId.current,
       });
-      if (auth.isAuthenticated && !isEditing) {
-        // Routine autosaves intentionally remain text-only. An explicit save
-        // is the right time to upload the current media once without making
-        // mobile users repeatedly resend large files on every field change.
-        const result = await persistServerDraft(form, step, { includeUploads: true });
-        if (result?.id) createdListingId.current = result.id;
-      }
-      navigate(auth.isAuthenticated ? "/dashboard" : "/listings");
     } catch {
       setDraftSaveStatus("error");
+      setSavingAndExiting(false);
+      return;
+    }
+    setDraftSaveStatus("saved");
+
+    if (!auth.isAuthenticated) {
+      navigate("/listings");
+      return;
+    }
+
+    try {
+      // Only the explicit save uploads draft media. The browser copy is
+      // already saved and can be resumed if this request fails.
+      await persistServerDraft(form, step, { includeUploads: true });
+      navigate("/dashboard");
+    } catch {
+      navigate("/dashboard", { state: { listingDraftSavedOnDevice: true } });
     }
   };
   const showAccountRequiredErrors = requiredAttentionStep === 1;
@@ -1687,7 +1695,7 @@ export default function AddListingPage() {
                         ? "Saving draft to your account…"
                         : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"
               }</p>
-              <button type="button" onClick={saveAndExit} disabled={submitting} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
+              <button type="button" onClick={saveAndExit} disabled={submitting || savingAndExiting} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
               {(form.bookingEnabled || form.sellProducts) && (
                 <p className="w-full">For privacy, re-enter unsaved payout details and private meeting details when you resume.</p>
               )}
@@ -2647,7 +2655,7 @@ export default function AddListingPage() {
                     type="button"
                     variant="accent"
                     onClick={handleSubmit}
-                    disabled={submitting}
+                    disabled={submitting || savingAndExiting}
                     icon="ri-check-line"
                   >
                     {submitting

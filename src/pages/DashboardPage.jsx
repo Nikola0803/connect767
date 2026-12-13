@@ -62,7 +62,7 @@ const previewDrafts = [
 export default function DashboardPage() {
   const { isAuthenticated, email } = useAuth();
   const draftOwner = isAuthenticated ? String(getStoredUser()?.id || "") : "";
-  const { hash: routeHash } = useLocation();
+  const { hash: routeHash, state: routeState } = useLocation();
   const [activeHash, setActiveHash] = useState(() => window.location.hash);
   const bookingsSelected = activeHash === "#bookings-rentals";
   const [searchParams] = useSearchParams();
@@ -303,6 +303,11 @@ export default function DashboardPage() {
               </Link>
             )}
           </div>
+          {routeState?.listingDraftSavedOnDevice && (
+            <p role="status" className="text-sm text-foreground-700">
+              Draft saved on this device. Account sync failed. Resume the draft to try again.
+            </p>
+          )}
           {drafts.length > 0 && (
             <section id="listing-drafts" className="scroll-mt-24" aria-labelledby="listing-drafts-heading">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

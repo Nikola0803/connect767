@@ -176,6 +176,28 @@ export function saveListingDraft(owner, id, form, progress) {
   });
 }
 
+export function linkListingDraftToAccount(owner, id, savedListingId) {
+  const withAccountId = (draft) => ({
+    ...draft,
+    progress: { ...draft.progress, savedListingId },
+  });
+  return queueWrite(id, async () => {
+    const fallback = fallbackDraft(id);
+    if (fallback?.owner === owner) {
+      setStorageValue(browserStorage("localStorage"), fallbackKey(id), withAccountId(fallback));
+    }
+    await draftOperation("readwrite", (store) => {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        if (request.result?.owner === owner) store.put(withAccountId(request.result));
+      };
+      return request;
+    }).catch(() => {
+      // The localStorage copy still carries the ID if IndexedDB is unavailable.
+    });
+  });
+}
+
 export async function getListingDraft(owner, id) {
   if (!owner || !isListingDraftId(id)) return null;
   await pendingWrites.get(id)?.catch(() => {});
