@@ -224,17 +224,22 @@ describe("BookingForm", () => {
     expect(screen.getByRole("button", { name: /send booking request/i })).toBeInTheDocument();
   });
 
-  it("sends an explicitly free appointment to the host without payment or paid terms", async () => {
+  it.each([
+    ["appointment", "Book an appointment"],
+    ["consultation", "Book a consultation"],
+  ])("sends a free %s to the host without payment or paid terms", async (bookingType, heading) => {
     render(
       <BookingForm
         slug="free-consultation"
         businessName="Island Consulting"
+        bookingType={bookingType}
         priceUnit="free"
         priceCents={7500}
         rateRules={[{ id: "old-rate", startDate: "2030-06-12", endDate: "2030-06-12", priceCents: 9000 }]}
       />,
     );
 
+    expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
     expect(screen.getByText("Free")).toBeInTheDocument();
     fillFreeAppointment();
     expect(screen.queryByRole("checkbox", { name: /paid booking terms/i })).not.toBeInTheDocument();
@@ -244,7 +249,7 @@ describe("BookingForm", () => {
     expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
     expect(getCheckoutConfig).not.toHaveBeenCalled();
     expect(submitBooking).toHaveBeenCalledWith("free-consultation", expect.objectContaining({
-      bookingType: "appointment",
+      bookingType,
       termsAccepted: false,
       quotedAmountCents: 0,
     }));

@@ -228,6 +228,10 @@ export default function BookingForm({
   });
   const update = (field) => (event) => setFieldValue(field, event.target.value);
   const isRental = isRentalBookingType(bookingType);
+  const meetingName = bookingType === "consultation" ? "consultation" : "appointment";
+  const bookingHeading = isRental
+    ? `Book ${bookingTypeLabel(bookingType).toLowerCase()}`
+    : meetingName === "consultation" ? "Book a consultation" : "Book an appointment";
   const freeMeeting = isFreeMeetingPricing(bookingType, priceUnit);
   const usesOtherTimezone = appointmentTimezone !== hostTimezone;
   const appointment = useMemo(() => {
@@ -268,7 +272,7 @@ export default function BookingForm({
   const normalizedRules = freeMeeting ? [] : normalizeBookingRateRules(rateRules);
   const pricingDate = appointment?.status === "valid" ? appointment.date : usesOtherTimezone ? "" : form.preferredDate;
   const totalCents = bookingPriceForSelection({
-    bookingType: isRental ? bookingType : "appointment",
+    bookingType,
     basePriceCents,
     rules: normalizedRules,
     preferredDate: pricingDate,
@@ -435,7 +439,7 @@ export default function BookingForm({
           {confirmed
             ? isRental
               ? `Your ${units}-${rateUnit} ${bookingTypeLabel(bookingType).toLowerCase()} booking with ${businessName} is confirmed.`
-              : `Your ${formatDuration(selectedDuration)} appointment with ${businessName} is confirmed.`
+              : `Your ${formatDuration(selectedDuration)} ${meetingName} with ${businessName} is confirmed.`
             : step === "paid"
               ? "Your payment was received. Check your booking status for confirmation."
               : isRental
@@ -486,7 +490,7 @@ export default function BookingForm({
   return (
     <div className="rounded-2xl border border-background-200/70 bg-background-50 p-5 md:p-6">
       <div className="flex items-start justify-between gap-4 mb-1">
-        <h3 className="font-heading text-lg font-medium text-foreground-950">{showingPayment ? businessName : isRental ? `Book ${bookingTypeLabel(bookingType).toLowerCase()}` : "Book an appointment"}</h3>
+        <h3 className="font-heading text-lg font-medium text-foreground-950">{showingPayment ? businessName : bookingHeading}</h3>
         {!showingPayment && (
           <span className="text-sm font-semibold text-primary-800 whitespace-nowrap">
             {isPaid

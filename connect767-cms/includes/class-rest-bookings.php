@@ -270,10 +270,7 @@ class C767_Rest_Bookings
 
     private static function normalize_booking_type($value)
     {
-        $type = sanitize_key((string) $value);
-        return $type === 'appointment' || in_array($type, self::RENTAL_BOOKING_TYPES, true)
-            ? $type
-            : 'appointment';
+        return C767_REST_Listings::sanitize_booking_type($value);
     }
 
     private static function is_rental($type)
@@ -666,7 +663,7 @@ class C767_Rest_Bookings
             $preferred_time = '';
             $schedule = $quote['schedule'];
         } elseif ($preferred_date === '' || $preferred_time === '') {
-            return new WP_Error('c767_missing_fields', 'Preferred date and time are required for an appointment.', ['status' => 400]);
+            return new WP_Error('c767_missing_fields', 'Choose a preferred date and time.', ['status' => 400]);
         } else {
             if ($duration_minutes === false ||
                 ($duration_minutes !== $maximum_duration && ($duration_minutes - $minimum_duration) % 15 !== 0)) {
@@ -818,7 +815,7 @@ class C767_Rest_Bookings
             'nights' => $rate_unit === 'night' ? $units : 0,
             'accessToken' => $meta['access_token'],
             'message' => $amount_cents > 0
-                ? (self::is_rental($booking_type) ? 'Your rental is reserved pending payment.' : 'Your appointment is reserved pending payment.')
+                ? (self::is_rental($booking_type) ? 'Your rental is reserved pending payment.' : "Your {$booking_type} is reserved pending payment.")
                 : 'Your booking request was sent — the business will reach out to confirm.',
         ]));
     }

@@ -305,3 +305,34 @@ $check($has_inline_link($unshared_confirmation, 'Join meeting', $meeting_url)
     && !str_contains($unshared_confirmation, '/listings/queue-test-customer')
     && !str_contains($unshared_confirmation, 'View customer profile:') && !$has_host_listing($unshared_confirmation),
     'owner confirmation includes the meeting link and explains when no customer profile was shared');
+
+$consultation = $make_listing('queue-test-consultation', $owner, 'Fixture Consultation');
+$settings_path = '/listings/' . $consultation . '/booking';
+$consultation_url = 'https://meet.example.test/consultation';
+$saved = $request('POST', $settings_path, 200, [
+    'enabled' => true, 'bookingType' => 'consultation', 'bookingPriceUnit' => 'free',
+    'bookingDurationMinutes' => 30, 'bookingMaxDurationMinutes' => 600,
+    'bookingMeetingUrl' => $consultation_url,
+], $owner);
+$settings = $request('GET', $settings_path, 200, [], $owner);
+$check($saved['bookingType'] === 'consultation' && $settings['bookingType'] === 'consultation'
+    && $settings['bookingPriceUnit'] === 'free' && $settings['bookingMaxDurationMinutes'] === 600,
+    'owner can save and reopen a consultation with free pricing and appointment duration limits');
+
+$booked = $request('POST', '/listings/queue-test-consultation/bookings', 200, array_replace($submission, [
+    'preferredDate' => $local->modify('+5 days')->format('Y-m-d'), 'durationMinutes' => 45,
+]), $customer);
+$check($booked['bookingType'] === 'consultation' && !$booked['allDay']
+    && $booked['durationMinutes'] === 45 && !$booked['paymentRequired'],
+    'consultations use the requested meeting time and duration without rental dates');
+$before_request = count($mail);
+C767_Booking_Notification_Queue::run();
+$requests = array_slice($mail, $before_request);
+$check(count($requests) === 2 && !str_contains(implode('', array_column($requests, 'html')), $consultation_url),
+    'consultation request emails omit the private meeting link');
+$before_confirmation = count($mail);
+$request('POST', '/bookings/' . $booked['id'] . '/status', 200, ['status' => 'confirmed'], $owner);
+C767_Booking_Notification_Queue::run();
+$confirmations = array_slice($mail, $before_confirmation);
+$check(count($confirmations) === 2 && $has_inline_link(implode('', array_column($confirmations, 'html')), 'Join meeting', $consultation_url),
+    'consultation confirmation includes the private meeting link');
