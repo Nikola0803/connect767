@@ -24,7 +24,7 @@ const periodOptions = {
   ],
 };
 
-export default function BookingRateEditor({ basePriceCents, rules, onChange, onSave, rateLabel = "rate", billingPeriod = "day" }) {
+export default function BookingRateEditor({ basePriceCents, rules, onChange, onSave, rateLabel = "rate", billingPeriod = "day", saveWithBookingSettings = false }) {
   const incomingRules = useMemo(() => normalizeBookingRateRules(rules), [rules]);
   const [editableRules, setEditableRules] = useState(() => incomingRules);
   const normalized = useMemo(() => normalizeBookingRateRules(editableRules), [editableRules]);
@@ -92,7 +92,9 @@ export default function BookingRateEditor({ basePriceCents, rules, onChange, onS
       return;
     }
     setWarning("");
-    setSaveMessage("Rate added. Select Save rates to store it.");
+    setSaveMessage(saveWithBookingSettings
+      ? "Rate added. Save booking settings to apply it."
+      : "Rate added. Select Save rates to store it.");
     updateRules([...normalized, rule]);
     setDraft((current) => ({ ...current, price: "" }));
   };
@@ -229,9 +231,11 @@ export default function BookingRateEditor({ basePriceCents, rules, onChange, onS
               <button type="button" aria-label="+ Special Rates" onClick={addRule} className="inline-flex min-h-[46px] items-center justify-center whitespace-nowrap rounded-lg bg-primary-700 px-5 text-sm font-semibold text-white hover:bg-primary-800">
                 <span aria-hidden="true" className="mr-1">+</span> Special Rates
               </button>
-              <button type="button" onClick={saveRates} disabled={saving || (normalized.length === 0 && !draft.price.trim())} className="inline-flex min-h-[46px] items-center justify-center whitespace-nowrap rounded-lg border border-primary-300 bg-white px-5 text-sm font-semibold text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50">
-                <i className="ri-save-line mr-1.5" /> {saving ? "Saving…" : "Save rates"}
-              </button>
+              {!saveWithBookingSettings && (
+                <button type="button" onClick={saveRates} disabled={saving || (normalized.length === 0 && !draft.price.trim())} className="inline-flex min-h-[46px] items-center justify-center whitespace-nowrap rounded-lg border border-primary-300 bg-white px-5 text-sm font-semibold text-primary-800 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50">
+                  <i className="ri-save-line mr-1.5" /> {saving ? "Saving…" : "Save rates"}
+                </button>
+              )}
             </div>
           </div>
         </>
@@ -246,7 +250,9 @@ export default function BookingRateEditor({ basePriceCents, rules, onChange, onS
               </div>
               <button type="button" className="rounded-full px-3 py-1.5 text-xs font-semibold text-accent-700 hover:bg-accent-50" onClick={() => {
                 updateRules(normalized.filter((item) => item.id !== rule.id));
-                setSaveMessage("Rate removed. Select Save rates to store this change.");
+                setSaveMessage(saveWithBookingSettings
+                  ? "Rate removed. Save booking settings to apply this change."
+                  : "Rate removed. Select Save rates to store this change.");
               }}>
                 <i className="ri-delete-bin-line mr-1" /> Remove
               </button>

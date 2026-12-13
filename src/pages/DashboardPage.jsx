@@ -17,6 +17,7 @@ import { getStoredUser } from "../lib/apiClient";
 import { getListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
+import ListingQuickEditLinks, { ListingQuickEditNotice, listingQuickEditPath } from "../components/ListingQuickEditLinks";
 import { CardSkeleton, ErrorState } from "../components/ui/States";
 import VendorProductsPanel from "../components/dashboard/VendorProductsPanel";
 import AccountOverview from "../components/dashboard/AccountOverview";
@@ -348,6 +349,7 @@ export default function DashboardPage() {
 
           <section id="my-listings" className="scroll-mt-24" aria-labelledby="my-listings-heading">
             <h2 id="my-listings-heading" className={`mb-3 ${DASHBOARD_OVERVIEW_HEADING}`}>Your listings</h2>
+            <ListingQuickEditNotice className="mb-3" />
 
           {(isDesignPreview || (!loading && !error)) && listedProfiles.length === 0 && drafts.length === 0 && (
             <div className={`p-4 ${DASHBOARD_OVERVIEW_SURFACE}`}>
@@ -389,6 +391,9 @@ export default function DashboardPage() {
                       >
                         Manage Plan
                       </Link>
+                      {item.status === "publish" && item.slug && (
+                        <div className="w-full"><ListingQuickEditLinks slug={item.slug} fromSeller /></div>
+                      )}
                     </div>
                   </li>
                 );
@@ -435,7 +440,9 @@ export default function DashboardPage() {
                 {bookingListings.map((listing) => (
                   <Link
                     key={listing.id || listing.slug}
-                    to={`/listings/${listing.slug}/edit?manageBookings=1#booking-settings`}
+                    to={listing.status === "publish" && listing.slug
+                      ? listingQuickEditPath(listing.slug, "bookings", true)
+                      : `/listings/${listing.slug}/edit?manageBookings=1#booking-settings`}
                     className="group rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-background-300 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     aria-label={`Edit appointments and bookings for ${listing.title}`}
                   >
