@@ -43,11 +43,17 @@ import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
 import { getStoredUser } from "../lib/apiClient";
 import {
   createListingDraftId,
+  getListingAccountRecovery,
+  getListingEditRecovery,
   getListingDraft,
   getListingDrafts,
   isListingDraftId,
+  removeListingAccountRecovery,
+  removeListingEditRecovery,
   removeListingDraft,
   restoreListingDraftForm,
+  saveListingAccountRecovery,
+  saveListingEditRecovery,
   saveListingDraft,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
@@ -685,7 +691,11 @@ export default function AddListingPage() {
   const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
   const savedDraftId = /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
   const isEditing = Boolean(editSlug || savedDraftId);
-  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || "") : GUEST_DRAFT_OWNER;
+  const editRecoveryKey = editSlug ? `slug:${editSlug}` : savedDraftId ? `saved:${savedDraftId}` : "";
+  // Auth state can become available one render before the cached user record
+  // in mobile webviews. Keep saving under the guest owner during that brief
+  // window instead of silently disabling persistence with an empty owner.
+  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || GUEST_DRAFT_OWNER) : GUEST_DRAFT_OWNER;
   const [entryDraftId] = useState(createListingDraftId);
   const activeDraftId = localDraftId || entryDraftId;
   const requestedTier = searchParams.get("tier");
@@ -720,13 +730,18 @@ export default function AddListingPage() {
     !isValidMeetingMaximum(meetingMaximumEntry, minimumMeetingMinutes)
     ? `Enter a whole number from ${minimumMeetingMinutes} to ${MAX_MEETING_DURATION_MINUTES.toLocaleString("en-US")} minutes.`
     : "";
-  const [account, setAccount] = useState(() => ({
-    name: previewStep ? "James Local Fruits" : "",
-    email: previewStep ? "owner@jameslocalfruits.dm" : "",
-    password: previewStep ? "Preview123!" : "",
-    confirmPassword: previewStep ? "Preview123!" : "",
-    agree: Boolean(previewStep),
-  }));
+  const [account, setAccount] = useState(() => {
+    const recovered = !previewStep && !isEditing && !auth.isAuthenticated
+      ? getListingAccountRecovery(activeDraftId)?.account
+      : null;
+    return {
+      name: previewStep ? "James Local Fruits" : recovered?.name || "",
+      email: previewStep ? "owner@jameslocalfruits.dm" : recovered?.email || "",
+      password: previewStep ? "Preview123!" : "",
+      confirmPassword: previewStep ? "Preview123!" : "",
+      agree: previewStep ? true : Boolean(recovered?.agree),
+    };
+  });
   // Mobile in-app browsers can populate native inputs without dispatching the
   // React events used by controlled fields. Keep the last DOM-backed account
   // snapshot available after step 1 unmounts so final submission cannot fall
@@ -803,7 +818,10 @@ export default function AddListingPage() {
       }
       const restored = normalizeListingLocationFields({ ...initialForm, ...restoreListingDraftForm(draft.form) });
       setForm(restored);
-      setStep(listingDraftProgress(restored, draft.progress?.step || 1, false, false).step);
+      const restoredStep = listingDraftProgress(restored, draft.progress?.step || 1, false, false).step;
+      const credentialsMustBeReentered = !auth.isAuthenticated &&
+        (!latestAccount.current.password || !latestAccount.current.confirmPassword);
+      setStep(credentialsMustBeReentered ? 1 : restoredStep);
       setLoadedLocalDraft(localDraftId);
       setLocalDraftOwner(draft.owner);
       setDraftSaveStatus("saved");
@@ -815,7 +833,7 @@ export default function AddListingPage() {
       if (active) setLocalDraftError("We couldn't open your listing draft in this browser.");
     });
     return () => { active = false; };
-  }, [draftOwner, draftOwnerChanged, entryDraftId, isEditing, loadedLocalDraft, localDraftId, previewStep]);
+  }, [auth.isAuthenticated, draftOwner, draftOwnerChanged, entryDraftId, isEditing, loadedLocalDraft, localDraftId, previewStep]);
 
   useEffect(() => {
     if (isEditing || previewStep || !draftStarted || !draftOwner || draftFinished.current
@@ -850,6 +868,26 @@ export default function AddListingPage() {
   }, []);
 
   useEffect(() => {
+    if (!isEditing || loadingExisting || !listingId || !editRecoveryKey || draftFinished.current) return;
+    saveListingEditRecovery(editRecoveryKey, form);
+  }, [editRecoveryKey, form, isEditing, listingId, loadingExisting]);
+
+  useEffect(() => {
+    if (isEditing || auth.isAuthenticated || previewStep || draftFinished.current) return;
+    saveListingAccountRecovery(activeDraftId, account);
+  }, [account, activeDraftId, auth.isAuthenticated, isEditing, previewStep]);
+
+  useEffect(() => {
+    const preserveLatestValues = () => {
+      if (isEditing && listingId && editRecoveryKey && !draftFinished.current) {
+        saveListingEditRecovery(editRecoveryKey, latestForm.current);
+      }
+    };
+    window.addEventListener("pagehide", preserveLatestValues);
+    return () => window.removeEventListener("pagehide", preserveLatestValues);
+  }, [editRecoveryKey, isEditing, listingId]);
+
+  useEffect(() => {
     if (!savedDraftId || !auth.isAuthenticated) return;
     let active = true;
     setLoadingExisting(true);
@@ -857,13 +895,15 @@ export default function AddListingPage() {
     resumeSavedListingDraft(savedDraftId).then(async (draft) => {
       const location = listingLocationFields(draft.form.location);
       const draftForm = { ...initialForm, ...draft.form, locationArea: location.area, locationCountry: location.country };
+      const recoveredForm = getListingEditRecovery(editRecoveryKey)?.form;
       const settings = draft.stage === "payment" ? null : await getBookingSettings(draft.id);
       if (!active) return;
       setListingId(draft.id);
       setListingResult(draft);
       setSavedTier(draftForm.tier);
       setSavedContact(settings);
-      setForm(settings ? applySavedBookingSettings(draftForm, settings, settings) : draftForm);
+      const serverForm = settings ? applySavedBookingSettings(draftForm, settings, settings) : draftForm;
+      setForm(recoveredForm ? { ...serverForm, ...recoveredForm } : serverForm);
       if (draft.stage === "payment") {
         setPendingPayment({ listingId: draft.id });
       } else {
@@ -875,7 +915,7 @@ export default function AddListingPage() {
       if (active) setLoadingExisting(false);
     });
     return () => { active = false; };
-  }, [auth.isAuthenticated, draftOwner, savedDraftId]);
+  }, [auth.isAuthenticated, draftOwner, editRecoveryKey, savedDraftId]);
 
   // Edit mode reuses this same wizard, just pre-filled from the existing
   // listing (getListingBySlug returns the same display shape ListingProfile
@@ -900,6 +940,7 @@ export default function AddListingPage() {
         const savedBookingEnabled = savedBookingSelection(data, ownedListings || []);
         const savedIndustry = savedIndustrySelection(data, ownedListings || []);
         const existingTier = data.badge === "Classified" ? "classified" : "free";
+        const recoveredForm = getListingEditRecovery(editRecoveryKey)?.form;
         setSavedTier(existingTier);
         const savedLocation = listingLocationFields(data.location);
         setForm((f) => ({
@@ -950,6 +991,7 @@ export default function AddListingPage() {
             .map((g) => g.src),
           galleryAltByUrl: Object.fromEntries((data.gallery || []).filter((entry) => entry.src).map((entry) => [entry.src, entry.alt])),
           sellProducts: savedSellProducts,
+          ...(recoveredForm || {}),
         }));
         const bookingSettings = getBookingSettings(data.id)
           .then((settings) => {
@@ -958,7 +1000,10 @@ export default function AddListingPage() {
               platform, settings[platform] ?? data.contact?.[platform],
             ]));
             setSavedContact(contact);
-            setForm((f) => applySavedBookingSettings(f, settings, contact));
+            setForm((f) => {
+              const serverForm = applySavedBookingSettings(f, settings, contact);
+              return recoveredForm ? { ...serverForm, ...recoveredForm } : serverForm;
+            });
           })
           .catch(() => {
             // Public listing data still contains enabled/price/duration;
@@ -978,7 +1023,7 @@ export default function AddListingPage() {
     return () => {
       cancelled = true;
     };
-  }, [editSlug, isManagingBookings, isManagingPlan]);
+  }, [editRecoveryKey, editSlug, isManagingBookings, isManagingPlan]);
 
   useEffect(() => {
     if (!isManagingBookings || loadingExisting || step !== 3) return;
@@ -1068,6 +1113,8 @@ export default function AddListingPage() {
     try {
       if (isEditing) {
         const updated = await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId) });
+        draftFinished.current = true;
+        removeListingEditRecovery(editRecoveryKey);
         if (savedDraftId) setListingResult(updated);
         if (savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
@@ -1099,6 +1146,7 @@ export default function AddListingPage() {
       if (result?.id) {
         draftFinished.current = true;
         removeListingDraft(activeDraftId).catch(() => {});
+        removeListingAccountRecovery(activeDraftId);
         setListingId(result.id);
         completeListingOnboarding();
       }
@@ -1260,6 +1308,9 @@ export default function AddListingPage() {
       [field]: nextValue,
     };
     latestAccount.current = nextAccount;
+    if (!isEditing && !auth.isAuthenticated && !previewStep) {
+      saveListingAccountRecovery(activeDraftId, nextAccount);
+    }
     setAccount(nextAccount);
     setSubmitError(null);
     if (requiredAttentionStep === 1) setRequiredAttentionStep(null);
