@@ -1,5 +1,8 @@
 const DATABASE = "c767-listing-drafts";
 const STORE = "drafts";
+const FALLBACK_PREFIX = "c767-listing-draft:";
+const EDIT_RECOVERY_PREFIX = "c767-listing-edit:";
+const ACCOUNT_RECOVERY_PREFIX = "c767-listing-account:";
 
 const excludedFields = [
   "logoPreview", "photoPreview", "galleryPreviews",
@@ -14,6 +17,9 @@ const savedFiles = new WeakMap();
 const pendingWrites = new Map();
 
 function openDrafts() {
+  if (!globalThis.indexedDB?.open) {
+    return Promise.reject(new Error("IndexedDB is unavailable."));
+  }
   if (!database) {
     database = new Promise((resolve, reject) => {
       const request = globalThis.indexedDB.open(DATABASE, 1);
@@ -29,6 +35,73 @@ function openDrafts() {
     });
   }
   return database;
+}
+
+function storageValue(storage, key) {
+  try {
+    const value = storage?.getItem(key);
+    return value ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+function browserStorage(name) {
+  try {
+    return globalThis[name];
+  } catch {
+    return null;
+  }
+}
+
+function setStorageValue(storage, key, value) {
+  if (!storage) return false;
+  try {
+    storage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function removeStorageValue(storage, key) {
+  try {
+    storage?.removeItem(key);
+  } catch {
+    // Storage can be unavailable in private and embedded mobile browsers.
+  }
+}
+
+function serializableDraftValues(form) {
+  const values = { ...form };
+  excludedFields.forEach((field) => delete values[field]);
+  ["logoFile", "photoFile", "galleryFiles"].forEach((field) => delete values[field]);
+  return values;
+}
+
+function fallbackKey(id) {
+  return `${FALLBACK_PREFIX}${id}`;
+}
+
+function fallbackDraft(id) {
+  return storageValue(browserStorage("localStorage"), fallbackKey(id));
+}
+
+function fallbackDrafts() {
+  const storage = browserStorage("localStorage");
+  if (!storage) return [];
+  const drafts = [];
+  try {
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (!key?.startsWith(FALLBACK_PREFIX)) continue;
+      const draft = storageValue(storage, key);
+      if (draft?.id) drafts.push(draft);
+    }
+  } catch {
+    return [];
+  }
+  return drafts;
 }
 
 async function draftOperation(mode, operation) {
@@ -78,32 +151,59 @@ function queueWrite(id, write) {
 }
 
 export function saveListingDraft(owner, id, form, progress) {
-  const values = { ...form };
-  excludedFields.forEach((field) => delete values[field]);
+  const values = serializableDraftValues(form);
   const updatedAt = Date.now();
+  // Write the text fields synchronously first. iOS in-app browsers can suspend
+  // a page before an IndexedDB transaction or File serialization completes.
+  // This fallback intentionally excludes uploads and sensitive payout fields.
+  const fallbackSaved = setStorageValue(browserStorage("localStorage"), fallbackKey(id), {
+    id, owner, form: values, progress, updatedAt,
+  });
   return queueWrite(id, async () => {
-    const [logoFile, photoFile, galleryFiles] = await Promise.all([
-      serializeFile(form.logoFile),
-      serializeFile(form.photoFile),
-      Promise.all((form.galleryFiles || []).map(serializeFile)),
-    ]);
-    return draftOperation("readwrite", (store) => store.put({
-      id, owner, form: { ...values, logoFile, photoFile, galleryFiles }, progress, updatedAt,
-    }));
+    try {
+      const [logoFile, photoFile, galleryFiles] = await Promise.all([
+        serializeFile(form.logoFile),
+        serializeFile(form.photoFile),
+        Promise.all((form.galleryFiles || []).map(serializeFile)),
+      ]);
+      return await draftOperation("readwrite", (store) => store.put({
+        id, owner, form: { ...values, logoFile, photoFile, galleryFiles }, progress, updatedAt,
+      }));
+    } catch (error) {
+      if (fallbackSaved) return fallbackDraft(id);
+      throw error;
+    }
   });
 }
 
 export async function getListingDraft(owner, id) {
   if (!owner || !isListingDraftId(id)) return null;
   await pendingWrites.get(id)?.catch(() => {});
-  const draft = await draftOperation("readonly", (store) => store.get(id));
-  return draft?.owner === owner ? draft : null;
+  const fallback = fallbackDraft(id);
+  let draft = null;
+  try {
+    draft = await draftOperation("readonly", (store) => store.get(id));
+  } catch {
+    // Fall through to the synchronous mobile-safe backup.
+  }
+  const newest = !draft || (fallback?.updatedAt || 0) > (draft.updatedAt || 0) ? fallback : draft;
+  return newest?.owner === owner ? newest : null;
 }
 
 export async function getListingDrafts(owner) {
   if (!owner) return [];
-  const drafts = await draftOperation("readonly", (store) => store.index("owner").getAll(owner));
-  return drafts.sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, form, progress }) => ({
+  let indexedDrafts = [];
+  try {
+    indexedDrafts = await draftOperation("readonly", (store) => store.index("owner").getAll(owner));
+  } catch {
+    // localStorage below remains available in browsers that block IndexedDB.
+  }
+  const merged = new Map();
+  [...indexedDrafts, ...fallbackDrafts()].filter((draft) => draft.owner === owner).forEach((draft) => {
+    const current = merged.get(draft.id);
+    if (!current || (draft.updatedAt || 0) >= (current.updatedAt || 0)) merged.set(draft.id, draft);
+  });
+  return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, form, progress }) => ({
     id,
     title: form.businessName?.trim() || "Untitled listing",
     href: `/listings/submit?draft=${encodeURIComponent(id)}`,
@@ -112,7 +212,52 @@ export async function getListingDrafts(owner) {
 }
 
 export function removeListingDraft(id) {
-  return queueWrite(id, () => draftOperation("readwrite", (store) => store.delete(id)));
+  removeStorageValue(browserStorage("localStorage"), fallbackKey(id));
+  return queueWrite(id, async () => {
+    try {
+      return await draftOperation("readwrite", (store) => store.delete(id));
+    } catch {
+      return undefined;
+    }
+  });
+}
+
+export function saveListingEditRecovery(key, form) {
+  if (!key) return false;
+  return setStorageValue(browserStorage("sessionStorage"), `${EDIT_RECOVERY_PREFIX}${key}`, {
+    form: serializableDraftValues(form),
+    updatedAt: Date.now(),
+  });
+}
+
+export function getListingEditRecovery(key) {
+  if (!key) return null;
+  return storageValue(browserStorage("sessionStorage"), `${EDIT_RECOVERY_PREFIX}${key}`);
+}
+
+export function removeListingEditRecovery(key) {
+  if (key) removeStorageValue(browserStorage("sessionStorage"), `${EDIT_RECOVERY_PREFIX}${key}`);
+}
+
+export function saveListingAccountRecovery(id, account) {
+  if (!id) return false;
+  return setStorageValue(browserStorage("sessionStorage"), `${ACCOUNT_RECOVERY_PREFIX}${id}`, {
+    account: {
+      name: String(account?.name || ""),
+      email: String(account?.email || ""),
+      agree: Boolean(account?.agree),
+    },
+    updatedAt: Date.now(),
+  });
+}
+
+export function getListingAccountRecovery(id) {
+  if (!id) return null;
+  return storageValue(browserStorage("sessionStorage"), `${ACCOUNT_RECOVERY_PREFIX}${id}`);
+}
+
+export function removeListingAccountRecovery(id) {
+  if (id) removeStorageValue(browserStorage("sessionStorage"), `${ACCOUNT_RECOVERY_PREFIX}${id}`);
 }
 
 export function restoreListingDraftForm(form) {
