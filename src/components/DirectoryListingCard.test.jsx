@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { fireEvent } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import DirectoryListingCard from "./DirectoryListingCard";
+import { NetworkContext } from "./network/useNetwork";
 
 const listing = {
   slug: "island-bookkeeper",
@@ -16,6 +16,50 @@ const listing = {
   location: "Roseau, Dominica",
   reviews: "(0)",
 };
+
+describe("directory preview actions", () => {
+  function renderCard(view, status = {}, authenticated = true) {
+    const changeRelationship = vi.fn().mockResolvedValue(true);
+    const network = {
+      available: true, ready: true, authenticated, loadStatus: vi.fn(), changeRelationship,
+      statuses: { 55: { data: { type: "business", canFollow: true, ...status } } },
+    };
+    render(
+      <MemoryRouter>
+        <NetworkContext.Provider value={network}>
+          <DirectoryListingCard listing={{ ...listing, id: 55 }} showNetwork view={view} />
+        </NetworkContext.Provider>
+      </MemoryRouter>,
+    );
+    return changeRelationship;
+  }
+
+  it.each([["grid", false], ["list", true]])("keeps the %s follow action separate from the profile link", async (view, following) => {
+    const change = renderCard(view, { viewerFollowing: following });
+    const follow = screen.getByRole("button", { name: following ? "Following" : "Follow" });
+    const profile = screen.getByRole("link", { name: /View profile for Island Bookkeeper/ });
+    expect(follow.parentElement).toBe(profile.parentElement);
+    expect(follow.closest("a")).toBeNull();
+    expect(follow).toHaveAttribute("aria-pressed", String(following));
+    expect(profile).toHaveAttribute("href", "/listings/island-bookkeeper");
+    fireEvent.click(follow);
+    expect(change).toHaveBeenCalledWith(55, following ? "unfollow" : "follow", undefined);
+    await waitFor(() => expect(follow).toBeEnabled());
+  });
+
+  it("keeps the guest sign-in link independent of profile navigation", () => {
+    renderCard("grid", {}, false);
+    const signIn = screen.getByRole("link", { name: "Sign in to follow Island Bookkeeper" });
+    expect(signIn).toHaveAttribute("href", "/auth/login?redirect=%2Flistings%2Fisland-bookkeeper&member=1");
+    expect(signIn.parentElement.closest("a")).toBeNull();
+  });
+
+  it.each([{ owner: true }, { blocked: true }])("omits follow for unavailable relationships", (status) => {
+    renderCard("grid", status);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /View profile/ })).toBeVisible();
+  });
+});
 
 describe("DirectoryListingCard parent category", () => {
   it("shows only Classified when the tier also includes featured placement", () => {
