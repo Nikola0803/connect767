@@ -148,12 +148,12 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
     const Follow = authenticated ? "button" : Link;
     return (
       <>
-        {/* Extend the tap target above and below the visible pill. */}
+        {/* The transparent extension keeps a 44px touch target around the 28px pill. */}
         <Follow
           {...followProps}
-          className="relative z-30 col-start-2 mx-2 inline-flex min-h-[35px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#c7dbd0] bg-white px-3 text-[13px] font-semibold tracking-[-0.02em] text-[#005435] transition-colors after:absolute after:-inset-y-2 after:inset-x-0 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-[#edfaf2] @max-[23rem]:mx-1.5 @max-[23rem]:px-2 @max-[21rem]:text-xs"
+          className="relative z-30 col-start-2 mx-1.5 inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-full border border-primary-200 px-2 text-[11px] font-semibold text-primary-700 transition-colors after:absolute after:-inset-y-2 after:inset-x-0 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-primary-50"
         >
-          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-[15px] @max-[16rem]:hidden`} />
+          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-sm @max-[17.5rem]:hidden`} />
           {followLabel}
         </Follow>
         {status.type === "personal" && <span className="order-last col-span-full text-xs font-semibold text-primary-800">Professional profile</span>}

@@ -1,30 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
-import { wpClient } from "../lib/apiClient";
-import { isLiveApi } from "../lib/config";
 import DirectoryListingCard from "./DirectoryListingCard";
 
 export default function RecentlyViewed() {
   const [items, setItems] = useState(() => getRecentlyViewed().slice(0, 4));
-  const [legacyIds, setLegacyIds] = useState(new Map());
-  const missingSlugs = items
-    .filter((item) => item.type === "listing" && !item.id && item.slug)
-    .map((item) => item.slug)
-    .join(",");
-
-  // Older history saved only the slug. Look up those IDs together for Follow
-  // without delaying the cards or loading the entire directory.
-  useEffect(() => {
-    if (!isLiveApi || !missingSlugs) return;
-    let current = true;
-    wpClient.get("/listing", { slug: missingSlugs, _fields: "id,slug" })
-      .then((rows) => {
-        if (current) setLegacyIds(new Map(rows.map(({ slug, id }) => [slug, id])));
-      })
-      .catch(() => { /* The profile link still works without the network ID. */ });
-    return () => { current = false; };
-  }, [missingSlugs]);
 
   useEffect(() => {
     const refresh = () => setItems(getRecentlyViewed().slice(0, 4));
@@ -52,10 +32,9 @@ export default function RecentlyViewed() {
           {items.map((item) => item.type === "listing" ? (
             <DirectoryListingCard
               key={`${item.type}:${item.slug}`}
-              listing={item.id ? item : { ...item, id: legacyIds.get(item.slug) }}
+              listing={item}
               className="h-full"
-              recent
-              showNetwork
+              compactRecent
             />
           ) : (
             <Link
