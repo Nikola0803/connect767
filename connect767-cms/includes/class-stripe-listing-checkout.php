@@ -65,21 +65,16 @@ class C767_Stripe_Listing_Checkout
         return is_wp_error($user) ? $user : true;
     }
 
-    /**
-     * Loads the listing and checks it actually belongs to the requesting
-     * user and is a completed Classified submission eligible for payment.
-     */
     private static function get_owned_classified_listing($listing_id, $user_id)
     {
         $post = get_post($listing_id);
-        if (!$post || $post->post_type !== 'listing') {
+        if (!$post || $post->post_type !== 'listing' || $post->post_status === 'trash') {
             return new WP_Error('c767_listing_not_found', 'Listing not found.', ['status' => 404]);
         }
         if ((int) $post->post_author !== (int) $user_id) {
             return new WP_Error('c767_not_owner', 'This listing does not belong to you.', ['status' => 403]);
         }
-        $tier = get_post_meta($post->ID, 'tier', true);
-        if ($tier !== 'Classified') {
+        if (get_post_meta($listing_id, 'tier', true) !== 'Classified' && !C767_REST_Listings::has_pending_classified_upgrade($listing_id)) {
             return new WP_Error('c767_not_classified', 'This listing is not a Classified submission.', ['status' => 400]);
         }
         if (C767_REST_Listings::is_incomplete_submission($listing_id)) {
@@ -88,12 +83,7 @@ class C767_Stripe_Listing_Checkout
         return $post;
     }
 
-    /**
-     * Creates a Stripe PaymentIntent for the fixed Classified price and
-     * stores its ID on the listing, mirroring
-     * C767_Stripe_Checkout::create_intent()'s order/PaymentIntent linkage.
-     */
-    public static function create_intent(WP_REST_Request $request)
+    private static function with_checkout(WP_REST_Request $request, callable $action, $paid_response = true)
     {
         $user = C767_REST_Auth::user_from_request($request);
         if (is_wp_error($user)) {
@@ -106,18 +96,43 @@ class C767_Stripe_Listing_Checkout
             return $listing;
         }
 
-        // Reuse an existing still-open PaymentIntent rather than creating a
-        // new one on every retry (e.g. the user backs out of the card form
-        // and clicks "Pay" again) — avoids leaving a trail of abandoned
-        // PaymentIntents per listing.
-        $existing_intent_id = get_post_meta($listing_id, '_c767_stripe_payment_intent', true);
-        if ($existing_intent_id) {
-            $existing = C767_Stripe_Checkout::stripe_get('/payment_intents/' . $existing_intent_id);
-            if (!is_wp_error($existing) && in_array($existing['status'], ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
-                return rest_ensure_response([
-                    'listingId' => $listing_id,
-                    'clientSecret' => $existing['client_secret'],
-                ]);
+        return C767_REST_Listings::with_listing_plan_lock($listing_id, static function () use ($listing_id, $user, $action, $paid_response) {
+            $listing = self::get_owned_classified_listing($listing_id, $user->ID);
+            if (is_wp_error($listing)) {
+                return $listing;
+            }
+            if (get_post_meta($listing_id, 'tier', true) === 'Classified' && get_post_meta($listing_id, 'payment_status', true) === 'paid') {
+                if (!$paid_response) {
+                    return new WP_Error('c767_classified_already_paid', 'Classified is already paid. Refresh your listing to see the active plan.', ['status' => 409]);
+                }
+                return self::complete_payment($listing);
+            }
+            return $action($listing);
+        });
+    }
+
+    public static function create_intent(WP_REST_Request $request)
+    {
+        return self::with_checkout($request, [__CLASS__, 'start_stripe']);
+    }
+
+    private static function start_stripe($listing)
+    {
+        $listing_id = (int) $listing->ID;
+        $intent_id = get_post_meta($listing_id, '_c767_stripe_payment_intent', true);
+        if ($intent_id) {
+            $intent = self::verify_stripe_intent($listing_id, $intent_id);
+            if (is_wp_error($intent)) {
+                return $intent;
+            }
+            if ($intent['status'] === 'succeeded') {
+                return self::complete_payment($listing);
+            }
+            if (in_array($intent['status'], ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
+                return self::stripe_client_response($listing_id, $intent);
+            }
+            if ($intent['status'] !== 'canceled') {
+                return rest_ensure_response(['status' => $intent['status'], 'listingId' => $listing_id]);
             }
         }
 
@@ -127,91 +142,99 @@ class C767_Stripe_Listing_Checkout
             'currency' => 'usd',
             'metadata' => ['listing_id' => $listing_id, 'purpose' => 'classified_listing'],
             'receipt_email' => $email ?: null,
-            // Card-only — see the matching comment in
-            // class-stripe-checkout.php::create_intent() for why this is
-            // required to avoid the "must provide a return_url" error.
             'payment_method_types' => ['card'],
         ]);
-
         if (is_wp_error($intent)) {
             return $intent;
         }
-
-        update_post_meta($listing_id, '_c767_stripe_payment_intent', $intent['id']);
-
-        return rest_ensure_response([
-            'listingId' => $listing_id,
-            'clientSecret' => $intent['client_secret'],
-        ]);
+        if (empty($intent['id']) || empty($intent['client_secret'])
+            || !update_post_meta($listing_id, '_c767_stripe_payment_intent', $intent['id'])) {
+            return new WP_Error('c767_listing_payment_save_failed', 'Card checkout could not be linked to your listing. Please try again.', ['status' => 500]);
+        }
+        return self::stripe_client_response($listing_id, $intent);
     }
 
-    /**
-     * Confirms payment actually succeeded by asking Stripe directly —
-     * never trusts the frontend's own claim that
-     * `stripe.confirmPayment()` succeeded. Only once Stripe reports the
-     * PaymentIntent as `succeeded` does the listing's `payment_status`
-     * flip to `paid`, making a completed new submission eligible to publish.
-     */
+    private static function stripe_client_response($listing_id, $intent)
+    {
+        if (empty($intent['client_secret'])) {
+            return new WP_Error('c767_listing_payment_unavailable', 'Card checkout is unavailable. Please try again.', ['status' => 502]);
+        }
+        return rest_ensure_response(['listingId' => $listing_id, 'clientSecret' => $intent['client_secret']]);
+    }
+
     public static function confirm_payment(WP_REST_Request $request)
     {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
-        }
+        return self::with_checkout($request, static function ($listing) {
+            $listing_id = (int) $listing->ID;
+            $intent_id = get_post_meta($listing_id, '_c767_stripe_payment_intent', true);
+            if (!$intent_id) {
+                return new WP_Error('c767_no_payment_intent', 'This listing has no associated payment.', ['status' => 400]);
+            }
+            $intent = self::verify_stripe_intent($listing_id, $intent_id);
+            if (is_wp_error($intent)) {
+                return $intent;
+            }
+            if ($intent['status'] === 'succeeded') {
+                return self::complete_payment($listing);
+            }
+            return rest_ensure_response(['status' => $intent['status'], 'listingId' => $listing_id]);
+        });
+    }
 
-        $listing_id = (int) $request->get_param('listingId');
-        $listing = self::get_owned_classified_listing($listing_id, $user->ID);
-        if (is_wp_error($listing)) {
-            return $listing;
-        }
-
-        $intent_id = get_post_meta($listing_id, '_c767_stripe_payment_intent', true);
-        if (!$intent_id) {
-            return new WP_Error('c767_no_payment_intent', 'This listing has no associated payment.', ['status' => 400]);
-        }
-        if (get_post_meta($listing_id, 'payment_status', true) === 'paid') {
-            return self::complete_payment($listing);
-        }
-
+    private static function verify_stripe_intent($listing_id, $intent_id)
+    {
         $intent = C767_Stripe_Checkout::stripe_get('/payment_intents/' . $intent_id);
         if (is_wp_error($intent)) {
             return $intent;
         }
-
-        if ($intent['status'] === 'succeeded') {
-            return self::complete_payment($listing);
+        if (($intent['id'] ?? '') !== $intent_id
+            || (string) ($intent['metadata']['listing_id'] ?? '') !== (string) $listing_id
+            || ($intent['metadata']['purpose'] ?? '') !== 'classified_listing'
+            || ($intent['currency'] ?? '') !== 'usd'
+            || (int) ($intent['amount'] ?? 0) !== self::CLASSIFIED_PRICE_CENTS
+            || empty($intent['status'])
+            || ($intent['status'] === 'succeeded' && (int) ($intent['amount_received'] ?? 0) !== self::CLASSIFIED_PRICE_CENTS)) {
+            return self::invalid_payment();
         }
-
-        return rest_ensure_response(['status' => $intent['status'], 'listingId' => $listing_id]);
+        return $intent;
     }
 
-    /**
-     * PayPal's counterpart to create_intent() — same fixed Classified price,
-     * same reused-order-on-retry idea isn't needed here since PayPal orders
-     * are cheap/short-lived and the frontend only calls this once the buyer
-     * actually picks PayPal (see AddListingPage.jsx's "choose payment
-     * method" step). Requires C767_PayPal_Checkout to be loaded first —
-     * same require-order note as class-rest-vendor-products.php.
-     */
     public static function create_paypal_order(WP_REST_Request $request)
     {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
-        }
+        return self::with_checkout($request, [__CLASS__, 'start_paypal'], false);
+    }
 
-        $listing_id = (int) $request->get_param('listingId');
-        $listing = self::get_owned_classified_listing($listing_id, $user->ID);
-        if (is_wp_error($listing)) {
-            return $listing;
-        }
-
+    private static function start_paypal($listing)
+    {
+        $listing_id = (int) $listing->ID;
         $token = C767_PayPal_Checkout::access_token();
         if (is_wp_error($token)) {
             return $token;
         }
 
-        $paypal_order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, [
+        $existing_id = get_post_meta($listing_id, '_c767_paypal_order_id', true);
+        if ($existing_id) {
+            $order = C767_PayPal_Checkout::paypal_request('GET', '/v2/checkout/orders/' . $existing_id, $token);
+            if (is_wp_error($order)) {
+                return $order;
+            }
+            if (($order['status'] ?? '') === 'COMPLETED') {
+                $result = self::verify_paypal_capture($listing, $existing_id, $order);
+                if (is_wp_error($result)) {
+                    return $result;
+                }
+                if ($result->get_data()['status'] === 'paid') {
+                    return new WP_Error('c767_classified_already_paid', 'Classified is already paid. Refresh your listing to see the active plan.', ['status' => 409]);
+                }
+                if (!in_array($result->get_data()['status'], ['declined', 'failed'], true)) {
+                    return new WP_Error('c767_classified_payment_pending', 'PayPal is still processing this listing payment. Please try again later.', ['status' => 409]);
+                }
+            } elseif (($order['status'] ?? '') !== 'VOIDED') {
+                return rest_ensure_response(['listingId' => $listing_id, 'paypalOrderId' => $existing_id]);
+            }
+        }
+
+        $order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, [
             'intent' => 'CAPTURE',
             'purchase_units' => [[
                 'reference_id' => (string) $listing_id,
@@ -221,91 +244,117 @@ class C767_Stripe_Listing_Checkout
                 ],
             ]],
         ]);
-        if (is_wp_error($paypal_order)) {
-            return $paypal_order;
+        if (is_wp_error($order)) {
+            return $order;
         }
-
-        update_post_meta($listing_id, '_c767_paypal_order_id', $paypal_order['id']);
-
-        return rest_ensure_response([
-            'listingId' => $listing_id,
-            'paypalOrderId' => $paypal_order['id'],
-        ]);
+        if (empty($order['id']) || !update_post_meta($listing_id, '_c767_paypal_order_id', $order['id'])) {
+            return new WP_Error('c767_listing_payment_save_failed', 'PayPal checkout could not be linked to your listing. Please try again.', ['status' => 500]);
+        }
+        return rest_ensure_response(['listingId' => $listing_id, 'paypalOrderId' => $order['id']]);
     }
 
-    /** Never trusts the browser's word — asks PayPal directly, same rule as confirm_payment() above. */
     public static function capture_paypal_order(WP_REST_Request $request)
     {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
-        }
+        return self::with_checkout($request, static function ($listing) {
+            $listing_id = (int) $listing->ID;
+            $order_id = get_post_meta($listing_id, '_c767_paypal_order_id', true);
+            if (!$order_id) {
+                return new WP_Error('c767_no_paypal_order', 'This listing has no associated PayPal order.', ['status' => 400]);
+            }
+            $token = C767_PayPal_Checkout::access_token();
+            if (is_wp_error($token)) {
+                return $token;
+            }
 
-        $listing_id = (int) $request->get_param('listingId');
-        $listing = self::get_owned_classified_listing($listing_id, $user->ID);
-        if (is_wp_error($listing)) {
-            return $listing;
-        }
+            $endpoint = '/v2/checkout/orders/' . $order_id;
+            $capture = C767_PayPal_Checkout::paypal_request('POST', $endpoint . '/capture', $token, null, [
+                'PayPal-Request-Id' => md5('c767-classified-capture:' . $order_id),
+                'Prefer' => 'return=representation',
+            ]);
+            // A lost response or a previously captured PayPal order can be reconciled
+            // from the existing order. The capture always uses the same request ID.
+            if (is_wp_error($capture) || (($capture['status'] ?? '') === 'COMPLETED' && empty($capture['purchase_units']))) {
+                $order = C767_PayPal_Checkout::paypal_request('GET', $endpoint, $token);
+                if (is_wp_error($order)) {
+                    return is_wp_error($capture) ? $capture : $order;
+                }
+                $capture = $order;
+            }
+            return self::verify_paypal_capture($listing, $order_id, $capture);
+        });
+    }
 
-        $paypal_order_id = get_post_meta($listing_id, '_c767_paypal_order_id', true);
-        if (!$paypal_order_id) {
-            return new WP_Error('c767_no_paypal_order', 'This listing has no associated PayPal order.', ['status' => 400]);
+    private static function verify_paypal_capture($listing, $order_id, $order)
+    {
+        $listing_id = (int) $listing->ID;
+        if (($order['id'] ?? '') !== $order_id) {
+            return self::invalid_payment();
         }
-        if (get_post_meta($listing_id, 'payment_status', true) === 'paid') {
-            return self::complete_payment($listing);
-        }
-
-        $token = C767_PayPal_Checkout::access_token();
-        if (is_wp_error($token)) {
-            return $token;
-        }
-
-        $capture = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders/' . $paypal_order_id . '/capture', $token);
-        if (is_wp_error($capture)) {
-            wp_cache_delete($listing_id, 'post_meta');
-            if (get_post_meta($listing_id, 'payment_status', true) === 'paid') {
+        $status = strtolower($order['status'] ?? 'unknown');
+        if ($status === 'completed') {
+            $unit = $order['purchase_units'][0] ?? [];
+            $capture = $unit['payments']['captures'][0] ?? [];
+            if ((string) ($unit['reference_id'] ?? '') !== (string) $listing_id || empty($capture['id'])) {
+                return self::invalid_payment();
+            }
+            $status = strtolower($capture['status'] ?? 'unknown');
+            if ($status === 'completed') {
+                $amount = $capture['amount']['value'] ?? '';
+                if (($capture['amount']['currency_code'] ?? '') !== 'USD'
+                    || !preg_match('/^\d+(\.\d{1,2})?$/D', $amount)
+                    || (int) round((float) $amount * 100) !== self::CLASSIFIED_PRICE_CENTS) {
+                    return self::invalid_payment();
+                }
                 return self::complete_payment($listing);
             }
-            return $capture;
         }
+        return rest_ensure_response(['status' => $status, 'listingId' => $listing_id]);
+    }
 
-        if (($capture['status'] ?? '') === 'COMPLETED') {
-            return self::complete_payment($listing);
-        }
-
-        return rest_ensure_response(['status' => strtolower($capture['status'] ?? 'unknown'), 'listingId' => $listing_id]);
+    private static function invalid_payment()
+    {
+        return new WP_Error('c767_classified_payment_mismatch', 'The payment could not be verified for this listing.', ['status' => 409]);
     }
 
     private static function complete_payment($listing)
     {
         $listing_id = (int) $listing->ID;
-        $previous_payment = get_post_meta($listing_id, 'payment_status', true);
-        $newly_paid = false;
-        if ($previous_payment !== 'paid') {
-            $newly_paid = (bool) update_post_meta($listing_id, 'payment_status', 'paid', $previous_payment);
-            wp_cache_delete($listing_id, 'post_meta');
-            if (get_post_meta($listing_id, 'payment_status', true) !== 'paid') {
-                return new WP_Error('c767_listing_payment_save_failed', 'Payment was verified but could not be saved. Please try confirming it again.', ['status' => 500]);
+        wp_cache_delete($listing_id, 'posts');
+        wp_cache_delete($listing_id, 'post_meta');
+        $listing = self::get_owned_classified_listing($listing_id, $listing->post_author);
+        if (is_wp_error($listing)) {
+            return $listing;
+        }
+
+        $upgrade_status = get_post_meta($listing_id, C767_REST_Listings::CLASSIFIED_UPGRADE_META, true);
+        $pending_upgrade = $upgrade_status === 'pending';
+        $newly_paid = get_post_meta($listing_id, 'payment_status', true) !== 'paid';
+        if ($pending_upgrade && get_post_meta($listing_id, 'tier', true) !== 'Classified'
+            && !update_post_meta($listing_id, 'tier', 'Classified')) {
+            return new WP_Error('c767_upgrade_save_failed', 'The verified Classified upgrade could not be saved. Please try confirming again.', ['status' => 500]);
+        }
+        if ($newly_paid && !update_post_meta($listing_id, 'payment_status', 'paid')) {
+            return new WP_Error('c767_listing_payment_save_failed', 'Payment was verified but could not be saved. Please try confirming it again.', ['status' => 500]);
+        }
+
+        $submitted_for_review = false;
+        if ($pending_upgrade) {
+            // Preserve the distinction from a new submission on confirmation retries.
+            update_post_meta($listing_id, C767_REST_Listings::CLASSIFIED_UPGRADE_META, 'completed');
+        } elseif ($upgrade_status !== 'completed' && C767_REST_Listings::is_ready_submission($listing_id)) {
+            $submitted_for_review = C767_REST_Listings::publish_completed_submission($listing_id) !== null;
+        } elseif ($newly_paid && $listing->post_status === 'draft' && C767_REST_Listings::is_legacy_submission($listing_id)) {
+            wp_update_post(['ID' => $listing_id, 'post_status' => 'pending'], true);
+            if (get_post_status($listing_id) === 'pending') {
+                $submitted_for_review = true;
+                do_action('c767_listing_submitted', $listing_id, $listing->post_author, 'Classified');
             }
         }
 
-        $listing_status = C767_REST_Listings::publish_completed_submission($listing_id);
-        $submitted_for_review = $listing_status !== null || $listing->post_status === 'draft';
-        if ($listing_status === null) {
-            wp_cache_delete($listing_id, 'posts');
-            $listing_status = get_post_status($listing_id);
-            if ($listing_status === 'draft') {
-                wp_update_post(['ID' => $listing_id, 'post_status' => 'pending'], true);
-                $listing_status = get_post_status($listing_id);
-                if ($listing_status === 'pending') {
-                    do_action('c767_listing_submitted', $listing_id, $listing->post_author, 'Classified');
-                }
-            }
-        }
         if ($newly_paid) {
             do_action('c767_listing_payment_confirmed', $listing_id, $submitted_for_review);
         }
-
+        $listing_status = get_post_status($listing_id);
         return rest_ensure_response([
             'status' => 'paid',
             'listingId' => $listing_id,

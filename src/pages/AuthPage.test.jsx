@@ -1,11 +1,46 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { login, register } from "../lib/authClient";
 import AuthPage from "./AuthPage";
 
-function renderAuth(path) {
-  render(<MemoryRouter initialEntries={[path]}><AuthPage /></MemoryRouter>);
+vi.mock("../lib/authClient", () => ({ login: vi.fn(), register: vi.fn() }));
+
+function Destination() {
+  const { pathname, search, hash } = useLocation();
+  return <h1>{pathname + search + hash}</h1>;
 }
+
+function renderAuth(path) {
+  return render(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/auth/*" element={<AuthPage />} />
+    <Route path="*" element={<Destination />} />
+  </Routes></MemoryRouter>);
+}
+
+const profile = "/listings/island-designer?tab=photos#network";
+const continuation = `?redirect=${encodeURIComponent(profile)}&member=1`;
+const memberCredentials = { name: "Network Test Member", email: "network-member@example.test", password: "Test-only-password" };
+
+function submitMemberSignup() {
+  fireEvent.change(screen.getByLabelText("Full name"), { target: { value: memberCredentials.name } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: memberCredentials.email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: memberCredentials.password } });
+  fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: memberCredentials.password } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /agree/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+}
+
+function submitMemberSignIn() {
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: memberCredentials.email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: memberCredentials.password } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.resetAllMocks();
+});
 
 describe("AuthPage minimalist authentication layout", () => {
   it("shows the streamlined sign-in experience", () => {
@@ -51,5 +86,47 @@ describe("AuthPage minimalist authentication layout", () => {
       "href",
       "/auth/login?redirect=%2Funiforms%3Fsport%3Dsoccer&buyer=1",
     );
+  });
+
+  it("registers through the private customer flow and returns to the same listing", async () => {
+    register.mockResolvedValue({ token: "test-token", user: { accountType: "customer" } });
+    renderAuth(`/auth/login${continuation}`);
+
+    const signup = screen.getByRole("link", { name: "Create an account" });
+    expect(signup).toHaveAttribute("href", `/auth/register/member${continuation}`);
+    fireEvent.click(signup);
+    expect(screen.getByRole("heading", { name: "Create your member account" })).toBeVisible();
+    submitMemberSignup();
+
+    expect(await screen.findByRole("heading", { name: profile })).toBeVisible();
+    expect(register).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...memberCredentials, accountType: "customer" }));
+  });
+
+  it("returns an existing member to the listing after ordinary sign-in", async () => {
+    login.mockResolvedValue({ token: "test-token", user: { accountType: "customer" } });
+    renderAuth(`/auth/login${continuation}`);
+    submitMemberSignIn();
+    expect(await screen.findByRole("heading", { name: profile })).toBeVisible();
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("preserves the listing when verification leads back to a fresh sign-in page", async () => {
+    register.mockResolvedValue({ verificationRequired: true });
+    login.mockResolvedValue({ token: "test-token", user: { accountType: "customer" } });
+    const signup = renderAuth(`/auth/register/member${continuation}`);
+    submitMemberSignup();
+    expect(await screen.findByRole("link", { name: "Return to sign in" })).toHaveAttribute("href", `/auth/login${continuation}`);
+    signup.unmount();
+
+    renderAuth("/auth/login");
+    submitMemberSignIn();
+    expect(await screen.findByRole("heading", { name: profile })).toBeVisible();
+  });
+
+  it("falls back to the directory when the member return is external", async () => {
+    register.mockResolvedValue({ token: "test-token", user: { accountType: "customer" } });
+    renderAuth("/auth/register/member?redirect=https%3A%2F%2Foutside.example&member=1");
+    submitMemberSignup();
+    expect(await screen.findByRole("heading", { name: "/listings" })).toBeVisible();
   });
 });

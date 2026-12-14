@@ -94,7 +94,7 @@ describe("CommunityPage composer menus", () => {
     session.authenticated = false;
     render(<MemoryRouter initialEntries={["/community?view=following"]}><CommunityPage /></MemoryRouter>);
 
-    expect(await screen.findByRole("link", { name: "Sign in to follow profiles" })).toHaveAttribute("href", "/auth/login?redirect=%2Fcommunity%3Fview%3Dfollowing");
+    expect(await screen.findByRole("link", { name: "Sign in to follow profiles" })).toHaveAttribute("href", "/auth/login?redirect=%2Fcommunity%3Fview%3Dfollowing&member=1");
     expect(getCommunityPosts).not.toHaveBeenCalled();
   });
 

@@ -251,7 +251,7 @@ export function prefillListingFromAccount(form, account) {
 export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, paymentStatus }) {
   if (paymentStatus === "paid") {
     if (listingStatus === "publish") {
-      return { title: "Listing published", message: "Payment received. Your Classified listing is live in the directory." };
+      return { title: isEditing ? "Listing upgraded" : "Listing published", message: "Payment received. Your Classified listing is live in the directory." };
     }
     return {
       title: "Payment received",
@@ -260,7 +260,12 @@ export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, 
         : "Check your dashboard for your listing’s publication status.",
     };
   }
-  if (isEditing) return { title: "Changes saved", message: "" };
+  if (isEditing) return {
+    title: "Changes saved",
+    message: tier === "classified" && listingStatus === "publish" && paymentStatus === "unpaid"
+      ? "Your Free listing stays live until payment is confirmed."
+      : "",
+  };
   if (listingStatus === "publish") {
     return { title: "Listing published", message: "Your listing is live in the directory." };
   }
@@ -1334,11 +1339,11 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         if (savedDraftId) setListingResult(updated);
         if (savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
-          setSavedTier(form.tier);
           if (tierResult?.paymentRequired) {
-            setPendingPayment({ listingId });
+            setPendingPayment({ listingId, publishedUpgrade: updated?.status === "publish" && savedTier === "free" });
             return;
           }
+          setSavedTier(form.tier);
         }
         if (savedDraftId && form.tier === "classified" && updated?.status === "draft") {
           setPendingPayment({ listingId });
@@ -1712,8 +1717,9 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         listingId={pendingPayment.listingId}
         businessName={form.businessName}
         isPrivateDraft={listingResult?.status === "draft"}
+        publishedUpgrade={pendingPayment.publishedUpgrade}
         onDone={(result) => {
-          setPaymentResult(result);
+          setPaymentResult(result || (pendingPayment.publishedUpgrade ? { listingStatus: "publish", status: "unpaid" } : null));
           setPendingPayment(null);
           if (result?.status === "paid" && form.sellProducts && listingId) {
             navigate(`/dashboard?products=${listingId}#products-services`, { replace: true });
@@ -2997,10 +3003,11 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
  * listingId instead of a vendor product/order id. The verified payment
  * response tells the wizard whether the listing is published.
  */
-function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone }) {
+function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, publishedUpgrade, onDone }) {
   const [config, setConfig] = useState(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [clientSecret, setClientSecret] = useState(null);
+  const [checkingCard, setCheckingCard] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -3025,8 +3032,16 @@ function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone
     setError(null);
     setStarting(true);
     try {
-      const result = await createListingPaymentIntent(listingId);
-      setClientSecret(result.clientSecret);
+      const result = checkingCard ? await confirmListingPayment(listingId) : await createListingPaymentIntent(listingId);
+      if (result.status === "paid") {
+        onDone(result);
+      } else if (result.clientSecret) {
+        setClientSecret(result.clientSecret);
+      } else {
+        const pending = ["processing", "requires_capture"].includes(result.status);
+        setCheckingCard(pending);
+        setError(pending ? "Your card payment is still processing." : "Card payment is incomplete. You can try again.");
+      }
     } catch (err) {
       setError(err.message || "Couldn't start card payment — please try again.");
     } finally {
@@ -3046,7 +3061,7 @@ function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone
           </h1>
           <p className="text-sm text-foreground-600 font-label">
             <span className="font-semibold">{businessName}</span>
-            {isPrivateDraft ? " is saved as a private draft." : " has been saved."} Pay $40 per year to activate the Classified plan.
+            {publishedUpgrade ? " stays live on the Free plan until payment is confirmed." : isPrivateDraft ? " is saved as a private draft." : " has been saved."} Pay $40 per year to activate the Classified plan.
           </p>
         </div>
 
@@ -3068,11 +3083,11 @@ function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone
                   onClick={startCardPayment}
                   disabled={starting}
                 >
-                  {starting ? "Starting…" : "Pay $40 with card"}
+                  {starting ? "Please wait…" : checkingCard ? "Check card payment" : "Pay $40 with card"}
                 </Button>
               )}
 
-              {config?.stripeEnabled && config?.paypalEnabled && (
+              {!checkingCard && config?.stripeEnabled && config?.paypalEnabled && (
                 <div className="flex items-center gap-3 my-1 text-xs text-foreground-500 font-label">
                   <span className="flex-1 h-px bg-background-200" />
                   or
@@ -3080,7 +3095,7 @@ function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, onDone
                 </div>
               )}
 
-              {config?.paypalEnabled && (
+              {!checkingCard && config?.paypalEnabled && (
                 <PaypalButton
                   clientId={config.paypalClientId}
                   createOrder={async () => {

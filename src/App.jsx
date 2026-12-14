@@ -122,6 +122,7 @@ function App() {
                   <Route path="/auth/login" element={<AuthPage />} />
                   <Route path="/auth/register" element={<RegistrationRoute />} />
                   <Route path="/auth/register/buyer" element={<AuthPage />} />
+                  <Route path="/auth/register/member" element={<AuthPage />} />
                   <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
                   <Route path="/dashboard" element={<DashboardPage />} />

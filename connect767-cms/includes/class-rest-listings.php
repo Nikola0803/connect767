@@ -14,6 +14,7 @@ class C767_REST_Listings
     const NAMESPACE_ = 'connect767/v1';
     const MAX_APPOINTMENT_DURATION_MINUTES = 1440;
     private const SUBMISSION_SETUP_META = '_c767_listing_submission_setup';
+    public const CLASSIFIED_UPGRADE_META = '_c767_classified_upgrade';
     private const CLIENT_DRAFT_ID_META = '_c767_listing_client_draft_id';
     private const DRAFT_FORM_META = '_c767_listing_draft_form';
     private const DRAFT_STEP_META = '_c767_listing_draft_step';
@@ -431,50 +432,112 @@ class C767_REST_Listings
      * Free listing with no route to upgrade at all, short of deleting it and
      * starting the wizard again.
      *
-     * Upgrading marks the listing Classified/unpaid exactly as submit() does,
-     * and returns `paymentRequired` so the client can send the owner through
-     * the same Stripe/PayPal flow the submission wizard already uses. Nothing
-     * here grants a paid tier for free: `payment_status` stays `unpaid` until
-     * the payment callback clears it.
+     * An upgrade starts checkout while the existing listing retains its
+     * visibility and current tier until the payment provider confirms.
      */
     public static function set_tier(WP_REST_Request $request)
     {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
+        $post = self::owned_listing($request);
+        if (is_wp_error($post)) {
+            return $post;
         }
 
-        $post_id = (int) $request->get_param('id');
-        $post = get_post($post_id);
-        if (!$post || $post->post_type !== 'listing') {
-            return new WP_Error('c767_listing_not_found', 'Listing not found.', ['status' => 404]);
+        return self::with_listing_plan_lock((int) $post->ID, static function () use ($request) {
+            $post = self::owned_listing($request);
+            if (is_wp_error($post)) {
+                return $post;
+            }
+            if (!in_array($post->post_status, ['publish', 'draft', 'pending', 'private'], true)) {
+                return new WP_Error('c767_listing_unavailable', 'This listing cannot change plans.', ['status' => 409]);
+            }
+
+            $post_id = (int) $post->ID;
+            $current_tier = get_post_meta($post_id, 'tier', true);
+            $pending_upgrade = self::has_pending_classified_upgrade($post_id);
+            if ($request->get_param('tier') === 'classified') {
+                $payment_required = $current_tier !== 'Classified' || get_post_meta($post_id, 'payment_status', true) !== 'paid';
+                if ($payment_required && !$pending_upgrade && ($current_tier !== 'Classified' || $post->post_status === 'publish')) {
+                    if ($current_tier !== 'Classified') {
+                        // Older downgrades could leave a previous purchase on an active Free listing.
+                        // Start this upgrade with its own payment, not a receipt for an earlier plan.
+                        delete_post_meta($post_id, '_c767_stripe_payment_intent');
+                        delete_post_meta($post_id, '_c767_paypal_order_id');
+                        if (get_post_meta($post_id, 'payment_status', true) === 'paid'
+                            && !update_post_meta($post_id, 'payment_status', 'n/a')) {
+                            return new WP_Error('c767_upgrade_save_failed', 'The plan upgrade could not be started. Please try again.', ['status' => 500]);
+                        }
+                    }
+                    if (!update_post_meta($post_id, self::CLASSIFIED_UPGRADE_META, 'pending')) {
+                        return new WP_Error('c767_upgrade_save_failed', 'The plan upgrade could not be started. Please try again.', ['status' => 500]);
+                    }
+                }
+
+                return rest_ensure_response([
+                    'id' => $post_id,
+                    'tier' => $current_tier === 'Classified' ? 'Classified' : 'Free',
+                    'paymentRequired' => $payment_required,
+                ]);
+            }
+
+            if ($current_tier !== 'Free' || $pending_upgrade) {
+                update_post_meta($post_id, 'tier', 'Free');
+                update_post_meta($post_id, 'payment_status', 'n/a');
+                delete_post_meta($post_id, self::CLASSIFIED_UPGRADE_META);
+                delete_post_meta($post_id, '_c767_stripe_payment_intent');
+                delete_post_meta($post_id, '_c767_paypal_order_id');
+                if (!$pending_upgrade && self::is_ready_submission($post_id)) {
+                    self::publish_completed_submission($post_id);
+                }
+            }
+
+            return rest_ensure_response(['id' => $post_id, 'tier' => 'Free', 'paymentRequired' => false]);
+        });
+    }
+
+    /** Serialize checkout and plan changes for one listing, including both payment providers. */
+    public static function with_listing_plan_lock($post_id, callable $callback)
+    {
+        global $wpdb;
+
+        $name = 'c767_listing_plan_lock_' . $post_id;
+        $lease = (time() + 120) . ':' . wp_generate_uuid4();
+        $locked = $wpdb->query($wpdb->prepare(
+            "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
+            $name,
+            $lease
+        ));
+        if ($locked === 0) {
+            $previous = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name));
+            if ($previous && (int) $previous < time()) {
+                $locked = $wpdb->update($wpdb->options, ['option_value' => $lease], ['option_name' => $name, 'option_value' => $previous]);
+            }
         }
-        if ((int) $post->post_author !== (int) $user->ID) {
-            return new WP_Error('c767_not_owner', 'This listing does not belong to you.', ['status' => 403]);
+        if ($locked !== 1) {
+            return new WP_Error('c767_listing_plan_busy', 'This listing plan is being updated. Please try again.', ['status' => 409]);
         }
 
-        $wants_classified = $request->get_param('tier') === 'classified';
-        $tier = $wants_classified ? 'Classified' : 'Free';
-        $already_paid = get_post_meta($post_id, 'payment_status', true) === 'paid';
-
-        update_post_meta($post_id, 'tier', $tier);
-        update_post_meta(
-            $post_id,
-            'payment_status',
-            $wants_classified ? ($already_paid ? 'paid' : 'unpaid') : 'n/a'
-        );
-        if ($wants_classified && !$already_paid && $post->post_status !== 'draft') {
-            wp_update_post(['ID' => $post_id, 'post_status' => 'draft']);
-        } elseif (!$wants_classified && $post->post_status === 'draft' && !self::is_incomplete_submission($post_id)) {
-            wp_update_post(['ID' => $post_id, 'post_status' => 'pending']);
-            self::publish_completed_submission($post_id);
+        try {
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
+            return $callback();
+        } finally {
+            $wpdb->delete($wpdb->options, ['option_name' => $name, 'option_value' => $lease]);
         }
+    }
 
-        return rest_ensure_response([
-            'id' => $post_id,
-            'tier' => $tier,
-            'paymentRequired' => $wants_classified && !$already_paid,
-        ]);
+    public static function has_pending_classified_upgrade($post_id)
+    {
+        return get_post_meta($post_id, self::CLASSIFIED_UPGRADE_META, true) === 'pending';
+    }
+
+    public static function is_ready_submission($post_id)
+    {
+        return get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'ready';
+    }
+
+    public static function is_legacy_submission($post_id)
+    {
+        return get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === '';
     }
 
     private static function owned_listing(WP_REST_Request $request)

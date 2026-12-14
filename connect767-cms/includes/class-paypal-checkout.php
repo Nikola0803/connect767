@@ -119,14 +119,14 @@ class C767_PayPal_Checkout
     }
 
     /** Public for the same reason as access_token() above. */
-    public static function paypal_request($method, $endpoint, $token, $body = null)
+    public static function paypal_request($method, $endpoint, $token, $body = null, array $headers = [])
     {
         $args = [
             'method' => $method,
             'headers' => [
                 'Authorization' => 'Bearer ' . $token,
                 'Content-Type' => 'application/json',
-            ],
+            ] + $headers,
             'timeout' => 20,
         ];
         if ($body !== null) {

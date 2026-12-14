@@ -7,6 +7,7 @@ import { NetworkIdentityPicker } from "../components/network/NetworkProvider";
 import { useNetwork } from "../components/network/useNetwork";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { authRedirectHref, FOLLOWING_FEED_RETURN } from "../lib/authReturnPath";
 import { isLegacyCoordinateLabel, reverseGeocodeLocation } from "../lib/reverseGeocode";
 import {
   createCommunityComment,
@@ -1055,7 +1056,7 @@ export default function CommunityPage() {
                 <h2 className="font-heading text-xl text-foreground-950">{isAuthenticated ? "No updates from followed profiles yet" : "Sign in to follow profiles"}</h2>
                 <p className="text-sm text-foreground-600">Follow people and businesses to see their public updates here.</p>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-primary-800">
-                  {!isAuthenticated && <Link className="inline-flex min-h-11 items-center underline" to="/auth/login?redirect=%2Fcommunity%3Fview%3Dfollowing">Sign in to follow profiles</Link>}
+                  {!isAuthenticated && <Link className="inline-flex min-h-11 items-center underline" to={authRedirectHref("login", FOLLOWING_FEED_RETURN, { member: true })}>Sign in to follow profiles</Link>}
                   <Link className="inline-flex min-h-11 items-center underline" to="/listings">Browse the directory</Link>
                   <button type="button" className="min-h-11 underline" onClick={() => { setActiveTab("for-you"); setCategoryFilter("all"); }}>Explore community updates</button>
                 </div>

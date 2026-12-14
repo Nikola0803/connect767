@@ -12,39 +12,48 @@ import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
 import {
   authRedirectHref,
   clearPendingCheckout,
+  clearPendingMember,
   isBuyerReturn,
   pendingCheckoutReturn,
+  pendingMemberReturn,
   rememberPendingCheckout,
+  rememberPendingMember,
   safeAuthReturnPath,
+  safeMemberReturnPath,
 } from "../lib/authReturnPath";
-
-function requestedRedirect(location) {
-  return safeAuthReturnPath(new URLSearchParams(location.search).get("redirect"));
-}
 
 export default function AuthPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [tab, setTab] = useState(location.pathname.endsWith("/login") ? "login" : "register");
-  const redirect = requestedRedirect(location) || (tab === "login" ? pendingCheckoutReturn() : "");
-  const buyer = location.pathname === "/auth/register/buyer" || isBuyerReturn(redirect);
-  const loginPath = authRedirectHref("login", redirect, { buyer });
-  const registerPath = buyer && !redirect ? "/auth/register/buyer" : authRedirectHref("register", redirect, { buyer });
+  const pathname = location.pathname.toLowerCase().replace(/\/$/, "");
+  const signingIn = pathname === "/auth/login";
+  const search = new URLSearchParams(location.search);
+  const requested = safeAuthReturnPath(search.get("redirect"));
+  const profileReturn = safeMemberReturnPath(requested);
+  const resumeMember = signingIn && !search.has("redirect") && !search.has("buyer") ? pendingMemberReturn() : "";
+  const member = pathname === "/auth/register/member"
+    || (search.get("member") === "1" && (!requested || Boolean(profileReturn)))
+    || Boolean(resumeMember);
+  const redirect = member ? profileReturn || resumeMember : requested || (signingIn ? pendingCheckoutReturn() : "");
+  const buyer = !member && (pathname === "/auth/register/buyer" || isBuyerReturn(redirect));
+  const loginPath = authRedirectHref("login", redirect, { buyer, member });
+  const registerPath = buyer && !redirect ? "/auth/register/buyer" : authRedirectHref("register", redirect, { buyer, member });
+  const rememberReturn = () => (member ? rememberPendingMember : rememberPendingCheckout)(redirect);
+  const clearReturn = member ? clearPendingMember : clearPendingCheckout;
 
   const switchTab = (next) => {
-    if (next === "login" || buyer) setTab(next);
     navigate(next === "login" ? loginPath : registerPath, { replace: true, state: location.state });
   };
 
   return (
     <AuthLayout
       title={
-        tab === "login" ? "Welcome back" : buyer ? "Create your buyer account" : "Create account"
+        signingIn ? "Welcome back" : member ? "Create your member account" : buyer ? "Create your buyer account" : "Create account"
       }
       subtitle={
-        tab === "login"
-          ? buyer ? "Sign in to continue your uniform order." : "Manage your listings, orders, and uniform designs."
-          : buyer ? "Save your team roster and continue to checkout." : "Join Connect767 and reach more customers."
+        signingIn
+          ? member ? "Sign in to follow profiles and manage your network." : buyer ? "Sign in to continue your uniform order." : "Manage your listings, orders, and uniform designs."
+          : member ? "Follow profiles with a private Connect767 account." : buyer ? "Save your team roster and continue to checkout." : "Join Connect767 and reach more customers."
       }
     >
       <div className="mb-5 inline-flex w-full items-center gap-1 rounded-xl bg-background-100 p-1">
@@ -52,7 +61,7 @@ export default function AuthPage() {
           type="button"
           onClick={() => switchTab("login")}
           className={`flex-1 cursor-pointer rounded-lg py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
-            tab === "login"
+            signingIn
               ? "bg-primary-600 text-white"
               : "text-foreground-500 hover:text-foreground-800"
           }`}
@@ -63,7 +72,7 @@ export default function AuthPage() {
           type="button"
           onClick={() => switchTab("register")}
           className={`flex-1 cursor-pointer rounded-lg py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${
-            tab === "register"
+            !signingIn
               ? "bg-primary-600 text-white"
               : "text-foreground-500 hover:text-foreground-800"
           }`}
@@ -74,14 +83,14 @@ export default function AuthPage() {
 
       {!isLiveApi && <DemoModeNotice className="mb-5" />}
 
-      {tab === "login"
-        ? <LoginForm redirect={redirect} registerPath={registerPath} />
-        : buyer && <RegisterForm redirect={redirect} loginPath={loginPath} />}
+      {signingIn
+        ? <LoginForm redirect={redirect || (member ? "/listings" : "")} registerPath={registerPath} rememberReturn={rememberReturn} clearReturn={clearReturn} />
+        : (member || buyer) && <RegisterForm destination={redirect || (member ? "/listings" : "/checkout")} loginPath={loginPath} rememberReturn={rememberReturn} clearReturn={clearReturn} />}
     </AuthLayout>
   );
 }
 
-function LoginForm({ redirect, registerPath }) {
+function LoginForm({ redirect, registerPath, rememberReturn, clearReturn }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ email: location.state?.email || "", password: "" });
@@ -98,11 +107,11 @@ function LoginForm({ redirect, registerPath }) {
     try {
       const result = await login(form);
       if (result?.verificationRequired) {
-        rememberPendingCheckout(redirect);
+        rememberReturn();
         setVerificationPending(true);
         return;
       }
-      clearPendingCheckout();
+      clearReturn();
       if (redirect) {
         navigate(redirect, { replace: true });
         return;
@@ -178,7 +187,7 @@ function LoginForm({ redirect, registerPath }) {
           <input type="checkbox" className="h-4 w-4 rounded border-background-300 accent-primary-600" />
           Remember me
         </label>
-        <Link to="/auth/forgot-password" onClick={() => rememberPendingCheckout(redirect)} className="text-primary-700 hover:text-primary-800 font-semibold">
+        <Link to="/auth/forgot-password" onClick={rememberReturn} className="text-primary-700 hover:text-primary-800 font-semibold">
           Forgot password?
         </Link>
       </div>
@@ -195,7 +204,7 @@ function LoginForm({ redirect, registerPath }) {
   );
 }
 
-function RegisterForm({ redirect, loginPath }) {
+function RegisterForm({ destination, loginPath, rememberReturn, clearReturn }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     name: "",
@@ -239,12 +248,12 @@ function RegisterForm({ redirect, loginPath }) {
     try {
       const result = await register({ ...form, accountType: "customer" });
       if (result?.verificationRequired) {
-        rememberPendingCheckout(redirect);
+        rememberReturn();
         setVerificationPending(true);
         return;
       }
-      clearPendingCheckout();
-      navigate(redirect || "/checkout", { replace: true });
+      clearReturn();
+      navigate(destination, { replace: true });
     } catch (err) {
       setEmailExists(err.code === "c767_email_exists");
       setError(err.message || "Something went wrong. Please try again.");
