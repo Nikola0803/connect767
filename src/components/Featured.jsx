@@ -143,10 +143,11 @@ export default function Featured() {
                 <div
                   key={item.slug}
                   data-carousel-card
-                  className="snap-start flex-shrink-0 w-[82%] sm:w-[46%] lg:w-[31.5%] xl:w-[calc(25%-15px)]"
+                  className="snap-start flex-shrink-0 w-[82%] max-sm:min-w-[min(100%,16rem)] sm:w-[46%] lg:w-[31.5%] xl:w-[calc(25%-15px)]"
                 >
                   <DirectoryListingCard
                     listing={item}
+                    showNetwork
                     saved={savedSlugs.has(item.slug)}
                     onToggleSaved={(event, listing) => toggleSave(event, listing.slug)}
                     className="h-full"
