@@ -7,6 +7,7 @@ import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
 import { prefetchNavigation, prefetchNavigationChunks } from "../lib/navigationPrefetch";
 import StoreCountrySelector from "./StoreCountrySelector";
+import { NetworkIdentityPicker } from "./network/NetworkProvider";
 
 export function AccountAvatar({
   email,
@@ -328,8 +329,9 @@ export default function Header({ showQuickNavigation = true }) {
                 <span className="hidden max-w-32 truncate xl:block">{email}</span>
                 <i className="ri-arrow-down-s-line" />
               </button>
-              <div id="header-account-menu" hidden={!accountExpanded} className="absolute right-0 top-full pt-2">
-                <div className="w-48 rounded-lg border border-background-200/70 bg-background-50 shadow-lg py-1.5">
+              <div id="header-account-menu" hidden={!accountExpanded} onFocus={() => setAccountOpen(true)} className="absolute right-0 top-full pt-2">
+                <div className="w-60 rounded-lg border border-background-200/70 bg-background-50 shadow-lg py-1.5">
+                  {accountExpanded && <NetworkIdentityPicker inAccountMenu className="border-b border-background-200/70 px-4 pt-2 pb-3" />}
                   <Link
                     to="/dashboard"
                     className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
@@ -482,6 +484,7 @@ export default function Header({ showQuickNavigation = true }) {
                   />
                   <span className="text-sm text-foreground-700 truncate">{email}</span>
                 </div>
+                <NetworkIdentityPicker inAccountMenu className="px-4 pb-2" />
                 <Link
                   to="/dashboard"
                   className="flex items-center gap-2 px-4 py-3 text-sm font-medium rounded-md text-foreground-800 hover:bg-background-100 cursor-pointer"

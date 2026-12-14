@@ -85,8 +85,10 @@ function Chrome({ children }) {
 
   return (
     <div className={`min-h-screen w-full bg-background-50 pb-[calc(4.5rem+env(safe-area-inset-bottom))] xl:pb-0 ${pathname === "/dashboard" ? "overflow-x-clip" : "overflow-x-hidden"}`}>
-      <Header />
-      <main><NetworkProvider>{children}</NetworkProvider></main>
+      <NetworkProvider>
+        <Header />
+        <main>{children}</main>
+      </NetworkProvider>
       <Footer />
       <CartDrawerGate />
     </div>

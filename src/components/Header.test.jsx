@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { CartProvider } from "../hooks/useCart";
 import { describe, expect, it, vi } from "vitest";
 import Header, { AccountAvatar } from "./Header";
+import { NetworkContext } from "./network/useNetwork";
 
 it("keeps five mobile destinations outside the blurred header and retains Saved in the menu", () => {
   localStorage.clear();
@@ -69,6 +70,43 @@ it("keeps Saved and Messages only in the signed-in profile menu on desktop", asy
   expect(account).toHaveAttribute("aria-expanded", "false");
 
   localStorage.clear();
+});
+
+it("offers listing switching in both signed-in account menus", () => {
+  localStorage.setItem("c767_auth_token", "test-token");
+  localStorage.setItem("c767_auth_user", JSON.stringify({ email: "owner@example.test" }));
+  const network = {
+    available: true,
+    authenticated: true,
+    ready: true,
+    profiles: [{ id: 42, title: "Roseau Studio", type: "personal" }],
+    actorId: 0,
+    enable: vi.fn(),
+    setActorId: vi.fn(),
+  };
+
+  try {
+    render(<MemoryRouter><CartProvider><NetworkContext.Provider value={network}><Header /></NetworkContext.Provider></CartProvider></MemoryRouter>);
+    expect(network.enable).not.toHaveBeenCalled();
+    expect(screen.queryByRole("combobox", { name: "Switch listing" })).not.toBeInTheDocument();
+
+    const account = screen.getByRole("button", { name: "Account menu" });
+    fireEvent.click(account);
+    const desktopPicker = screen.getByRole("combobox", { name: "Switch listing" });
+    expect(network.enable).toHaveBeenCalledOnce();
+    expect(within(desktopPicker).getAllByRole("option").map((option) => option.textContent)).toEqual(["Private account", "Roseau Studio · Professional"]);
+    fireEvent.change(desktopPicker, { target: { value: "42" } });
+    expect(network.setActorId).toHaveBeenLastCalledWith("42");
+    fireEvent.keyDown(desktopPicker, { key: "Escape" });
+    expect(account).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const mobilePicker = within(screen.getByRole("navigation", { name: "Mobile menu" })).getByRole("combobox", { name: "Switch listing" });
+    fireEvent.change(mobilePicker, { target: { value: "42" } });
+    expect(network.setActorId).toHaveBeenCalledTimes(2);
+  } finally {
+    localStorage.clear();
+  }
 });
 
 describe("AccountAvatar", () => {

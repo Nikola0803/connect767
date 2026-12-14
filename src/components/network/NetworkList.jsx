@@ -21,7 +21,7 @@ const rowActions = {
   blocked: [["unblock", "Unblock"]],
 };
 
-function NetworkListItem({ profile, actions = [] }) {
+function NetworkListItem({ profile, actions = [], showProfileType }) {
   const { changeRelationship } = useNetwork();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -46,7 +46,7 @@ function NetworkListItem({ profile, actions = [] }) {
         </span>
         <span className="min-w-0 break-words">
           {profile.title}
-          <span className="block text-xs font-normal text-foreground-600">{profile.type === "personal" ? "Professional profile" : "Business listing"}</span>
+          {showProfileType && <span className="block text-xs font-normal text-foreground-600">{profile.type === "personal" ? "Professional profile" : "Business listing"}</span>}
         </span>
       </Link> : <span className="font-semibold text-foreground-800">{profile.title}</span>}
       {actions.length > 0 && <div className="flex flex-wrap gap-2">
@@ -111,7 +111,7 @@ export default function NetworkList({ kind, profileId, manageable = false }) {
         {search ? "No profiles match your search." : emptyMessages[kind]}
       </p>}
       {data?.items?.length > 0 && <ul className="divide-y divide-background-200 rounded-xl border border-background-200 bg-background-50">
-        {data.items.map((profile) => <NetworkListItem key={profile.id} profile={profile} actions={manageable ? rowActions[kind] : undefined} />)}
+        {data.items.map((profile) => <NetworkListItem key={profile.id} profile={profile} actions={manageable ? rowActions[kind] : undefined} showProfileType={!profileId} />)}
       </ul>}
       {data && (page > 1 || data.hasMore) && <nav aria-label="Relationship list pagination" className="flex flex-wrap items-center justify-between gap-2">
         <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button>

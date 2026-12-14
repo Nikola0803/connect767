@@ -522,7 +522,7 @@ function CommunityPost({ post, authenticated, canManage, networkAvailable, onRea
             <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-primary-700 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">{post.industry || (post.profileType === "personal" ? "Professional" : "Business")}</span>
           </div>
           <p className="mt-0.5 text-[11px] text-foreground-500 sm:mt-1 sm:text-xs">{relativeTime(post.createdAt)}</p>
-          {networkAvailable && !canManage && <ProfileNetworkActions compact showIdentity={false} profile={{ id: post.listingId, title: post.listingTitle, slug: post.listingSlug }} />}
+          {networkAvailable && !canManage && <ProfileNetworkActions compact profile={{ id: post.listingId, title: post.listingTitle, slug: post.listingSlug }} />}
         </div>
         <div className="flex shrink-0 items-start gap-0.5">
           <CommunityBrandLink />
@@ -1065,7 +1065,7 @@ export default function CommunityPage() {
                     {suggestions.profiles.map((profile) => (
                       <li key={profile.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2 text-sm">
                         <Link to={`/listings/${profile.slug}`} className="inline-flex min-h-11 min-w-0 items-center break-words font-semibold text-primary-800 hover:underline">{profile.title}</Link>
-                        <ProfileNetworkActions compact showIdentity={false} profile={profile} />
+                        <ProfileNetworkActions compact profile={profile} />
                       </li>
                     ))}
                   </ul>
