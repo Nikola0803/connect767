@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import DirectoryListingCard from "../components/DirectoryListingCard";
+import { NetworkIdentityPicker } from "../components/network/NetworkProvider";
 import { CardSkeleton, EmptyState, ErrorState } from "../components/ui/States";
 import { useAsync } from "../hooks/useAsync";
 import { getListings, getDirectoryCategories } from "../data/repository";
@@ -474,7 +475,8 @@ export default function DirectoryPage() {
 
       <div className="w-full px-4 pb-14 pt-6 md:px-8 md:pt-8 lg:px-12">
         <div className="raised-panel mx-auto max-w-[84rem]">
-          <div className="mb-7 flex items-center justify-end gap-2 border-b border-background-200/80 pb-5">
+          <div className="mb-7 flex flex-wrap items-center justify-end gap-2 border-b border-background-200/80 pb-5">
+            <NetworkIdentityPicker className="mr-auto min-w-0 max-w-full" />
             <div className="flex items-center gap-2">
               <label className="sr-only" htmlFor="directory-sort">Sort</label>
               <select
@@ -542,6 +544,7 @@ export default function DirectoryPage() {
                   key={listing.slug}
                   listing={listing}
                   view={view}
+                  showNetwork
                   className={view === "grid" ? "h-full" : ""}
                 />
               ))}

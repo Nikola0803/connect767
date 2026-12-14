@@ -56,6 +56,102 @@ class C767_Admin_Dashboard
             'connect767-storefront-payouts',
             [__CLASS__, 'render_storefront_payouts']
         );
+
+        add_submenu_page(
+            'connect767-cms',
+            'Community Reports',
+            'Community Reports',
+            'manage_options',
+            'connect767-community-reports',
+            [__CLASS__, 'render_community_reports']
+        );
+    }
+
+    public static function render_community_reports()
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to review community reports.', 'connect767-cms'));
+        }
+
+        global $wpdb;
+        $table = C767_Social_Database::table('reports');
+        if (isset($_POST['c767_report_id'], $_POST['c767_report_action'])) {
+            $id = absint($_POST['c767_report_id']);
+            check_admin_referer('c767_moderate_report_' . $id);
+            $action = sanitize_key(wp_unslash($_POST['c767_report_action']));
+            if (in_array($action, ['resolved', 'dismissed'], true)) {
+                $updated = $wpdb->update(
+                    $table,
+                    ['status' => $action, 'updated_at' => current_time('mysql', true)],
+                    ['id' => $id, 'status' => 'open'],
+                    ['%s', '%s'],
+                    ['%d', '%s']
+                );
+                if ($updated === false) {
+                    echo '<div class="notice notice-error"><p>The report could not be updated.</p></div>';
+                } elseif ($updated) {
+                    echo '<div class="notice notice-success is-dismissible"><p>Report updated.</p></div>';
+                }
+            }
+        }
+
+        $base = admin_url('admin.php?page=connect767-community-reports');
+        $requested = isset($_GET['status']) ? sanitize_key(wp_unslash($_GET['status'])) : '';
+        $statuses = ['open' => 'Open', 'resolved' => 'Resolved', 'dismissed' => 'Dismissed'];
+        $status = isset($statuses[$requested]) ? $requested : 'open';
+        $page = min(10000, max(1, isset($_GET['paged']) ? absint($_GET['paged']) : 1));
+        $limit = 25;
+        $rows = (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT id, object_type, object_id, reason, details, created_at FROM $table
+            WHERE status = %s AND object_type IN ('listing', 'post') ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d",
+            $status,
+            $limit + 1,
+            ($page - 1) * $limit
+        ), ARRAY_A);
+        ?>
+        <div class="wrap">
+            <h1>Community Reports</h1>
+            <ul class="subsubsub" aria-label="Report status">
+                <?php foreach ($statuses as $key => $name) : ?>
+                    <li><a href="<?php echo esc_url(add_query_arg('status', $key, $base)); ?>" <?php if ($key === $status) echo 'class="current" aria-current="page"'; ?>><?php echo esc_html($name); ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+            <table class="widefat striped" style="margin-top:15px;overflow-wrap:anywhere">
+                <thead><tr><th>Reported content</th><th>Reason</th><th>Reported</th><th>Review</th></tr></thead>
+                <tbody>
+                    <?php if (!$rows) : ?><tr><td colspan="4">No reports in this view.</td></tr><?php endif; ?>
+                    <?php foreach (array_slice($rows, 0, $limit) as $row) :
+                        $post = get_post((int) $row['object_id']);
+                        $type = $row['object_type'] === 'listing' ? 'Profile' : 'Community post';
+                        $expected_type = $row['object_type'] === 'listing' ? 'listing' : 'community_update';
+                        $post = $post && $post->post_type === $expected_type ? $post : null;
+                        $link = $post ? get_edit_post_link($post->ID) : '';
+                        $title = $post ? get_the_title($post) : 'Content unavailable';
+                        ?>
+                        <tr>
+                            <td><strong><?php echo esc_html($type); ?></strong><br><?php if ($link) : ?><a href="<?php echo esc_url($link); ?>"><?php echo esc_html($title); ?></a><?php else : echo esc_html($title); endif; ?></td>
+                            <td><?php echo esc_html(ucfirst($row['reason'])); ?><?php if ($row['details']) : ?><br><?php echo esc_html($row['details']); ?><?php endif; ?></td>
+                            <td><?php echo esc_html(get_date_from_gmt($row['created_at'], get_option('date_format') . ' ' . get_option('time_format'))); ?></td>
+                            <td>
+                                <?php if ($status === 'open') : ?>
+                                <form method="post">
+                                    <?php wp_nonce_field('c767_moderate_report_' . (int) $row['id']); ?>
+                                    <input type="hidden" name="c767_report_id" value="<?php echo esc_attr($row['id']); ?>">
+                                    <button type="submit" class="button" name="c767_report_action" value="resolved">Resolve</button>
+                                    <button type="submit" class="button" name="c767_report_action" value="dismissed">Dismiss</button>
+                                </form>
+                                <?php else : echo esc_html($statuses[$status]); endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            <p>
+                <?php if ($page > 1) : ?><a class="button" href="<?php echo esc_url(add_query_arg(['status' => $status, 'paged' => $page - 1], $base)); ?>">Previous page</a><?php endif; ?>
+                <?php if (count($rows) > $limit) : ?><a class="button" href="<?php echo esc_url(add_query_arg(['status' => $status, 'paged' => $page + 1], $base)); ?>">Next page</a><?php endif; ?>
+            </p>
+        </div>
+        <?php
     }
 
     private static function count($post_type, $status = 'publish')

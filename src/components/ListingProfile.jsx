@@ -15,6 +15,7 @@ import { WriteReviewButton } from "./WriteReviewModal";
 import DefaultListingCover from "./ui/DefaultListingCover";
 import ListingProducts from "./ListingProducts";
 import ListingQuickEditLinks from "./ListingQuickEditLinks";
+import ProfileNetworkActions from "./network/ProfileNetworkActions";
 import { getBlogPostForListing } from "../data/repository";
 import { dedupeListingGallery } from "../lib/listingGallery";
 
@@ -400,6 +401,7 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
                 {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} />}
               </div>
             </div>
+            {!isPreview && <ProfileNetworkActions profile={data} className="mt-4" />}
           </section>
 
           <nav className="mt-7 flex gap-1 overflow-x-auto border-b border-background-200 lg:col-span-2 lg:col-start-1" aria-label="Profile sections">

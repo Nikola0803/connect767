@@ -2,16 +2,27 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommunityPage, { listingAvatar } from "./CommunityPage";
-import { createCommunityComment, createCommunityPost, deleteCommunityPost, getListings, getMyListings } from "../data/repository";
+import { createCommunityComment, createCommunityPost, deleteCommunityPost, getCommunityPosts, getListings, getMyListings } from "../data/repository";
+
+const session = vi.hoisted(() => ({ authenticated: true, available: false, actorId: 0 }));
+
+const freshFruitPost = { id: 7, listingId: 42, listingSlug: "james-local-fruits", listingTitle: "James Local Fruits", text: "Fresh fruit today", type: "status", mediaUrl: "https://connect767.com/full-feed-image.jpg", comments: [{ id: 11, parentId: 0, name: "Alex", text: "Is delivery available?", reactions: {} }] };
 
 vi.mock("../hooks/useAuth", () => ({
-  useAuth: () => ({ isAuthenticated: true }),
+  useAuth: () => ({ isAuthenticated: session.authenticated }),
 }));
 
-vi.mock("../hooks/useAsync", () => {
-  const state = { data: { posts: [{ id: 7, listingId: 42, listingSlug: "james-local-fruits", listingTitle: "James Local Fruits", text: "Fresh fruit today", type: "status", mediaUrl: "https://connect767.com/full-feed-image.jpg", createdAt: new Date().toISOString(), comments: [{ id: 11, parentId: 0, name: "Alex", text: "Is delivery available?", reactions: {} }] }] }, loading: false, error: null, reload: vi.fn() };
-  return { useAsync: () => state };
-});
+vi.mock("../components/network/NetworkProvider", () => ({
+  NetworkIdentityPicker: () => <span>Acting as</span>,
+}));
+
+vi.mock("../components/network/useNetwork", () => ({
+  useNetwork: () => ({ actorId: session.actorId, available: session.available }),
+}));
+
+vi.mock("../components/network/ProfileNetworkActions", () => ({ default: ({ profile }) => <button type="button">Follow {profile.title}</button> }));
+
+vi.mock("../components/community/NetworkAlertsInbox", () => ({ default: () => <span>Network alerts</span> }));
 
 vi.mock("../data/repository", () => ({
   createCommunityComment: vi.fn(),
@@ -31,6 +42,10 @@ vi.mock("../data/repository", () => ({
 describe("CommunityPage composer menus", () => {
   beforeEach(() => {
     localStorage.clear();
+    session.authenticated = true;
+    session.available = false;
+    session.actorId = 0;
+    vi.mocked(getCommunityPosts).mockReset().mockResolvedValue({ posts: [{ ...freshFruitPost, createdAt: new Date().toISOString() }], totalPages: 1 });
     vi.mocked(getMyListings).mockResolvedValue([
       { id: 42, title: "James Local Fruits", slug: "james-local-fruits", status: "publish", logo: "", coverPhoto: "https://connect767.com/james-cover.jpg" },
     ]);
@@ -42,6 +57,46 @@ describe("CommunityPage composer menus", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("loads and paginates Following for the selected public identity", async () => {
+    session.actorId = 84;
+    session.available = true;
+    vi.mocked(getCommunityPosts).mockImplementation(async ({ tab, page }) => ({
+      posts: [{ ...freshFruitPost, text: tab === "following" ? `Followed update ${page}` : freshFruitPost.text }],
+      totalPages: tab === "following" ? 2 : 1,
+    }));
+    render(<MemoryRouter><CommunityPage /></MemoryRouter>);
+
+    await screen.findByText(freshFruitPost.text);
+    fireEvent.click(screen.getByRole("button", { name: "Feed view: For you" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Following" }));
+    expect(await screen.findByText("Followed update 1")).toBeInTheDocument();
+    expect(screen.queryByText(freshFruitPost.text)).not.toBeInTheDocument();
+    expect(getCommunityPosts).toHaveBeenCalledWith({ tab: "following", type: "", actorId: 84, page: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(await screen.findByText("Followed update 2")).toBeInTheDocument();
+    expect(getCommunityPosts).toHaveBeenCalledWith({ tab: "following", type: "", actorId: 84, page: 2 });
+  });
+
+  it("suggests public discovery profiles when Following is empty", async () => {
+    session.available = true;
+    const discoveryPost = { ...freshFruitPost, listingId: 84, listingTitle: "Alex Example", listingSlug: "alex-example" };
+    vi.mocked(getCommunityPosts).mockImplementation(async ({ tab }) => tab === "following"
+      ? { posts: [], totalPages: 0 } : { posts: [discoveryPost], totalPages: 1 });
+    render(<MemoryRouter initialEntries={["/community?view=following"]}><CommunityPage /></MemoryRouter>);
+
+    expect(await screen.findByText("No updates from followed profiles yet")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Alex Example" })).toHaveAttribute("href", "/listings/alex-example");
+    expect(screen.getByRole("button", { name: "Follow Alex Example" })).toBeInTheDocument();
+  });
+
+  it("prompts guests to sign in and return to Following", async () => {
+    session.authenticated = false;
+    render(<MemoryRouter initialEntries={["/community?view=following"]}><CommunityPage /></MemoryRouter>);
+
+    expect(await screen.findByRole("link", { name: "Sign in to follow profiles" })).toHaveAttribute("href", "/auth/login?redirect=%2Fcommunity%3Fview%3Dfollowing");
+    expect(getCommunityPosts).not.toHaveBeenCalled();
+  });
 
   it("shows only one attachment or feeling panel at a time", async () => {
     render(<MemoryRouter><CommunityPage /></MemoryRouter>);

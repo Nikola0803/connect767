@@ -53,6 +53,11 @@ const PRIVATE_ROUTE_META = {
     description: "Manage your Connect767 listings, bookings, products and account details.",
     label: "Dashboard",
   },
+  "/dashboard/network": {
+    title: "My Network | Connect767",
+    description: "Manage follows, professional connections, requests and privacy settings.",
+    label: "My Network",
+  },
   "/my-bookings": {
     title: "My Bookings | Connect767",
     description: "Review your bookings, notification preferences and scheduled reminders.",
