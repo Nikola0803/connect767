@@ -150,7 +150,6 @@ export default function Featured() {
                     showNetwork
                     saved={savedSlugs.has(item.slug)}
                     onToggleSaved={(event, listing) => toggleSave(event, listing.slug)}
-                    className="h-full"
                   />
                 </div>
               ))}
