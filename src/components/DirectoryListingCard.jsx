@@ -60,20 +60,49 @@ function RatingSignal({ listing }) {
   const count = reviewCount(listing);
   if (count === 0) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-600">
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-600">
         <i className="ri-sparkling-line text-accent-500" />
-        New listing
+        <span>New<span className="@max-[5.125rem]/score:sr-only"> listing</span></span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <i className="ri-star-fill text-accent-500 text-sm" />
-      <span className="text-sm font-semibold text-foreground-950">{listing.rating}</span>
-      <span className="text-xs text-foreground-500 font-label">
-        {count} {count === 1 ? "review" : "reviews"}
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <span className="inline-flex items-center gap-1 text-sm font-semibold text-foreground-950">
+        <i className="ri-star-fill text-accent-500" />
+        {listing.rating}
+      </span>
+      <span className="text-xs text-foreground-500 font-label @max-[3.5rem]/score:sr-only">
+        <span className="@max-[6rem]/score:sr-only">{count} {count === 1 ? "review" : "reviews"}</span>
+        <span className="@min-[6rem]/score:hidden" aria-hidden="true">({count})</span>
       </span>
     </span>
+  );
+}
+
+function ListingFooter({ listing, showNetwork, listView = false }) {
+  return (
+    <div className={`mt-auto grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-y-2 border-t border-background-200/70 ${listView ? "pt-4" : "pt-3"}`}>
+      <div className="flex min-w-0 flex-wrap items-center gap-3 @max-[50rem]:contents">
+        <div className="@container/score flex min-w-0 flex-1 items-center">
+          <RatingSignal listing={listing} />
+        </div>
+        {listView && listing.bookingEnabled && (
+          <div className="@max-[50rem]:order-first @max-[50rem]:col-span-full">
+            <BookingSignal listing={listing} />
+          </div>
+        )}
+      </div>
+      {showNetwork && <ProfileNetworkActions profile={listing} directoryCard />}
+      {/* Stretch the profile link across the card, keeping Follow independently clickable. */}
+      <Link
+        to={`/listings/${listing.slug}`}
+        aria-label={`View profile for ${listing.title}`}
+        className={`col-start-3 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-primary-700 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 ${listView ? "px-3.5 py-2" : "px-3 py-1.5"} ${showNetwork ? "@max-[21rem]:px-2.5" : ""}`}
+      >
+        View profile <i aria-hidden="true" className={`ri-arrow-right-line shrink-0 ${showNetwork ? "@max-[19.5rem]:hidden" : ""}`} />
+      </Link>
+    </div>
   );
 }
 
@@ -94,7 +123,7 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false, rece
               {category}
             </p>
           </div>
-          <h3 className={`${recent ? "text-lg" : compact ? "text-xl" : "text-[1.22rem]"} ${alignGridRows ? "min-h-[2.75rem]" : ""} mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700`}>
+          <h3 className={`${recent ? "text-lg" : compact ? "text-xl" : "text-[1.22rem]"} ${alignGridRows ? "min-h-[2lh]" : ""} mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700`}>
             <span className={recent ? "line-clamp-1" : "line-clamp-2"}>{listing.title}</span>
             {listing.verified && (
               <i
@@ -256,11 +285,8 @@ export default function DirectoryListingCard({
 
   if (view === "list") {
     return (
-      <article className={`content-auto-card group relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
-        <Link
-          to={`/listings/${listing.slug}`}
-          className="flex flex-col cursor-pointer sm:flex-row"
-        >
+      <article className={`content-auto-card @container group relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
+        <div className="flex flex-col sm:flex-row">
           <Cover listing={listing} listView />
           <div className="flex min-w-0 flex-1 flex-col p-5">
             <div className="flex items-start gap-4">
@@ -274,22 +300,16 @@ export default function DirectoryListingCard({
             </div>
             {description && <p className="text-sm text-foreground-600 leading-relaxed mt-3 line-clamp-2 max-w-3xl">{description}</p>}
             <ListingHighlights listing={listing} />
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-background-200/70 pt-4">
-              <div className="flex flex-wrap items-center gap-3"><RatingSignal listing={listing} /><BookingSignal listing={listing} /></div>
-              <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-700 px-3.5 py-2 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800">
-                <span>View profile</span> <i className="ri-arrow-right-line shrink-0" />
-              </span>
-            </div>
+            <ListingFooter listing={listing} showNetwork={showNetwork} listView />
           </div>
-        </Link>
-        {showNetwork && <ProfileNetworkActions profile={listing} compact className="flex flex-wrap items-center justify-end gap-2 px-5 pb-3" />}
+        </div>
       </article>
     );
   }
 
   return (
-    <article className={`content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
-      <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
+    <article className={`content-auto-card @container group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
+      <div className="flex h-full flex-col">
         <Cover listing={listing} />
         <div className="flex min-w-0 flex-1 flex-col p-3.5">
           <ListingIdentity listing={listing} alignGridRows />
@@ -300,18 +320,12 @@ export default function DirectoryListingCard({
             {description || "\u00a0"}
           </p>
           <ListingHighlights listing={listing} />
-          <div data-testid="listing-booking-row" className="mt-2 flex min-h-7 items-start">
+          <div data-testid="listing-booking-row" className="my-2 flex min-h-7 items-start">
             {listing.bookingEnabled && <BookingSignal listing={listing} />}
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t border-background-200/70 pt-3">
-            <RatingSignal listing={listing} />
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors group-hover:bg-primary-800">
-              <span>View profile</span> <i className="ri-arrow-right-line shrink-0" />
-            </span>
-          </div>
+          <ListingFooter listing={listing} showNetwork={showNetwork} />
         </div>
-      </Link>
-      {showNetwork && <ProfileNetworkActions profile={listing} compact className="flex flex-wrap items-center justify-end gap-2 px-3.5 pb-3" />}
+      </div>
     </article>
   );
 }

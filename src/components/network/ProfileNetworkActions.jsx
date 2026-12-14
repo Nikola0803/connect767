@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { authRedirectHref } from "../../lib/authReturnPath";
 import Button from "../ui/Button";
 import { useNetwork } from "./useNetwork";
@@ -79,7 +80,7 @@ function ConnectionActions({ status, authenticated, signIn, update, busy }) {
   return null;
 }
 
-export default function ProfileNetworkActions({ profile, compact = false, className = "" }) {
+export default function ProfileNetworkActions({ profile, directoryCard = false, compact = directoryCard, className = "" }) {
   const { available, authenticated, scope, actorId, ready, profiles, statuses, revision, loadStatus, changeRelationship } = useNetwork();
   const id = Number(profile?.id);
   const entry = statuses?.[id];
@@ -130,14 +131,41 @@ export default function ProfileNetworkActions({ profile, compact = false, classN
     }
   }
 
-  const follow = !status.owner && !status.blocked && (
-    authenticated ? (status.canFollow || status.viewerFollowing) && (
-      <Button type="button" size={compact ? "sm" : "md"} variant={status.viewerFollowing ? "outline" : "primary"} className="min-h-11" disabled={!ready || Boolean(busy)} aria-pressed={Boolean(status.viewerFollowing)} title={status.viewerFollowing ? "Unfollow this profile" : undefined} onClick={() => update(status.viewerFollowing ? "unfollow" : "follow")}>
-        {status.viewerFollowing ? "Following" : "Follow"}
-      </Button>
-    ) : (
-      <Button to={signInToFollow} size={compact ? "sm" : "md"} variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
-    )
+  const following = Boolean(authenticated && status.viewerFollowing);
+  const followLabel = following ? "Following" : "Follow";
+  const followProps = authenticated ? {
+    type: "button",
+    disabled: !ready || Boolean(busy),
+    "aria-pressed": following,
+    title: following ? "Unfollow this profile" : undefined,
+    onClick: () => update(following ? "unfollow" : "follow"),
+  } : {
+    to: signInToFollow,
+    "aria-label": `Sign in to follow ${profile.title}`,
+  };
+
+  if (directoryCard) {
+    const Follow = authenticated ? "button" : Link;
+    return (
+      <>
+        {/* The transparent extension keeps a 44px touch target around the 28px pill. */}
+        <Follow
+          {...followProps}
+          className="relative z-30 col-start-2 mx-1.5 inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-full border border-primary-200 px-2 text-[11px] font-semibold text-primary-700 transition-colors after:absolute after:-inset-y-2 after:inset-x-0 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-primary-50"
+        >
+          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-sm @max-[17.5rem]:hidden`} />
+          {followLabel}
+        </Follow>
+        {status.type === "personal" && <span className="order-last col-span-full text-xs font-semibold text-primary-800">Professional profile</span>}
+        {error && <p className="order-last col-span-full text-xs text-red-700" role="alert">{error}</p>}
+      </>
+    );
+  }
+
+  const follow = !status.owner && !status.blocked && (!authenticated || status.canFollow || following) && (
+    <Button {...followProps} size={compact ? "sm" : "md"} variant={authenticated && !following ? "primary" : "outline"} className="min-h-11">
+      {followLabel}
+    </Button>
   );
 
   if (compact) return <div className={className}>
