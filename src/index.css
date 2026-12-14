@@ -290,6 +290,12 @@ h1, h2, h3, h4, h5, h6 {
   contain-intrinsic-size: auto 32rem;
 }
 
+/* Size Trending Listings from the actual cards. A skipped slide's 32rem
+   placeholder would stretch the entire row and push the footers down. */
+[data-carousel-card] > .content-auto-card {
+  content-visibility: visible;
+}
+
 /* Paint containment clips fixed option sheets and dialogs inside a post. */
 .content-auto-card[id^="community-post-"] {
   content-visibility: visible;
