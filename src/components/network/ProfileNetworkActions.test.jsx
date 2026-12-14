@@ -42,7 +42,7 @@ describe("profile network controls", () => {
     session.authenticated = false;
     renderNetwork();
     expect(await screen.findByRole("link", { name: "Sign in to follow Island Designer" }))
-      .toHaveAttribute("href", "/auth/login?redirect=%2Flistings%2Fisland-designer");
+      .toHaveAttribute("href", "/auth/login?redirect=%2Flistings%2Fisland-designer&member=1");
     expect(screen.getByRole("link", { name: "Sign in to connect" }))
       .toHaveAttribute("href", "/auth/login?redirect=%2Flistings%2Fisland-designer");
     expect(getNetworkIdentities).not.toHaveBeenCalled();

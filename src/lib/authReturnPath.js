@@ -1,5 +1,7 @@
 const SITE_ORIGIN = "https://connect767.com";
 const PENDING_CHECKOUT_KEY = "c767_pending_checkout_return";
+const PENDING_MEMBER_KEY = "c767_pending_member_return";
+export const FOLLOWING_FEED_RETURN = "/community?view=following";
 
 export function safeAuthReturnPath(value) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u0020\u007f]/.test(value)) return "";
@@ -21,27 +23,57 @@ export function isBuyerReturn(value) {
   return ["/checkout", "/uniforms"].includes(safeAuthReturnPath(value).split(/[?#]/)[0]);
 }
 
-export function rememberPendingCheckout(value) {
+export function safeMemberReturnPath(value) {
   const path = safeAuthReturnPath(value);
-  if (!isBuyerReturn(path)) return;
+  const pathname = decodeURIComponent(path.split(/[?#]/)[0]);
+  return path === FOLLOWING_FEED_RETURN || /^\/listings\/(?!submit(?:\/|$))[^/]+\/?$/i.test(pathname) ? path : "";
+}
+
+function rememberPendingReturn(key, path) {
+  if (!path) return;
   try {
-    localStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ path, expiresAt: Date.now() + 24 * 60 * 60 * 1000 }));
+    localStorage.setItem(key, JSON.stringify({ path, expiresAt: Date.now() + 24 * 60 * 60 * 1000 }));
   } catch {
     // The explicit return link still works without storage.
   }
 }
 
-export function pendingCheckoutReturn() {
+function pendingReturn(key) {
   try {
-    const pending = JSON.parse(localStorage.getItem(PENDING_CHECKOUT_KEY) || "null");
-    return pending?.expiresAt > Date.now() && isBuyerReturn(pending.path) ? safeAuthReturnPath(pending.path) : "";
+    const pending = JSON.parse(localStorage.getItem(key) || "null");
+    return pending?.expiresAt > Date.now() ? safeAuthReturnPath(pending.path) : "";
   } catch {
     return "";
   }
 }
 
+function clearPendingReturn(key) {
+  try { localStorage.removeItem(key); } catch { /* Storage is optional. */ }
+}
+
+export function rememberPendingCheckout(value) {
+  if (isBuyerReturn(value)) rememberPendingReturn(PENDING_CHECKOUT_KEY, safeAuthReturnPath(value));
+}
+
+export function pendingCheckoutReturn() {
+  const path = pendingReturn(PENDING_CHECKOUT_KEY);
+  return isBuyerReturn(path) ? path : "";
+}
+
 export function clearPendingCheckout() {
-  try { localStorage.removeItem(PENDING_CHECKOUT_KEY); } catch { /* Storage is optional. */ }
+  clearPendingReturn(PENDING_CHECKOUT_KEY);
+}
+
+export function rememberPendingMember(value) {
+  rememberPendingReturn(PENDING_MEMBER_KEY, safeMemberReturnPath(value));
+}
+
+export function pendingMemberReturn() {
+  return safeMemberReturnPath(pendingReturn(PENDING_MEMBER_KEY));
+}
+
+export function clearPendingMember() {
+  clearPendingReturn(PENDING_MEMBER_KEY);
 }
 
 export function returnPathFor(location, overrides = {}) {
@@ -56,13 +88,15 @@ export function returnPathFor(location, overrides = {}) {
   return `${safePathname}${query ? `?${query}` : ""}${hash.startsWith("#") ? hash : ""}`;
 }
 
-export function authRedirectHref(mode, returnPath, { buyer = false } = {}) {
-  const path = safeAuthReturnPath(returnPath);
+export function authRedirectHref(mode, returnPath, { buyer = false, member = false } = {}) {
+  const path = member ? safeMemberReturnPath(returnPath) : safeAuthReturnPath(returnPath);
   const buyerMode = (buyer && isBuyerReturn(path)) || isShopCheckoutReturn(path);
-  const route = mode === "register" ? (buyerMode ? "/auth/register/buyer" : "/auth/register") : "/auth/login";
+  const registration = member ? "/auth/register/member" : buyerMode ? "/auth/register/buyer" : "/auth/register";
+  const route = mode === "register" ? registration : "/auth/login";
   const search = new URLSearchParams();
   if (path) search.set("redirect", path);
   if (buyerMode && !isShopCheckoutReturn(path)) search.set("buyer", "1");
+  if (member) search.set("member", "1");
   const query = search.toString();
   return route + (query ? "?" + query : "");
 }

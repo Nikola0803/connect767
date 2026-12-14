@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.14 =
+* Keep a published Free listing and its network public while a Classified upgrade awaits confirmed Stripe or PayPal payment.
+
 = 2.17.13 =
 * Add directory profile following, professional connection requests, My Network, in-app alerts, and a Following community feed with relationship privacy and account-wide blocking.
 * Migrate existing listing follows as private account follows without publishing buyer information.

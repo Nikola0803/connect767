@@ -107,7 +107,9 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
   </div>;
   const status = entry.data;
   if (!status || (compact && (status.owner || status.blocked || (authenticated && !status.canFollow && !status.viewerFollowing)))) return null;
-  const signIn = authRedirectHref("login", `/listings/${encodeURIComponent(profile.slug)}`);
+  const profilePath = `/listings/${encodeURIComponent(profile.slug)}`;
+  const signInToFollow = authRedirectHref("login", profilePath, { member: true });
+  const signInToConnect = authRedirectHref("login", profilePath);
 
   async function update(action, extra) {
     if (busy) return false;
@@ -135,7 +137,7 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
         {status.viewerFollowing ? "Following" : "Follow"}
       </Button>
     ) : (
-      <Button to={signIn} size={compact ? "sm" : "md"} variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
+      <Button to={signInToFollow} size={compact ? "sm" : "md"} variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
     )
   );
 
@@ -161,7 +163,7 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
       {showIdentity && authenticated && !status.owner && <NetworkIdentityPicker />}
       {(!status.owner || follow) && <div className="flex flex-wrap items-start gap-2">
         {follow}
-        <ConnectionActions status={status} authenticated={authenticated} signIn={signIn} update={update} busy={busy} />
+        <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
         {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
       </div>}
       {authenticated && status.type === "personal" && !status.owner && !status.blocked && status.connectionState === "none" && !status.canConnect && actorId === 0 && (

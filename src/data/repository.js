@@ -888,9 +888,8 @@ export async function submitStorefrontReview(slug, { rating, name, text }) {
 /**
  * Change an existing listing's plan from the account dashboard.
  *
- * Returns `{ paymentRequired }` — moving to Classified marks the listing
- * unpaid and the caller is expected to send the owner through the same
- * payment flow the submission wizard uses. Nothing is granted for free.
+ * When payment is required, open Classified checkout while the listing
+ * retains its current plan and status until payment is verified.
  */
 export async function setListingTier(listingId, tier) {
   if (!isLiveApi) {
