@@ -16,6 +16,8 @@ const limits = {
   totalBuild: 45 * 1024 * 1024,
 };
 
+const kibibytes = (bytes) => `${(bytes / 1024).toFixed(2)} KiB`;
+
 async function walk(directory) {
   const entries = await fs.readdir(directory, { withFileTypes: true });
   const output = [];
@@ -71,7 +73,7 @@ if (!initialJs.size || !initialJavaScriptGzip) {
   errors.push(`homepage: ${Math.round(initialJavaScriptGzip / 1024)} KB initial JavaScript gzip exceeds 160 KB`);
 }
 if (totalJavascriptGzip > limits.totalJavascriptGzip) {
-  errors.push(`all JavaScript: ${Math.round(totalJavascriptGzip / 1024)} KB gzip exceeds 700 KB`);
+  errors.push(`all JavaScript: ${totalJavascriptGzip} bytes gzip exceeds the ${limits.totalJavascriptGzip}-byte limit by ${totalJavascriptGzip - limits.totalJavascriptGzip} bytes`);
 }
 if (totalCssGzip > limits.totalCssGzip) {
   errors.push(`all CSS: ${Math.round(totalCssGzip / 1024)} KB gzip exceeds 80 KB`);
@@ -81,9 +83,9 @@ if (totalBytes > limits.totalBuild) {
 }
 
 console.log(
-  `Performance budget totals: ${Math.round(totalJavascriptGzip / 1024)} KB JS gzip, ` +
-  `${Math.round(initialJavaScriptGzip / 1024)} KB initial JS gzip, ` +
-  `${Math.round(totalCssGzip / 1024)} KB CSS gzip, ${(totalBytes / 1024 / 1024).toFixed(1)} MB build.`
+  `Performance budget totals: ${kibibytes(totalJavascriptGzip)} JS gzip, ` +
+  `${kibibytes(initialJavaScriptGzip)} initial JS gzip, ` +
+  `${kibibytes(totalCssGzip)} CSS gzip, ${(totalBytes / 1024 / 1024).toFixed(1)} MiB build.`
 );
 if (advisories.length) console.warn("\nPerformance budget advisories:\n- " + advisories.join("\n- "));
 if (errors.length) {
