@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import ShareMenu from "../components/ShareMenu";
+import NetworkAlertsInbox from "../components/community/NetworkAlertsInbox";
+import ProfileNetworkActions from "../components/network/ProfileNetworkActions";
+import { NetworkIdentityPicker } from "../components/network/NetworkProvider";
+import { useNetwork } from "../components/network/useNetwork";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
 import { isLegacyCoordinateLabel, reverseGeocodeLocation } from "../lib/reverseGeocode";
@@ -371,7 +375,7 @@ function PostOptionsMenu({ post, authenticated, canManage, onDelete, onEdit, onH
         {authenticated ? <button type="button" role="menuitem" onClick={toggleSaved} className={itemClass}><i className={saved ? "ri-bookmark-fill" : "ri-bookmark-line"} />{saved ? "Remove from saved" : "Save post"}</button> : <Link role="menuitem" to="/auth/login?redirect=/community" className={itemClass}><i className="ri-bookmark-line" />Sign in to save</Link>}
         <button type="button" role="menuitem" onClick={copyLink} className={itemClass}><i className="ri-link" />Copy post link</button>
         <Link role="menuitem" to={`/listings/${post.listingSlug}`} onClick={() => setOpen(false)} className={itemClass}><i className="ri-user-3-line" />View business profile</Link>
-        {!canManage && authenticated && <button type="button" role="menuitem" onClick={async () => { await onFollow(post.listingId); setOpen(false); }} className={itemClass}><i className={post.following ? "ri-user-unfollow-line" : "ri-user-follow-line"} />{post.following ? "Unfollow business" : "Follow business"}</button>}
+        {!canManage && authenticated && onFollow && <button type="button" role="menuitem" onClick={async () => { await onFollow(post.listingId); setOpen(false); }} className={itemClass}><i className={post.following ? "ri-user-unfollow-line" : "ri-user-follow-line"} />{post.following ? "Unfollow profile" : "Follow profile"}</button>}
         <div className="my-1 h-px bg-background-200" />
         <button type="button" role="menuitem" onClick={() => { setOpen(false); onHide(post.id); }} className={itemClass}><i className="ri-eye-off-line" />Hide this post</button>
         {!canManage && <button type="button" role="menuitem" onClick={() => { setOpen(false); onMute(post.listingId); }} className={itemClass}><i className="ri-volume-mute-line" />Mute this business</button>}
@@ -404,7 +408,7 @@ function CommunityBrandLink() {
   );
 }
 
-function CommunityPost({ post, authenticated, canManage, onReact, onComment, onDelete, onEdit, onHide, onMute, onReport, onBookmark, onRepost, onFollow }) {
+function CommunityPost({ post, authenticated, canManage, networkAvailable, onReact, onComment, onDelete, onEdit, onHide, onMute, onReport, onBookmark, onRepost, onFollow }) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [comment, setComment] = useState("");
@@ -514,9 +518,10 @@ function CommunityPost({ post, authenticated, canManage, onReact, onComment, onD
           <div className="flex flex-wrap items-center gap-2">
             <Link to={`/listings/${post.listingSlug}`} className="text-base font-bold tracking-[-0.02em] text-foreground-950 hover:text-primary-700 sm:text-lg">{post.listingTitle}</Link>
             {post.verified && <i className="ri-verified-badge-fill text-primary-600" role="img" aria-label="Verified listing" />}
-            <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-primary-700 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">{post.industry || "Business"}</span>
+            <span className="rounded-full bg-primary-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-primary-700 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">{post.industry || (post.profileType === "personal" ? "Professional" : "Business")}</span>
           </div>
           <p className="mt-0.5 text-[11px] text-foreground-500 sm:mt-1 sm:text-xs">{relativeTime(post.createdAt)}</p>
+          {networkAvailable && !canManage && <ProfileNetworkActions compact showIdentity={false} profile={{ id: post.listingId, title: post.listingTitle, slug: post.listingSlug }} />}
         </div>
         <div className="flex shrink-0 items-start gap-0.5">
           <CommunityBrandLink />
@@ -597,10 +602,25 @@ function CommunityPost({ post, authenticated, canManage, onReact, onComment, onD
 
 export default function CommunityPage() {
   const { isAuthenticated } = useAuth();
-  const [activeTab, setActiveTab] = useState("for-you");
+  const { actorId = 0, available: networkAvailable, revision = 0 } = useNetwork();
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get("view") === "following" ? "following" : "for-you");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const { data, loading, error, reload } = useAsync(() => getCommunityPosts({ tab: activeTab, type: categoryFilter === "all" ? "" : categoryFilter }), [activeTab, categoryFilter]);
-  const [posts, setPosts] = useState([]);
+  const feedScope = `${activeTab}:${categoryFilter}:${isAuthenticated}:${actorId}`;
+  const [pagination, setPagination] = useState({ scope: "", number: 1 });
+  const page = pagination.scope === feedScope ? pagination.number : 1;
+  const requestKey = `${feedScope}:${page}:${revision}`;
+  const { data, loading, error, reload } = useAsync(async () => {
+    if (activeTab === "following" && !isAuthenticated) return { posts: [], totalPages: 0, requestKey };
+    const result = await getCommunityPosts({ tab: activeTab, type: categoryFilter === "all" ? "" : categoryFilter, actorId, page });
+    return { ...result, requestKey };
+  }, [requestKey]);
+  const [feed, setFeed] = useState({ requestKey: "", posts: [] });
+  const posts = feed.requestKey === requestKey ? feed.posts : [];
+  const setPosts = (update) => setFeed((current) => (
+    current.requestKey === requestKey ? { ...current, posts: update(current.posts) } : current
+  ));
+  const [suggestions, setSuggestions] = useState({ requestKey: "", profiles: [] });
   const [listings, setListings] = useState([]);
   const [hiddenPostIds, setHiddenPostIds] = useState(() => new Set());
   const [mutedListingIds, setMutedListingIds] = useState(() => readStoredIds("c767_muted_community_listings"));
@@ -637,7 +657,9 @@ export default function CommunityPage() {
   const fileInputRef = useRef(null);
   const activeMentionSearch = inlineMention?.query ?? "";
 
-  useEffect(() => { if (data?.posts) setPosts(data.posts); }, [data]);
+  useEffect(() => {
+    if (data?.requestKey === requestKey) setFeed({ requestKey, posts: data.posts || [] });
+  }, [data, requestKey]);
   useEffect(() => {
     if (!attachment || attachmentType === "file") {
       setAttachmentPreview("");
@@ -681,6 +703,23 @@ export default function CommunityPage() {
   const selectedListing = useMemo(() => listings.find((item) => String(item.id) === listingId), [listings, listingId]);
   const ownedListingIds = useMemo(() => new Set(listings.map((item) => String(item.id))), [listings]);
   const visiblePosts = posts.filter((post) => !hiddenPostIds.has(String(post.id)) && !mutedListingIds.has(String(post.listingId)));
+  const feedReady = feed.requestKey === requestKey;
+  const emptyFollowing = feedReady && activeTab === "following" && !visiblePosts.length;
+  useEffect(() => {
+    if (!emptyFollowing || !isAuthenticated || !networkAvailable) return undefined;
+    let active = true;
+    getCommunityPosts({ tab: "for-you", actorId, page: 1 }).then(({ posts: discoveryPosts }) => {
+      if (!active) return;
+      const profiles = new Map();
+      for (const post of discoveryPosts || []) {
+        if (!post.listingId || !post.listingSlug || post.following || post.canManage || ownedListingIds.has(String(post.listingId)) || mutedListingIds.has(String(post.listingId))) continue;
+        profiles.set(post.listingId, { id: post.listingId, slug: post.listingSlug, title: post.listingTitle });
+        if (profiles.size === 3) break;
+      }
+      setSuggestions({ requestKey, profiles: [...profiles.values()] });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [emptyFollowing, isAuthenticated, networkAvailable, actorId, requestKey, ownedListingIds, mutedListingIds]);
   const selectedPostType = POST_TYPES.find((item) => item.value === type) || POST_TYPES[0];
   const selectedFontStyle = communityFontStyle(fontStyle);
   const selectedEmotion = COMMUNITY_EMOTIONS.find((item) => item.value === emotion);
@@ -909,6 +948,7 @@ export default function CommunityPage() {
   const followBusiness = async (businessId) => {
     const result = await toggleCommunityFollow(businessId);
     setPosts((items) => items.map((post) => String(post.listingId) === String(businessId) ? { ...post, following: result.following } : post));
+    if (activeTab === "following") reload();
     return result;
   };
   const hidePost = (postId) => setHiddenPostIds((current) => new Set([...current, String(postId)]));
@@ -952,6 +992,7 @@ export default function CommunityPage() {
                   <FeedFilterMenu compact label="Post type" value={categoryFilter} options={FEED_CATEGORIES} onChange={selectCategoryFilter} />
                 </section>
               </div>
+              {networkAvailable && isAuthenticated && <div className="mb-3"><NetworkIdentityPicker /></div>}
               {isAuthenticated && listings.length ? (
                 <form onSubmit={submitPost} onFocus={() => setComposerExpanded(true)} onBlur={collapseEmptyComposer}>
                   <span id="community-feeling-panel" className="sr-only">Feeling and activity options</span>
@@ -1007,13 +1048,41 @@ export default function CommunityPage() {
               ) : null}
             </section>
             <div id="community-feed-updates" className="scroll-mt-24" aria-hidden="true" />
-            {loading && !posts.length && <div className="py-16 text-center text-sm text-foreground-500">Loading community updates…</div>}
-            {error && !posts.length && <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">The community feed could not load. <button onClick={reload} className="font-bold underline">Try again</button></div>}
-            {!loading && !error && !visiblePosts.length && <div className="raised-panel p-8 text-center text-sm text-foreground-500">No posts are available in this feed yet.</div>}
-            {visiblePosts.map((post) => <CommunityPost key={post.id} post={post} authenticated={isAuthenticated} canManage={Boolean(post.canManage) || ownedListingIds.has(String(post.listingId))} onReact={react} onComment={comment} onDelete={removePost} onEdit={editPost} onHide={hidePost} onMute={muteBusiness} onReport={reportPost} onBookmark={bookmarkPost} onRepost={repostPost} onFollow={followBusiness} />)}
+            {(loading || !feedReady) && !error && !posts.length && <p role="status" className="py-16 text-center text-sm text-foreground-500">Loading community updates…</p>}
+            {error && <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700"><p role="alert">The community feed could not load.</p><button type="button" onClick={reload} className="min-h-11 font-bold underline">Try again</button></div>}
+            {feedReady && !loading && !error && !visiblePosts.length && (emptyFollowing ? (
+              <section className="raised-panel space-y-3 p-5 sm:p-7" aria-label="Following feed suggestions">
+                <h2 className="font-heading text-xl text-foreground-950">{isAuthenticated ? "No updates from followed profiles yet" : "Sign in to follow profiles"}</h2>
+                <p className="text-sm text-foreground-600">Follow people and businesses to see their public updates here.</p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-primary-800">
+                  {!isAuthenticated && <Link className="inline-flex min-h-11 items-center underline" to="/auth/login?redirect=%2Fcommunity%3Fview%3Dfollowing">Sign in to follow profiles</Link>}
+                  <Link className="inline-flex min-h-11 items-center underline" to="/listings">Browse the directory</Link>
+                  <button type="button" className="min-h-11 underline" onClick={() => { setActiveTab("for-you"); setCategoryFilter("all"); }}>Explore community updates</button>
+                </div>
+                {suggestions.requestKey === requestKey && suggestions.profiles.length > 0 && (
+                  <ul className="divide-y divide-background-200 border-t border-background-200" aria-label="Suggested profiles">
+                    {suggestions.profiles.map((profile) => (
+                      <li key={profile.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2 text-sm">
+                        <Link to={`/listings/${profile.slug}`} className="inline-flex min-h-11 min-w-0 items-center break-words font-semibold text-primary-800 hover:underline">{profile.title}</Link>
+                        <ProfileNetworkActions compact showIdentity={false} profile={profile} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : <div className="raised-panel p-8 text-center text-sm text-foreground-500">No posts are available in this feed yet.</div>)}
+            {visiblePosts.map((post) => <CommunityPost key={post.id} post={post} authenticated={isAuthenticated} canManage={Boolean(post.canManage) || ownedListingIds.has(String(post.listingId))} networkAvailable={networkAvailable} onReact={react} onComment={comment} onDelete={removePost} onEdit={editPost} onHide={hidePost} onMute={muteBusiness} onReport={reportPost} onBookmark={bookmarkPost} onRepost={repostPost} onFollow={networkAvailable ? undefined : followBusiness} />)}
+            {feedReady && data?.requestKey === requestKey && data.totalPages > 1 && (
+              <nav aria-label="Community feed pagination" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-background-200 p-2 text-sm text-foreground-700">
+                <button type="button" disabled={page <= 1} className="min-h-11 rounded-lg px-3 font-semibold text-primary-800 underline disabled:opacity-40" onClick={() => setPagination({ scope: feedScope, number: page - 1 })}>Previous page</button>
+                <span aria-live="polite">Page {page} of {data.totalPages}</span>
+                <button type="button" disabled={page >= data.totalPages} className="min-h-11 rounded-lg px-3 font-semibold text-primary-800 underline disabled:opacity-40" onClick={() => setPagination({ scope: feedScope, number: page + 1 })}>Next page</button>
+              </nav>
+            )}
           </main>
 
           <aside className="space-y-3 lg:sticky lg:top-28">
+            {networkAvailable && isAuthenticated && <NetworkAlertsInbox />}
             <section className="raised-panel bg-white p-4"><div className="flex items-center justify-between"><h2 className="text-sm font-bold tracking-[-0.01em]">Trending</h2><i className="ri-fire-line text-accent-500" aria-hidden="true" /></div><div className="mt-2 divide-y divide-background-200">{[["#ShopLocal767", "38 updates", "all"], ["Holiday services", "24 offers", "offer"], ["Small-business tips", "17 conversations", "all"]].map(([label, detail, postType]) => <button type="button" key={label} onClick={() => { setActiveTab("trending"); setCategoryFilter(postType); document.getElementById("community-feed-updates")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="block w-full py-3 text-left transition hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"><span className="block text-xs font-bold">{label}</span><span className="mt-0.5 block text-[10px] text-foreground-500">{detail}</span></button>)}</div></section>
             <section className="raised-panel border-primary-100 bg-primary-50/45 p-4"><div className="flex items-center gap-2 text-primary-700"><i className="ri-shield-check-line" /><h2 className="text-xs font-bold">Community Standards</h2></div><p className="mt-2 text-[11px] leading-5 text-foreground-500">Posts come from published listings and are moderated.</p></section>
           </aside>

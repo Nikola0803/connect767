@@ -11,6 +11,7 @@ import RouteSeo from "./components/RouteSeo";
 import ListingOnboardingGate from "./components/ListingOnboardingGate";
 import MarketingAnalytics from "./components/MarketingAnalytics";
 import RequiredFieldValidation from "./components/RequiredFieldValidation";
+import { NetworkProvider } from "./components/network/NetworkProvider";
 import { isBuyerReturn } from "./lib/authReturnPath";
 
 const initialHomePageModule = window.location.pathname === "/" ? import("./pages/HomePage") : null;
@@ -28,6 +29,7 @@ const AuthPage = lazy(() => import("./pages/AuthPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const MyNetworkPage = lazy(() => import("./components/network/MyNetworkPage"));
 const CustomerBookingsPage = lazy(() => import("./pages/CustomerBookingsPage"));
 const MessagesPage = lazy(() => import("./pages/MessagesPage"));
 const BlogPage = lazy(() => import("./pages/BlogPage"));
@@ -84,7 +86,7 @@ function Chrome({ children }) {
   return (
     <div className={`min-h-screen w-full bg-background-50 pb-[calc(4.5rem+env(safe-area-inset-bottom))] xl:pb-0 ${pathname === "/dashboard" ? "overflow-x-clip" : "overflow-x-hidden"}`}>
       <Header />
-      <main>{children}</main>
+      <main><NetworkProvider>{children}</NetworkProvider></main>
       <Footer />
       <CartDrawerGate />
     </div>
@@ -123,6 +125,7 @@ function App() {
                   <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
                   <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/dashboard/network" element={<MyNetworkPage />} />
                   <Route path="/my-bookings" element={<CustomerBookingsPage />} />
                   <Route path="/messages" element={<ListingOnboardingGate><MessagesPage /></ListingOnboardingGate>} />
                   <Route path="/blog" element={<BlogPage />} />

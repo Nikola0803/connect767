@@ -30,7 +30,7 @@ const retryableFetchErrors = new Set([
 const privateRoutes = [
   "/auth/login", "/auth/register", "/auth/register/buyer",
   "/auth/forgot-password", "/auth/reset-password",
-  "/checkout", "/checkout/thank-you", "/dashboard", "/my-bookings", "/messages", "/saved",
+  "/checkout", "/checkout/thank-you", "/dashboard", "/dashboard/network", "/my-bookings", "/messages", "/saved",
   "/shop/customize", "/design-studio",
 ];
 const primaryNavigation = [

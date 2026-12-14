@@ -42,6 +42,10 @@ export default function AccountOverview({ showStorefront, activeHash }) {
               {label}
             </a>
           ))}
+          <Link to="/dashboard/network" onClick={() => setMenuOpen(false)} className={linkClass}>
+            <i className="ri-group-line shrink-0" aria-hidden="true" />
+            My Network
+          </Link>
           <Link to="/messages" onClick={() => setMenuOpen(false)} className={linkClass}>
             <i className="ri-chat-3-line shrink-0" aria-hidden="true" />
             Messages

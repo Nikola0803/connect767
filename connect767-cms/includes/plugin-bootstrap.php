@@ -81,6 +81,8 @@ function c767_require_includes()
         'includes/class-cors.php',
         'includes/class-jwt.php',
         'includes/class-social-database.php',
+        'includes/class-network-storage.php',
+        'includes/class-network.php',
         'includes/class-post-types.php',
         'includes/class-meta-fields.php',
         'includes/class-rest-auth.php',
@@ -139,6 +141,7 @@ function c767_init_plugin()
     C767_JWT::init();
     C767_CORS::init();
     C767_Social_Database::init();
+    C767_Network::init();
     C767_Post_Types::init();
     C767_Meta_Fields::init();
     C767_REST_Auth::init();
@@ -187,6 +190,7 @@ function c767_activate()
     C767_Post_Types::register_post_types();
     C767_Post_Types::register_taxonomies();
     C767_Social_Database::install();
+    C767_Network_Storage::install();
     C767_Design_Studio_Security::install();
     C767_Marketing_Growth::install();
     C767_Marketing_Strategy::install();

@@ -1,5 +1,5 @@
 <?php
-/** Business community feed endpoints tied to published directory listings. */
+/** Community updates from published Connect767 directory profiles. */
 
 if (!defined('ABSPATH')) {
     exit;
@@ -164,10 +164,27 @@ class C767_REST_Community
 
     private static function owned_listing($listing_id, $user_id)
     {
-        $listing = get_post((int) $listing_id);
-        return $listing && $listing->post_type === 'listing' && (int) $listing->post_author === (int) $user_id
+        $listing = C767_Network::public_profile((int) $listing_id);
+        return $listing && (int) $listing->post_author === (int) $user_id
             ? $listing
             : null;
+    }
+
+    private static function visible_post($id)
+    {
+        if ($id <= 0) return null;
+        $post = get_post((int) $id);
+        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish' || $post->post_password !== '') {
+            return null;
+        }
+        $visibility = (string) get_post_meta($post->ID, '_community_visibility', true);
+        $profile = C767_Network::public_profile((int) get_post_meta($post->ID, '_community_listing_id', true));
+        if (!$profile || !in_array($visibility, ['', 'public'], true)
+            || (int) $post->post_author !== (int) $profile->post_author
+            || C767_Network::blocked_between(get_current_user_id(), (int) $profile->post_author)) {
+            return null;
+        }
+        return $post;
     }
 
     private static function serialize_comment($comment)
@@ -230,8 +247,8 @@ class C767_REST_Community
                 $mentions_everyone = true;
                 continue;
             }
-            $mentioned_listing = get_post((int) ($mention['id'] ?? 0));
-            if ($mentioned_listing && $mentioned_listing->post_type === 'listing') {
+            $mentioned_listing = C767_Network::public_profile((int) ($mention['id'] ?? 0));
+            if ($mentioned_listing) {
                 $recipients[(int) $mentioned_listing->post_author] = (int) $mentioned_listing->ID;
             }
         }
@@ -245,7 +262,7 @@ class C767_REST_Community
                 'no_found_rows' => true,
             ]);
             foreach ((array) $listing_ids as $listing_id) {
-                $listing = get_post((int) $listing_id);
+                $listing = C767_Network::public_profile((int) $listing_id);
                 if ($listing) {
                     $recipients[(int) $listing->post_author] = (int) $listing->ID;
                 }
@@ -257,6 +274,7 @@ class C767_REST_Community
         $everyone_email_key = 'c767_everyone_email_' . (int) $actor_user_id;
         $send_everyone_email = !$mentions_everyone || !get_transient($everyone_email_key);
         foreach ($recipients as $recipient_user_id => $mentioned_listing_id) {
+            if (C767_Network::blocked_between($actor_user_id, $recipient_user_id)) continue;
             C767_Social_Database::notify(
                 (int) $recipient_user_id,
                 (int) $actor_user_id,
@@ -284,10 +302,11 @@ class C767_REST_Community
         }
     }
 
-    private static function serialize_post($post)
+    private static function serialize_post($post, $actor_id = 0, $blocked_users = null)
     {
         $listing_id = (int) get_post_meta($post->ID, '_community_listing_id', true);
         $listing = get_post($listing_id);
+        $blocked_users = $blocked_users ?? C767_Network::blocked_user_ids(get_current_user_id());
         self::migrate_legacy_reactions($post->ID);
         $reaction = C767_Social_Database::reaction_summary('post', $post->ID, get_current_user_id());
         $repost = C767_Social_Database::repost_summary($post->ID, get_current_user_id());
@@ -296,6 +315,7 @@ class C767_REST_Community
             'status' => 'approve',
             'number' => 20,
             'order' => 'ASC',
+            'author__not_in' => $blocked_users,
         ]);
         $location = $listing_id ? (string) get_post_meta($listing_id, 'location', true) : '';
         $industry = $listing_id ? (string) get_post_meta($listing_id, 'category_slug', true) : '';
@@ -304,7 +324,11 @@ class C767_REST_Community
             $logo = (string) get_the_post_thumbnail_url($listing_id, 'thumbnail');
         }
         $mentions = get_post_meta($post->ID, '_community_mentions', true);
-        $mentions = is_array($mentions) ? $mentions : [];
+        $mentions = array_filter(is_array($mentions) ? $mentions : [], static function ($mention) use ($blocked_users) {
+            if (($mention['slug'] ?? '') === 'everyone') return true;
+            $profile = C767_Network::public_profile((int) ($mention['id'] ?? 0));
+            return $profile && !in_array((int) $profile->post_author, $blocked_users, true);
+        });
         $font_style = sanitize_key((string) get_post_meta($post->ID, '_community_font_style', true));
         if (!in_array($font_style, self::FONT_STYLES, true)) {
             $font_style = 'default';
@@ -316,6 +340,7 @@ class C767_REST_Community
             'listingSlug' => $listing ? $listing->post_name : '',
             'listingTitle' => $listing ? get_the_title($listing) : get_the_title($post),
             'listingLogo' => esc_url_raw($logo),
+            'profileType' => get_post_meta($listing_id, C767_Network::PROFILE_TYPE, true) === 'personal' ? 'personal' : 'business',
             'location' => sanitize_text_field($location),
             'industry' => sanitize_text_field($industry),
             'verified' => $listing_id ? (bool) get_post_meta($listing_id, 'verified', true) : false,
@@ -341,7 +366,7 @@ class C767_REST_Community
             'viewerReaction' => $reaction['viewerReaction'],
             'totalReactions' => $reaction['total'],
             'bookmarked' => C767_Social_Database::is_bookmarked($post->ID, get_current_user_id()),
-            'following' => C767_Social_Database::is_following(get_current_user_id(), 'listing', $listing_id),
+            'following' => C767_Network::is_following(get_current_user_id(), $actor_id, $listing_id),
             'repostCount' => $repost['count'],
             'viewerReposted' => $repost['viewerReposted'],
             'canManage' => get_current_user_id() > 0 && ((int) $post->post_author === (int) get_current_user_id() || current_user_can('delete_post', $post->ID)),
@@ -351,6 +376,7 @@ class C767_REST_Community
 
     public static function get_posts(WP_REST_Request $request)
     {
+        global $wpdb;
         if ($request->get_header('authorization')) {
             $user = C767_REST_Auth::user_from_request($request);
             if (is_wp_error($user)) {
@@ -359,7 +385,17 @@ class C767_REST_Community
             wp_set_current_user($user->ID);
         }
 
-        $page = max(1, (int) $request->get_param('page'));
+        $user_id = get_current_user_id();
+        $raw_actor = $request->get_param('actorId');
+        $actor_id = $raw_actor === null ? 0 : filter_var($raw_actor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($actor_id === false) {
+            return new WP_Error('c767_invalid_community_actor', 'Choose a valid network identity.', ['status' => 400]);
+        }
+        if ($actor_id) {
+            $actor = C767_Network::validate_actor($user_id, $actor_id);
+            if (is_wp_error($actor)) return $actor;
+        }
+        $page = min(10000, max(1, (int) $request->get_param('page')));
         $tab = sanitize_key((string) $request->get_param('tab')) ?: 'for-you';
         $allowed_tabs = ['for-you', 'following', 'latest', 'trending', 'businesses', 'community'];
         $allowed_types = ['status', 'offer', 'opportunity', 'event', 'announcement', 'request'];
@@ -375,30 +411,24 @@ class C767_REST_Community
             'post_status' => 'publish',
             'posts_per_page' => 20,
             'paged' => $page,
-            'orderby' => 'date',
+            'orderby' => ['date' => 'DESC', 'ID' => 'DESC'],
             'order' => 'DESC',
         ];
+        if ($tab === 'following' && !$user_id) {
+            $response = rest_ensure_response(['posts' => [], 'page' => 1, 'totalPages' => 0, 'nextCursor' => null, 'tab' => $tab]);
+            $response->header('Cache-Control', 'private, no-store');
+            return $response;
+        }
         $cursor = sanitize_text_field((string) $request->get_param('cursor'));
         if ($cursor && strtotime($cursor)) {
             $args['date_query'] = [['before' => gmdate('Y-m-d H:i:s', strtotime($cursor)), 'inclusive' => false]];
         }
-        if ($tab === 'following') {
-            $followed = C767_Social_Database::followed_subject_ids(get_current_user_id(), 'listing');
-            if (!$followed) {
-                return rest_ensure_response(['posts' => [], 'page' => 1, 'totalPages' => 0, 'nextCursor' => null, 'tab' => $tab]);
-            }
-            $args['meta_query'] = [[
-                'key' => '_community_listing_id',
-                'value' => $followed,
-                'compare' => 'IN',
-                'type' => 'NUMERIC',
-            ]];
-        } elseif ($tab === 'community' && $type_filter === '') {
+        if ($tab === 'community' && $type_filter === '') {
             $args['meta_query'] = [['key' => '_community_update_type', 'value' => 'status']];
         } elseif ($tab === 'businesses' && $type_filter === '') {
             $args['meta_query'] = [['key' => '_community_update_type', 'value' => ['offer', 'opportunity', 'event', 'announcement', 'request'], 'compare' => 'IN']];
         } elseif ($tab === 'trending') {
-            $args['orderby'] = ['comment_count' => 'DESC', 'date' => 'DESC'];
+            $args['orderby'] = ['comment_count' => 'DESC', 'date' => 'DESC', 'ID' => 'DESC'];
         }
         if ($type_filter !== '') {
             $type_query = ['key' => '_community_update_type', 'value' => $type_filter];
@@ -408,16 +438,54 @@ class C767_REST_Community
                 $args['meta_query'] = array_merge(['relation' => 'AND'], $args['meta_query'], [$type_query]);
             }
         }
-        $query = new WP_Query($args);
+        // Apply visibility before paging. Filtering serialized rows would allow hidden
+        // updates to create empty pages and leak through the pagination totals.
+        $query = new WP_Query();
+        $public = C767_Network::public_clause('c767_feed_profile');
+        $followed = $tab === 'following' ? C767_Network::followed_profile_query($user_id, $actor_id) : '';
+        $blocked = C767_Network::blocked_user_ids($user_id);
+        $visibility = static function ($where, $current_query) use ($query, $wpdb, $public, $followed, $blocked) {
+            if ($current_query !== $query) return $where;
+
+            $where .= " AND {$wpdb->posts}.post_password = ''
+                AND NOT EXISTS (
+                    SELECT 1 FROM {$wpdb->postmeta} c767_visibility
+                    WHERE c767_visibility.post_id = {$wpdb->posts}.ID
+                    AND c767_visibility.meta_key = '_community_visibility'
+                    AND c767_visibility.meta_value NOT IN ('', 'public')
+                ) AND EXISTS (
+                    SELECT 1 FROM {$wpdb->postmeta} c767_post_profile
+                    INNER JOIN {$wpdb->posts} c767_feed_profile ON c767_feed_profile.ID = c767_post_profile.meta_value
+                    WHERE c767_post_profile.post_id = {$wpdb->posts}.ID
+                    AND c767_post_profile.meta_key = '_community_listing_id'
+                    AND c767_feed_profile.post_author = {$wpdb->posts}.post_author
+                    AND ($public)";
+            if ($followed !== '') $where .= " AND c767_feed_profile.ID IN ($followed)";
+            $where .= ')';
+            if ($blocked) {
+                $where .= ' AND ' . $wpdb->posts . '.post_author NOT IN (' . implode(',', array_map('intval', $blocked)) . ')';
+            }
+            return $where;
+        };
+        add_filter('posts_where', $visibility, 10, 2);
+        try {
+            $query->query($args);
+        } finally {
+            remove_filter('posts_where', $visibility, 10);
+        }
         $last_post = $query->posts ? end($query->posts) : null;
 
-        return rest_ensure_response([
-            'posts' => array_map([__CLASS__, 'serialize_post'], $query->posts),
+        $response = rest_ensure_response([
+            'posts' => array_map(static function ($post) use ($actor_id, $blocked) {
+                return self::serialize_post($post, $actor_id, $blocked);
+            }, $query->posts),
             'page' => $page,
             'totalPages' => (int) $query->max_num_pages,
-            'nextCursor' => $last_post ? mysql_to_rfc3339($last_post->post_date_gmt) : null,
+            'nextCursor' => $last_post && $page < $query->max_num_pages ? mysql_to_rfc3339($last_post->post_date_gmt) : null,
             'tab' => $tab,
         ]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     public static function create_post(WP_REST_Request $request)
@@ -496,8 +564,8 @@ class C767_REST_Community
                 ];
                 continue;
             }
-            $mentioned_listing = get_post((int) ($mention['id'] ?? 0));
-            if (!$mentioned_listing || $mentioned_listing->post_type !== 'listing' || $mentioned_listing->post_status !== 'publish') {
+            $mentioned_listing = C767_Network::public_profile((int) ($mention['id'] ?? 0));
+            if (!$mentioned_listing || C767_Network::blocked_between($user_id, (int) $mentioned_listing->post_author)) {
                 continue;
             }
             $mentions[] = [
@@ -658,8 +726,8 @@ class C767_REST_Community
     public static function update_post(WP_REST_Request $request)
     {
         $post_id = (int) $request->get_param('id');
-        $post = get_post($post_id);
-        if (!$post || $post->post_type !== 'community_update') {
+        $post = self::visible_post($post_id);
+        if (!$post) {
             return new WP_Error('c767_community_post_not_found', 'Community post not found.', ['status' => 404]);
         }
         if ((int) $post->post_author !== (int) get_current_user_id() && !current_user_can('edit_post', $post_id)) {
@@ -683,8 +751,7 @@ class C767_REST_Community
     public static function report_post(WP_REST_Request $request)
     {
         $post_id = (int) $request->get_param('id');
-        $post = get_post($post_id);
-        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish') {
+        if (!self::visible_post($post_id)) {
             return new WP_Error('c767_community_post_not_found', 'Community post not found.', ['status' => 404]);
         }
 
@@ -794,8 +861,8 @@ class C767_REST_Community
 
     public static function toggle_reaction(WP_REST_Request $request)
     {
-        $post = get_post((int) $request['id']);
-        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish') {
+        $post = self::visible_post((int) $request['id']);
+        if (!$post) {
             return new WP_Error('c767_community_post_not_found', 'Community update not found.', ['status' => 404]);
         }
         $user_id = get_current_user_id();
@@ -847,9 +914,9 @@ class C767_REST_Community
 
     public static function create_comment(WP_REST_Request $request)
     {
-        $post = get_post((int) $request['id']);
+        $post = self::visible_post((int) $request['id']);
         $text = trim(sanitize_textarea_field((string) $request->get_param('text')));
-        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish') {
+        if (!$post) {
             return new WP_Error('c767_community_post_not_found', 'Community update not found.', ['status' => 404]);
         }
         if ($text === '' || strlen($text) > 600) {
@@ -862,7 +929,9 @@ class C767_REST_Community
         $parent_id = max(0, (int) $request->get_param('parentId'));
         if ($parent_id) {
             $parent = get_comment($parent_id);
-            if (!$parent || (int) $parent->comment_post_ID !== (int) $post->ID) {
+            if (!$parent || (int) $parent->comment_post_ID !== (int) $post->ID
+                || (string) $parent->comment_approved !== '1'
+                || C767_Network::blocked_between(get_current_user_id(), (int) $parent->user_id)) {
                 return new WP_Error('c767_invalid_comment_parent', 'The reply target is invalid.', ['status' => 400]);
             }
         }
@@ -908,7 +977,7 @@ class C767_REST_Community
             }
         }
         if ($comment_id) {
-            $recipient = $parent_id ? (int) get_comment($parent_id)->user_id : (int) $post->post_author;
+            $recipient = $parent_id ? (int) $parent->user_id : (int) $post->post_author;
             C767_Social_Database::notify($recipient, $user->ID, $parent_id ? 'reply' : 'comment', 'post', $post->ID, ['commentId' => (int) $comment_id]);
         }
         return new WP_REST_Response(self::serialize_comment(get_comment($comment_id)), 201);
@@ -917,7 +986,8 @@ class C767_REST_Community
     public static function update_comment(WP_REST_Request $request)
     {
         $comment = get_comment((int) $request['comment_id']);
-        if (!$comment) {
+        if (!$comment || !self::visible_post($comment->comment_post_ID)
+            || C767_Network::blocked_between(get_current_user_id(), (int) $comment->user_id)) {
             return new WP_Error('c767_comment_not_found', 'Comment not found.', ['status' => 404]);
         }
         if ((int) $comment->user_id !== (int) get_current_user_id() && !current_user_can('edit_comment', $comment->comment_ID)) {
@@ -952,7 +1022,8 @@ class C767_REST_Community
     public static function toggle_comment_reaction(WP_REST_Request $request)
     {
         $comment = get_comment((int) $request['comment_id']);
-        if (!$comment) {
+        if (!$comment || (string) $comment->comment_approved !== '1' || !self::visible_post($comment->comment_post_ID)
+            || C767_Network::blocked_between(get_current_user_id(), (int) $comment->user_id)) {
             return new WP_Error('c767_comment_not_found', 'Comment not found.', ['status' => 404]);
         }
         $reaction = sanitize_key((string) $request->get_param('type'));
@@ -968,8 +1039,8 @@ class C767_REST_Community
 
     public static function toggle_bookmark(WP_REST_Request $request)
     {
-        $post = get_post((int) $request['id']);
-        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish') {
+        $post = self::visible_post((int) $request['id']);
+        if (!$post) {
             return new WP_Error('c767_community_post_not_found', 'Community update not found.', ['status' => 404]);
         }
         return rest_ensure_response(['bookmarked' => C767_Social_Database::toggle_bookmark($post->ID, get_current_user_id())]);
@@ -977,8 +1048,8 @@ class C767_REST_Community
 
     public static function toggle_repost(WP_REST_Request $request)
     {
-        $post = get_post((int) $request['id']);
-        if (!$post || $post->post_type !== 'community_update' || $post->post_status !== 'publish') {
+        $post = self::visible_post((int) $request['id']);
+        if (!$post) {
             return new WP_Error('c767_community_post_not_found', 'Community update not found.', ['status' => 404]);
         }
         $listing_id = max(0, (int) $request->get_param('listingId'));
@@ -995,45 +1066,88 @@ class C767_REST_Community
 
     public static function toggle_follow(WP_REST_Request $request)
     {
-        $listing = get_post((int) $request['listing_id']);
-        if (!$listing || $listing->post_type !== 'listing' || $listing->post_status !== 'publish') {
-            return new WP_Error('c767_listing_not_found', 'Listing not found.', ['status' => 404]);
-        }
-        $following = C767_Social_Database::toggle_follow(get_current_user_id(), 'listing', $listing->ID);
-        if ($following) {
-            C767_Social_Database::notify($listing->post_author, get_current_user_id(), 'follow', 'listing', $listing->ID);
-        }
-        return rest_ensure_response(['following' => $following, 'listingId' => (int) $listing->ID]);
+        $id = (int) $request['listing_id'];
+        $following = C767_Network::legacy_toggle_follow(get_current_user_id(), $id);
+        if (is_wp_error($following)) return $following;
+        return rest_ensure_response(['following' => $following, 'listingId' => $id]);
     }
 
     public static function get_notifications(WP_REST_Request $request)
     {
         global $wpdb;
         $table = C767_Social_Database::table('notifications');
+        $user_id = get_current_user_id();
         $limit = min(50, max(1, (int) $request->get_param('limit') ?: 20));
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM $table WHERE user_id = %d ORDER BY created_at DESC LIMIT %d", get_current_user_id(), $limit), ARRAY_A);
-        $items = array_map(function ($row) {
-            $actor = get_userdata((int) $row['actor_user_id']);
+        $page = min(10000, max(1, (int) $request->get_param('page')));
+        $network_types = ['network_follow', 'network_request', 'network_accepted'];
+        $type_clause = "notification_type IN ('network_follow', 'network_request', 'network_accepted')";
+        $target_clause = C767_Network::public_clause('c767_alert_target');
+        $where = $wpdb->prepare('user_id = %d', $user_id);
+        $where .= " AND (NOT ($type_clause) OR EXISTS (
+            SELECT 1 FROM {$wpdb->posts} c767_alert_target
+            WHERE c767_alert_target.ID = $table.object_id AND c767_alert_target.post_author = $table.user_id
+            AND ($target_clause)
+        ))";
+        if ($request->get_param('group') === 'network') $where .= " AND ($type_clause)";
+        $blocked = C767_Network::blocked_user_ids($user_id);
+        if ($blocked) $where .= ' AND actor_user_id NOT IN (' . implode(',', array_map('intval', $blocked)) . ')';
+        $rows = (array) $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM $table WHERE $where ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d",
+            $limit + 1,
+            ($page - 1) * $limit
+        ), ARRAY_A);
+        $items = array_map(static function ($row) use ($network_types) {
+            $type = sanitize_key($row['notification_type']);
+            $payload = json_decode((string) $row['payload'], true);
+            $payload = is_array($payload) ? $payload : [];
+            if (in_array($type, $network_types, true)) {
+                $actor = C767_Network::public_profile((int) ($payload['actorId'] ?? 0));
+                $target = C767_Network::public_profile((int) $row['object_id']);
+                // Only a publicly acting profile identifies a member in a network alert.
+                $actor_is_visible = $actor && (int) $actor->post_author === (int) $row['actor_user_id'];
+                $name = $actor_is_visible ? sanitize_text_field(get_the_title($actor)) : 'Connect767 member';
+                $payload = [
+                    'actorId' => $actor_is_visible ? (int) $actor->ID : 0,
+                    'actorName' => $name,
+                    'actorSlug' => $actor_is_visible ? $actor->post_name : '',
+                    'targetId' => $target ? (int) $target->ID : 0,
+                    'targetSlug' => $target ? $target->post_name : '',
+                    'targetTitle' => $target ? sanitize_text_field(get_the_title($target)) : '',
+                ];
+            } elseif ($type === 'follow') {
+                $name = 'Connect767 member';
+                $payload = [];
+            } else {
+                $actor = get_userdata((int) $row['actor_user_id']);
+                $name = $actor ? sanitize_text_field($actor->display_name ?: $actor->user_login) : 'Connect767 member';
+            }
             return [
                 'id' => (int) $row['id'],
-                'type' => sanitize_key($row['notification_type']),
+                'type' => $type,
                 'objectType' => sanitize_key($row['object_type']),
                 'objectId' => (int) $row['object_id'],
-                'actor' => $actor ? sanitize_text_field($actor->display_name ?: $actor->user_login) : 'Connect767 member',
-                'payload' => json_decode((string) $row['payload'], true) ?: new stdClass(),
+                'actor' => $name,
+                'payload' => $payload ?: new stdClass(),
                 'read' => !empty($row['read_at']),
                 'createdAt' => mysql_to_rfc3339($row['created_at']),
             ];
-        }, (array) $rows);
-        $unread = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $table WHERE user_id = %d AND read_at IS NULL", get_current_user_id()));
-        return rest_ensure_response(['notifications' => $items, 'unread' => $unread]);
+        }, array_slice($rows, 0, $limit));
+        $unread = (int) $wpdb->get_var("SELECT COUNT(*) FROM $table WHERE $where AND read_at IS NULL");
+        $response = rest_ensure_response(['notifications' => $items, 'unread' => $unread, 'page' => $page, 'hasMore' => count($rows) > $limit]);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     public static function mark_notifications_read(WP_REST_Request $request)
     {
         global $wpdb;
         $table = C767_Social_Database::table('notifications');
-        $ids = array_values(array_filter(array_map('intval', (array) $request->get_param('ids'))));
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) $request->get_param('ids')), static function ($id) {
+            return $id > 0;
+        })));
+        if (count($ids) > 100) {
+            return new WP_Error('c767_notifications_too_many', 'Mark up to 100 alerts at a time.', ['status' => 400]);
+        }
         if (!$ids) {
             $wpdb->update($table, ['read_at' => current_time('mysql', true)], ['user_id' => get_current_user_id(), 'read_at' => null], ['%s'], ['%d', '%s']);
         } else {

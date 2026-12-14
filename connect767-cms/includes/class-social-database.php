@@ -7,7 +7,7 @@ if (!defined('ABSPATH')) {
 
 class C767_Social_Database
 {
-    const VERSION = '1.0.0';
+    const VERSION = '1.1.0';
     const OPTION = 'c767_social_database_version';
 
     public static function init()
@@ -90,9 +90,11 @@ class C767_Social_Database
             object_type VARCHAR(20) NOT NULL,
             object_id BIGINT UNSIGNED NOT NULL,
             payload LONGTEXT NULL,
+            dedupe_key VARCHAR(64) NULL,
             read_at DATETIME NULL,
             created_at DATETIME NOT NULL,
             PRIMARY KEY  (id),
+            UNIQUE KEY dedupe_key (dedupe_key),
             KEY user_read_created (user_id, read_at, created_at),
             KEY object (object_type, object_id)
         ) $charset;");

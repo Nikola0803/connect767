@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.13 =
+* Add directory profile following, professional connection requests, My Network, in-app alerts, and a Following community feed with relationship privacy and account-wide blocking.
+* Migrate existing listing follows as private account follows without publishing buyer information.
+
 = 2.17.12 =
 * Preserve the cart after a hosted WooCommerce checkout is canceled and verify payment status before removing purchased items.
 

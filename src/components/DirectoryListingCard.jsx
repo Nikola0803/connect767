@@ -7,6 +7,7 @@ import { isRentalBookingType, normalizeRentalRateUnit } from "../lib/bookingType
 import DefaultListingCover from "./ui/DefaultListingCover";
 import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
 import { formatUsdCents } from "../lib/currency";
+import ProfileNetworkActions from "./network/ProfileNetworkActions";
 
 const getCategoryLabel = (slug) =>
   directoryCategories.find((category) => category.slug === slug)?.label || "";
@@ -224,6 +225,7 @@ export default function DirectoryListingCard({
   matchScore,
   className = "",
   compactRecent = false,
+  showNetwork = false,
 }) {
   const description = String(listing.description || "").trim();
 
@@ -280,6 +282,7 @@ export default function DirectoryListingCard({
             </div>
           </div>
         </Link>
+        {showNetwork && <ProfileNetworkActions profile={listing} compact className="flex flex-wrap items-center justify-end gap-2 px-5 pb-3" />}
       </article>
     );
   }
@@ -308,6 +311,7 @@ export default function DirectoryListingCard({
           </div>
         </div>
       </Link>
+      {showNetwork && <ProfileNetworkActions profile={listing} compact className="flex flex-wrap items-center justify-end gap-2 px-3.5 pb-3" />}
     </article>
   );
 }
