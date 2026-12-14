@@ -401,7 +401,7 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
                 {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} />}
               </div>
             </div>
-            {!isPreview && <ProfileNetworkActions profile={data} className="mt-4" />}
+            {!isPreview && <ProfileNetworkActions profile={data} className="mt-2" />}
           </section>
 
           <nav className="mt-7 flex gap-1 overflow-x-auto border-b border-background-200 lg:col-span-2 lg:col-start-1" aria-label="Profile sections">

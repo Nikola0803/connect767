@@ -20,9 +20,16 @@ function ProfileOptions({ status, update, busy, message }) {
   if (status.owner || (status.blocked && !status.canUnblock)) return null;
 
   return (
-    <details className="max-w-full self-start">
-      <summary className="flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-semibold text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:outline-primary-600">Profile options</summary>
-      <div className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800">
+    <details className="shrink-0" onKeyDown={(event) => {
+      if (event.key === "Escape" && event.currentTarget.open) {
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }
+    }}>
+      <summary aria-label="Profile options" title="Profile options" className="flex size-11 cursor-pointer list-none items-center justify-center rounded-lg text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:outline-primary-600 [&::-webkit-details-marker]:hidden">
+        <i className="ri-more-line text-xl" aria-hidden="true" />
+      </summary>
+      <div className="absolute right-0 top-full z-20 mt-1 w-72 max-w-full space-y-2 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800 shadow-lg">
         {status.canUnblock ? (
           <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busy)} onClick={() => update("unblock")}>Unblock</Button>
         ) : (
@@ -36,17 +43,15 @@ function ProfileOptions({ status, update, busy, message }) {
                 </div>
               </div>
             ) : (
-              <Button type="button" variant="outline" className="min-h-11" disabled={Boolean(busy)} onClick={() => setConfirmBlock(true)}>Block account</Button>
+              <Button type="button" variant="ghost" size="sm" className="min-h-11" disabled={Boolean(busy)} onClick={() => setConfirmBlock(true)}>Block account</Button>
             )}
-            <form onSubmit={(event) => { event.preventDefault(); update("report", { reason: reportReason }); }} className="flex flex-wrap items-end gap-2 border-t border-background-200 pt-3">
-              <div className="min-w-0 flex-1">
-                <label htmlFor={reportId} className="mb-1 block text-sm font-semibold">Report reason</label>
-                <select id={reportId} value={reportReason} onChange={(event) => setReportReason(event.target.value)} required className="min-h-11 w-full rounded-lg border border-background-300 bg-background-50 px-2">
-                  <option value="">Choose a reason</option>
-                  {reports.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </div>
-              <Button type="submit" variant="outline" className="min-h-11" disabled={Boolean(busy) || !reportReason || message === "Report submitted."}>Report profile</Button>
+            <form onSubmit={(event) => { event.preventDefault(); update("report", { reason: reportReason }); }} className="space-y-2 border-t border-background-200 pt-3">
+              <label htmlFor={reportId} className="block text-sm font-semibold">Report reason</label>
+              <select id={reportId} value={reportReason} onChange={(event) => setReportReason(event.target.value)} required className="min-h-11 w-full rounded-lg border border-background-300 bg-background-50 px-2">
+                <option value="">Choose a reason</option>
+                {reports.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <Button type="submit" variant="outline" size="sm" className="min-h-11" disabled={Boolean(busy) || !reportReason || message === "Report submitted."}>Report profile</Button>
             </form>
           </>
         )}
@@ -57,9 +62,9 @@ function ProfileOptions({ status, update, busy, message }) {
 
 function ConnectionActions({ status, authenticated, signIn, update, busy }) {
   const disabled = Boolean(busy);
-  const options = { type: "button", disabled, className: "min-h-11" };
+  const options = { type: "button", size: "sm", disabled, className: "min-h-11" };
   if (status.type !== "personal" || status.owner || status.blocked) return null;
-  if (!authenticated) return <Button to={signIn} variant="outline" className="min-h-11" aria-label="Sign in to connect">Connect</Button>;
+  if (!authenticated) return <Button to={signIn} variant="outline" size="sm" className="min-h-11" aria-label="Sign in to connect">Connect</Button>;
   if (status.connectionState === "incoming") return <>
     <span className="inline-flex min-h-11 items-center rounded-lg bg-primary-50 px-3 text-sm font-semibold text-primary-900">Connection request</span>
     <Button {...options} aria-label="Accept connection request" onClick={() => update("accept")}>Accept</Button>
@@ -133,11 +138,11 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
 
   const follow = !status.owner && !status.blocked && (
     authenticated ? (status.canFollow || status.viewerFollowing) && (
-      <Button type="button" size={compact ? "sm" : "md"} variant={status.viewerFollowing ? "outline" : "primary"} className="min-h-11" disabled={!ready || Boolean(busy)} aria-pressed={Boolean(status.viewerFollowing)} title={status.viewerFollowing ? "Unfollow this profile" : undefined} onClick={() => update(status.viewerFollowing ? "unfollow" : "follow")}>
+      <Button type="button" size="sm" variant={status.viewerFollowing ? "outline" : "primary"} className="min-h-11" disabled={!ready || Boolean(busy)} aria-pressed={Boolean(status.viewerFollowing)} title={status.viewerFollowing ? "Unfollow this profile" : undefined} onClick={() => update(status.viewerFollowing ? "unfollow" : "follow")}>
         {status.viewerFollowing ? "Following" : "Follow"}
       </Button>
     ) : (
-      <Button to={signInToFollow} size={compact ? "sm" : "md"} variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
+      <Button to={signInToFollow} size="sm" variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
     )
   );
 
@@ -150,22 +155,24 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
   const toggleList = (next) => setList((current) => current === next ? "" : next);
   const counts = [["followers", status.followers], ["following", status.following]];
   return (
-    <section aria-label="Profile network" className={`min-w-0 space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 sm:p-4 ${className}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="text-sm font-semibold text-primary-900">{status.type === "personal" ? "Professional profile" : "Business listing"}</span>
-        {!status.blocked && counts.map(([kind, total]) => {
-          const label = `${total} ${kind === "followers" ? (total === 1 ? "follower" : "followers") : "following"}`;
-          return status.canViewLists ? (
-            <button key={kind} type="button" className="inline-flex min-h-11 cursor-pointer items-center rounded-lg text-sm font-semibold text-foreground-800 hover:underline focus-visible:outline-2 focus-visible:outline-primary-600" onClick={() => toggleList(kind)} aria-expanded={list === kind} aria-controls={listRegionId}>{label}</button>
-          ) : <span key={kind} className="text-sm text-foreground-700">{label}</span>;
-        })}
+    <section aria-label="Profile network" className={`flex min-w-0 flex-col gap-2 ${className}`}>
+      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 text-xs sm:text-sm">
+          <span className="font-semibold text-primary-800">{status.type === "personal" ? "Professional profile" : "Business listing"}</span>
+          {!status.blocked && counts.map(([kind, total]) => {
+            const label = `${total} ${kind === "followers" ? (total === 1 ? "follower" : "followers") : "following"}`;
+            return status.canViewLists ? (
+              <button key={kind} type="button" className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-foreground-700 hover:text-primary-800 hover:underline focus-visible:outline-2 focus-visible:outline-primary-600" onClick={() => toggleList(kind)} aria-expanded={list === kind} aria-controls={listRegionId}>{label}</button>
+            ) : <span key={kind} className="text-foreground-700">{label}</span>;
+          })}
+        </div>
+        {showIdentity && authenticated && !status.owner && <NetworkIdentityPicker compact className="min-w-0 max-w-full" />}
+        {!status.owner && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
+          {follow}
+          <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
+          {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
+        </div>}
       </div>
-      {showIdentity && authenticated && !status.owner && <NetworkIdentityPicker />}
-      {(!status.owner || follow) && <div className="flex flex-wrap items-start gap-2">
-        {follow}
-        <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
-        {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
-      </div>}
       {authenticated && status.type === "personal" && !status.owner && !status.blocked && status.connectionState === "none" && !status.canConnect && actorId === 0 && (
         <p className="text-sm text-foreground-600">
           {profiles.some((item) => item.type === "personal") ? "Choose a professional identity to send a connection request." : "You need a published professional profile to send a connection request."}{" "}
