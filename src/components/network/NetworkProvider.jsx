@@ -152,16 +152,16 @@ export function NetworkProvider({ children }) {
   );
 }
 
-export function NetworkIdentityPicker({ className = "" }) {
+export function NetworkIdentityPicker({ className = "", compact = false }) {
   const { available, authenticated, ready, profiles, actorId, setActorId, identityError, refreshIdentities } = useNetwork();
   const id = useId();
   if (!available || !authenticated) return null;
   if (!ready) return <span className="text-sm text-foreground-600" role="status">Loading your profiles…</span>;
   return (
     <div className={className}>
-      <div className="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
-        <label htmlFor={id} className="text-sm font-semibold text-foreground-800">Acting as</label>
-        <select id={id} value={actorId} onChange={(event) => setActorId(event.target.value)} className="min-h-11 w-full min-w-0 max-w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm text-foreground-900 focus-visible:outline-2 focus-visible:outline-primary-600 sm:w-auto">
+      <div className={compact ? "flex items-center gap-2" : "flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2"}>
+        <label htmlFor={id} className={compact ? "shrink-0 text-xs text-foreground-700" : "text-sm font-semibold text-foreground-800"}>Acting as</label>
+        <select id={id} value={actorId} onChange={(event) => setActorId(event.target.value)} className={`min-h-11 min-w-0 rounded-lg border border-background-300 bg-background-50 text-foreground-900 focus-visible:outline-2 focus-visible:outline-primary-600 ${compact ? "max-w-52 truncate px-2 text-base sm:text-sm" : "w-full max-w-full px-3 text-sm sm:w-auto"}`}>
           <option value={0}>Private account</option>
           {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.title} · {profile.type === "personal" ? "Professional" : "Business"}</option>)}
         </select>
