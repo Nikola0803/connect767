@@ -52,6 +52,16 @@ function localApiPlugin(mode) {
 export default defineConfig(({ mode }) => ({
   root: projectRoot,
   plugins: [react(), tailwindcss(), localApiPlugin(mode)],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Compress startup modules together while keeping route imports lazy.
+          groups: [{ name: 'app-shell', tags: ['$initial'] }],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     globals: true,

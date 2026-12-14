@@ -16,6 +16,7 @@ test("long listing names wrap in the public profile heading", async ({ page }) =
 
   await page.setViewportSize({ width: 320, height: 900 });
   await openRoute(page, `${mockCmsUrl}/listings/${slug}`);
+  await expect(page.locator("main h1")).toHaveCount(1);
   const heading = page.getByRole("heading", { level: 1 });
   const name = heading.getByText(title, { exact: true });
   await expect(name).toBeVisible();
