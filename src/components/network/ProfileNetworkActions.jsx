@@ -1,9 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { authRedirectHref } from "../../lib/authReturnPath";
 import Button from "../ui/Button";
-import { NetworkIdentityPicker } from "./NetworkProvider";
 import { useNetwork } from "./useNetwork";
-import NetworkList from "./NetworkList";
 
 const reports = [
   ["spam", "Spam"],
@@ -81,17 +79,15 @@ function ConnectionActions({ status, authenticated, signIn, update, busy }) {
   return null;
 }
 
-export default function ProfileNetworkActions({ profile, compact = false, showIdentity = !compact, className = "" }) {
+export default function ProfileNetworkActions({ profile, compact = false, className = "" }) {
   const { available, authenticated, scope, actorId, ready, profiles, statuses, revision, loadStatus, changeRelationship } = useNetwork();
   const id = Number(profile?.id);
   const entry = statuses?.[id];
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [list, setList] = useState("");
   const currentRequest = useRef(`${scope}:${id}`);
   currentRequest.current = `${scope}:${id}`;
-  const listRegionId = useId();
 
   useEffect(() => {
     if (available && id) loadStatus(id);
@@ -101,11 +97,10 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
     setBusy("");
     setMessage("");
     setError("");
-    setList("");
   }, [id, scope]);
 
   if (!available || !id || !profile?.slug) return null;
-  if (!entry) return compact ? null : <p className={`text-sm text-foreground-600 ${className}`} role="status">Loading profile network…</p>;
+  if (!entry) return compact ? null : <span className="sr-only" role="status">Loading profile network…</span>;
   if (entry.error) return compact ? null : <div className={`flex flex-wrap items-center gap-2 text-sm ${className}`} role="alert">
     Profile network could not load.
     <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => loadStatus(id, true)}>Retry</Button>
@@ -126,7 +121,6 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
       const result = await changeRelationship(id, action, extra);
       if (currentRequest.current !== key) return false;
       if (result?.reported) setMessage("Report submitted.");
-      if (action === "block") setList("");
       return Boolean(result);
     } catch (issue) {
       if (currentRequest.current === key) setError(issue.message || "Could not update this relationship.");
@@ -138,11 +132,11 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
 
   const follow = !status.owner && !status.blocked && (
     authenticated ? (status.canFollow || status.viewerFollowing) && (
-      <Button type="button" size="sm" variant={status.viewerFollowing ? "outline" : "primary"} className="min-h-11" disabled={!ready || Boolean(busy)} aria-pressed={Boolean(status.viewerFollowing)} title={status.viewerFollowing ? "Unfollow this profile" : undefined} onClick={() => update(status.viewerFollowing ? "unfollow" : "follow")}>
+      <Button type="button" size={compact ? "sm" : "md"} variant={status.viewerFollowing ? "outline" : "primary"} className="min-h-11" disabled={!ready || Boolean(busy)} aria-pressed={Boolean(status.viewerFollowing)} title={status.viewerFollowing ? "Unfollow this profile" : undefined} onClick={() => update(status.viewerFollowing ? "unfollow" : "follow")}>
         {status.viewerFollowing ? "Following" : "Follow"}
       </Button>
     ) : (
-      <Button to={signInToFollow} size="sm" variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
+      <Button to={signInToFollow} size={compact ? "sm" : "md"} variant="outline" className="min-h-11" aria-label={`Sign in to follow ${profile.title}`}>Follow</Button>
     )
   );
 
@@ -152,39 +146,21 @@ export default function ProfileNetworkActions({ profile, compact = false, showId
     {error && <p className="mt-1 text-xs text-red-700" role="alert">{error}</p>}
   </div>;
 
-  const toggleList = (next) => setList((current) => current === next ? "" : next);
-  const counts = [["followers", status.followers], ["following", status.following]];
+  const hasProfessionalActor = profiles.some((item) => Number(item.id) === actorId && item.type === "personal");
   return (
-    <section aria-label="Profile network" className={`flex min-w-0 flex-col gap-2 ${className}`}>
-      <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1">
-        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 text-xs sm:text-sm">
-          <span className="font-semibold text-primary-800">{status.type === "personal" ? "Professional profile" : "Business listing"}</span>
-          {!status.blocked && counts.map(([kind, total]) => {
-            const label = `${total} ${kind === "followers" ? (total === 1 ? "follower" : "followers") : "following"}`;
-            return status.canViewLists ? (
-              <button key={kind} type="button" className="inline-flex min-h-11 cursor-pointer items-center rounded-sm text-foreground-700 hover:text-primary-800 hover:underline focus-visible:outline-2 focus-visible:outline-primary-600" onClick={() => toggleList(kind)} aria-expanded={list === kind} aria-controls={listRegionId}>{label}</button>
-            ) : <span key={kind} className="text-foreground-700">{label}</span>;
-          })}
-        </div>
-        {showIdentity && authenticated && !status.owner && <NetworkIdentityPicker compact className="min-w-0 max-w-full" />}
-        {!status.owner && <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {follow}
-          <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
-          {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
-        </div>}
-      </div>
-      {authenticated && status.type === "personal" && !status.owner && !status.blocked && status.connectionState === "none" && !status.canConnect && actorId === 0 && (
-        <p className="text-sm text-foreground-600">
-          {profiles.some((item) => item.type === "personal") ? "Choose a professional identity to send a connection request." : "You need a published professional profile to send a connection request."}{" "}
+    <>
+      {follow}
+      <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
+      {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
+      {authenticated && status.type === "personal" && !status.owner && !status.blocked && status.connectionState === "none" && !status.canConnect && !hasProfessionalActor && (
+        <p className="basis-full text-sm text-foreground-600">
+          {profiles.some((item) => item.type === "personal") ? "Switch to a professional listing in the account menu to connect." : "You need a published professional profile to connect."}{" "}
           {!profiles.some((item) => item.type === "personal") && <Button to="/dashboard/network?tab=settings" size="sm" variant="ghost" className="min-h-11">Manage profiles</Button>}
         </p>
       )}
-      {status.blocked && <p className="text-sm text-foreground-700">{status.canUnblock ? "You blocked this account." : "Network interactions are unavailable for this profile."}</p>}
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {message && <p role="status" className="text-sm text-primary-800">{message}</p>}
-      <div id={listRegionId} hidden={!list || !status.canViewLists} className="min-w-0">
-        {list && status.canViewLists && <NetworkList key={`${scope}:${list}`} kind={list} profileId={id} />}
-      </div>
-    </section>
+      {status.blocked && <p className="basis-full text-sm text-foreground-700">{status.canUnblock ? "You blocked this account." : "Network interactions are unavailable for this profile."}</p>}
+      {error && <p role="alert" className="basis-full text-sm text-red-700">{error}</p>}
+      {message && <p role="status" className="basis-full text-sm text-primary-800">{message}</p>}
+    </>
   );
 }

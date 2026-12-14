@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import StarRating from "./ui/StarRating";
 import TierBadge from "./ui/TierBadge";
@@ -15,7 +15,9 @@ import { WriteReviewButton } from "./WriteReviewModal";
 import DefaultListingCover from "./ui/DefaultListingCover";
 import ListingProducts from "./ListingProducts";
 import ListingQuickEditLinks from "./ListingQuickEditLinks";
+import NetworkList from "./network/NetworkList";
 import ProfileNetworkActions from "./network/ProfileNetworkActions";
+import { NetworkContext } from "./network/useNetwork";
 import { getBlogPostForListing } from "../data/repository";
 import { dedupeListingGallery } from "../lib/listingGallery";
 
@@ -102,15 +104,34 @@ function ListingQuickEditPanel({ slug }) {
   );
 }
 
+const profileSections = [
+  ["overview", "Overview"],
+  ["services", "Services"],
+  ["gallery", "Gallery"],
+  ["reviews", "Reviews"],
+];
+
 /** Shared presentation for the live listing profile and the listing form preview. */
 export default function ListingProfile({ data, isPreview = false, canQuickEdit = false }) {
   const [activeImage, setActiveImage] = useState(0);
   const [coverNaturalRatio, setCoverNaturalRatio] = useState(null);
-  const [activeSection, setActiveSection] = useState("overview");
+  const [sectionRequest, setSectionRequest] = useState(null);
   const [mapCoords, setMapCoords] = useState(null);
   const [hasProducts, setHasProducts] = useState(false);
   const [relatedBlogPost, setRelatedBlogPost] = useState(null);
   const { isSaved, toggleSaved } = useSavedListings();
+  const network = useContext(NetworkContext);
+  const profileId = Number(data.id);
+  const networkStatus = !isPreview && network?.statuses?.[profileId]?.data;
+  const showRelationships = networkStatus && !networkStatus.blocked;
+  const relationshipSections = showRelationships ? [
+    ["followers", "Followers", networkStatus.followers],
+    ["following", "Following", networkStatus.following],
+  ] : [];
+  const sections = [...profileSections, ...relationshipSections];
+  const relationshipSection = relationshipSections.find(([id]) => id === sectionRequest?.id);
+  const activeSection = sections.some(([id]) => id === sectionRequest?.id) ? sectionRequest.id : "overview";
+  const sectionTarget = relationshipSection ? "listing-relationships" : `listing-${activeSection}`;
   const uniqueGallery = dedupeListingGallery(data.gallery);
   const gallery = uniqueGallery.length > 0 ? uniqueGallery : [{ alt: data.title, src: "" }];
   const saved = !isPreview && isSaved(data.slug);
@@ -150,13 +171,13 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
     }
   };
 
-  const jumpToSection = (section) => {
-    setActiveSection(section);
-    document.getElementById(`listing-${section}`)?.scrollIntoView({
+  useEffect(() => {
+    if (sectionRequest?.id !== activeSection) return;
+    document.getElementById(sectionTarget)?.scrollIntoView?.({
       behavior: "smooth",
       block: "start",
     });
-  };
+  }, [activeSection, sectionRequest, sectionTarget]);
 
   const handleSave = () => {
     if (isPreview) return;
@@ -376,7 +397,7 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2 sm:self-center sm:justify-end">
+              <div role="group" aria-label="Profile actions" className="relative flex max-w-full shrink-0 flex-wrap items-center gap-2 sm:max-w-1/2 sm:self-center sm:justify-end">
                 {isClassified && relatedBlogPost && !isPreview && (
                   <Link
                     to={`/blog/${relatedBlogPost.slug}`}
@@ -389,7 +410,7 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
                   type="button"
                   onClick={handleSave}
                   aria-pressed={saved}
-                  className={`inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition hover:-translate-y-0.5 ${
+                  className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition hover:-translate-y-0.5 ${
                     saved
                       ? "border-accent-300 bg-accent-50 text-accent-700"
                       : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"
@@ -398,32 +419,40 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
                   <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
                   {saved ? "Saved" : "Save"}
                 </button>
-                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} />}
+                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} buttonClassName="min-h-11" />}
+                {!isPreview && <ProfileNetworkActions profile={data} />}
               </div>
             </div>
-            {!isPreview && <ProfileNetworkActions profile={data} className="mt-2" />}
           </section>
 
-          <nav className="mt-7 flex gap-1 overflow-x-auto border-b border-background-200 lg:col-span-2 lg:col-start-1" aria-label="Profile sections">
-            {[
-              ["overview", "Overview"],
-              ["services", "Services"],
-              ["gallery", "Gallery"],
-              ["reviews", "Reviews"],
-            ].map(([id, label]) => (
+          <nav className="mt-7 flex min-w-0 flex-wrap border-b border-background-200 lg:col-span-2 lg:col-start-1" aria-label="Profile sections">
+            {sections.map(([id, label, count]) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => jumpToSection(id)}
-                className={`whitespace-nowrap border-b-2 px-5 py-3 text-sm font-semibold transition ${activeSection === id ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-500 hover:text-foreground-900"}`}
+                onClick={() => setSectionRequest({ id })}
+                aria-current={activeSection === id ? "location" : undefined}
+                aria-controls={count === undefined ? `listing-${id}` : "listing-relationships"}
+                className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-3 text-sm font-semibold transition sm:px-4 ${activeSection === id ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-500 hover:text-foreground-900"}`}
               >
                 {label}
+                {count !== undefined && <span className="text-xs tabular-nums">{count}</span>}
               </button>
             ))}
           </nav>
 
           <div className="grid grid-cols-1 gap-8 lg:contents">
             <div className="lg:col-span-2 lg:col-start-1">
+              {showRelationships && (
+                <section id="listing-relationships" hidden={!relationshipSection} className="my-5 scroll-mt-44 rounded-2xl border border-background-200/80 bg-background-50 p-5 sm:p-8" aria-label={relationshipSection?.[1]}>
+                  {relationshipSection && <>
+                    <h2 className="mb-4 font-heading text-2xl font-medium text-foreground-950">{relationshipSection[1]}</h2>
+                    {networkStatus.canViewLists ? (
+                      <NetworkList key={`${network.scope}:${profileId}:${relationshipSection[0]}`} kind={relationshipSection[0]} profileId={profileId} />
+                    ) : <p className="text-sm text-foreground-700">This list is private.</p>}
+                  </>}
+                </section>
+              )}
               <div className="relative hidden" aria-hidden="true">
                 <div className="w-full h-[320px] md:h-[500px] rounded-2xl overflow-hidden border border-background-200/70 bg-background-100 flex items-center justify-center">
                   {gallery[activeImage]?.src ? (
