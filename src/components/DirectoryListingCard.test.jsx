@@ -61,7 +61,7 @@ describe("directory preview actions", () => {
   });
 });
 
-describe("DirectoryListingCard parent category", () => {
+describe("DirectoryListingCard", () => {
   it("shows only Classified when the tier also includes featured placement", () => {
     render(
       <MemoryRouter>
@@ -101,109 +101,95 @@ describe("DirectoryListingCard parent category", () => {
     expect(screen.queryByText("Classified")).not.toBeInTheDocument();
   });
 
-  it("shows only the numeric experience value beneath Yrs. Exp.", () => {
+  it.each(["grid", "list"])("shows the full name and concise listing details in %s view", (view) => {
+    const title = "Island Bookkeeper Accounting & Financial Management / Advisory";
+    const description = "Accounting and bookkeeping support for small businesses.";
     render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, yearsExperience: "12" }} />
-      </MemoryRouter>
+      <DirectoryListingCard
+        view={view}
+        listing={{ ...listing, title, description, yearsExperience: "15" }}
+      />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("12")).toBeInTheDocument();
-    expect(screen.queryByText("12 years")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: title })).toBeVisible();
+    expect(screen.getByText(listing.industryLabel)).toBeVisible();
+    expect(screen.getByText(listing.price)).toBeVisible();
+    expect(screen.getByText(listing.location)).toBeVisible();
+    expect(screen.getByText("15 yrs’ experience")).toBeVisible();
+    expect(screen.queryByText("Services")).not.toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("listing-highlights")).not.toBeInTheDocument();
   });
 
-  it("shows the parent category once and keeps industry in its dedicated field", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={listing} />
-      </MemoryRouter>,
-    );
+  it("uses the singular label for one year of experience", () => {
+    render(<DirectoryListingCard listing={{ ...listing, yearsExperience: "1" }} />, { wrapper: MemoryRouter });
 
-    expect(screen.getByText("Services")).toBeInTheDocument();
-    expect(screen.getByTestId("listing-category-industry")).toHaveTextContent("Services");
-    expect(screen.getByTestId("listing-category-industry")).not.toHaveTextContent(
-      "Accounting & Bookkeeping",
-    );
-    expect(screen.getByText("Accounting & Bookkeeping")).toBeInTheDocument();
-    expect(screen.queryByText("Directory profile")).not.toBeInTheDocument();
+    expect(screen.getByText("1 yr experience")).toBeVisible();
   });
 
-  it("uses a known industry's parent before stale legacy category data", () => {
+  it("looks up the industry by slug when the saved label is missing", () => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "",
-            categorySlug: "other",
-          }}
-        />
-      </MemoryRouter>,
+      <DirectoryListingCard listing={{ ...listing, industryLabel: "", categorySlug: "other" }} />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("Services")).toBeInTheDocument();
+    expect(screen.getByText("Accounting & Bookkeeping")).toBeVisible();
+    expect(screen.queryByText("Other")).not.toBeInTheDocument();
   });
 
-  it("uses Other only when no industry can be associated with a parent", () => {
+  it.each([
+    ["services", "Services"],
+    ["other", "Other"],
+    ["", "Other"],
+  ])("falls back to the parent category '%s' when no industry is known", (parentCategorySlug, label) => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "",
-            categorySlug: "",
-            industrySlug: "unknown-industry",
-          }}
-        />
-      </MemoryRouter>,
+      <DirectoryListingCard
+        listing={{ ...listing, industryLabel: "", industrySlug: "unknown-industry", categorySlug: "", parentCategorySlug }}
+      />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("Other")).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.queryByText("Industry not specified")).not.toBeInTheDocument();
   });
 
-  it("keeps Other when it is explicitly selected as the parent category", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "other",
-          }}
-        />
-      </MemoryRouter>,
+  it.each(["grid", "list"])("shows a single free booking badge with its duration in %s view", (view) => {
+    const { container } = render(
+      <DirectoryListingCard
+        view={view}
+        listing={{ ...listing, bookingEnabled: true, bookingPriceCents: 0, bookingDurationMinutes: 15 }}
+      />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("Other")).toBeInTheDocument();
+    expect(screen.getByText("Free booking")).toBeVisible();
+    expect(screen.getByText("15 min")).toBeVisible();
+    expect(container.querySelectorAll(".ri-calendar-check-line")).toHaveLength(1);
   });
 
-  it("keeps booking details on the card and removes the cover badge", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            bookingEnabled: true,
-            bookingPriceCents: 0,
-            bookingDurationMinutes: 30,
-          }}
-        />
-      </MemoryRouter>,
+  it("omits empty booking and experience rows for listings without these details", () => {
+    const { container } = render(
+      <DirectoryListingCard listing={{ ...listing, bookingEnabled: false }} />,
+      { wrapper: MemoryRouter },
     );
 
+    expect(screen.queryByText(/experience|not provided|free booking/i)).not.toBeInTheDocument();
+    expect(container.querySelector(".ri-calendar-check-line")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("listing-booking-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("listing-description-row")).not.toBeInTheDocument();
+  });
+
+  it("preserves prices and durations for paid consultations", () => {
+    render(
+      <DirectoryListingCard
+        listing={{ ...listing, bookingEnabled: true, bookingType: "consultation", bookingPriceCents: 2500, bookingDurationMinutes: 45 }}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    expect(screen.getByText("Book · $25 USD · 45 min")).toBeVisible();
     expect(screen.queryByText("Free booking")).not.toBeInTheDocument();
-    expect(screen.getByText("Book · Free · 30 min")).toBeInTheDocument();
-  });
-
-  it("reserves aligned content rows when optional card details are absent", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, description: "", bookingEnabled: false }} />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByTestId("listing-description-row")).toHaveClass("h-8");
-    expect(screen.getByTestId("listing-highlights")).toHaveClass("min-h-[3.45rem]", "items-stretch");
-    expect(screen.getByTestId("listing-booking-row")).toHaveClass("min-h-7");
   });
 
   it("shows a rental rate unit instead of an appointment duration", () => {

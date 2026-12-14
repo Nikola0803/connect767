@@ -43,6 +43,7 @@ export default function ListingDetailPage() {
     if (!listing) return;
     rememberRecentlyViewed({
       type: "listing",
+      id: listing.id,
       slug: listing.slug || slug,
       title: listing.title,
       image: listing.image || listing.coverPhoto || listing.gallery?.[0]?.src || "",
@@ -62,9 +63,9 @@ export default function ListingDetailPage() {
       price: listing.price || "—",
       location: listing.location || "",
       description: listing.description || "",
-      yearsExperience: listing.yearsExperience || "",
+      yearsExperience: listing.yearsExperience ?? "",
       rating: listing.rating || "0",
-      reviewCount: listing.reviewCount || listing.reviews || "0",
+      reviewCount: listing.reviewCount ?? (Array.isArray(listing.reviews) ? listing.reviews.length : listing.reviews || "0"),
       bookingEnabled: Boolean(listing.bookingEnabled),
       bookingType: listing.bookingType || "appointment",
       bookingPriceCents: listing.bookingPriceCents || 0,
