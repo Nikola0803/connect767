@@ -77,7 +77,7 @@ function ListingDetails({ listing, description, matchScore }) {
           <span className="relative">
             {/* The separator falls outside the row when experience wraps. */}
             <span className="absolute -left-3 text-foreground-400" aria-hidden="true">·</span>
-            {years} {years === "1" ? "year" : "years"} of experience
+            {years} {years === "1" ? "Yr." : "Yrs."} Exp
           </span>
         )}
       </p>
