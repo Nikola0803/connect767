@@ -1,9 +1,7 @@
 import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
-import { getListingBySlug, getListings, getMyListings } from "../data/repository";
-import { useAuth } from "../hooks/useAuth";
-import { getStoredToken } from "../lib/apiClient";
+import { getListingBySlug, getListings } from "../data/repository";
 import { Spinner, ErrorState } from "../components/ui/States";
 import ListingProfile from "../components/ListingProfile";
 import { ListingQuickEditNotice } from "../components/ListingQuickEditLinks";
@@ -14,8 +12,6 @@ const genericHours = ["Mon–Sat 9:00 AM – 6:00 PM", "Sun Closed"];
 
 export default function ListingDetailPage() {
   const { slug } = useParams();
-  const { isAuthenticated } = useAuth();
-  const ownerSession = isAuthenticated ? getStoredToken() : null;
 
   const {
     data: full,
@@ -24,16 +20,6 @@ export default function ListingDetailPage() {
     reload,
   } = useAsync(() => getListingBySlug(slug), [slug]);
   const { data: allListings, loading: loadingList } = useAsync(() => getListings(), []);
-  const { data: ownership } = useAsync(async () => {
-    if (!ownerSession) return null;
-    return { session: ownerSession, listings: await getMyListings() };
-  }, [ownerSession]);
-  const canQuickEdit = Boolean(
-    ownerSession && ownership?.session === ownerSession && full?.id && full.slug === slug &&
-    Array.isArray(ownership.listings) && ownership.listings.some((listing) =>
-      listing.status === "publish" && listing.slug === slug && String(listing.id) === String(full.id),
-    ),
-  );
 
   const loading = loadingFull || loadingList;
   const summary = allListings?.find((l) => l.slug === slug) || null;
@@ -132,7 +118,7 @@ export default function ListingDetailPage() {
   return (
     <div className="pt-16 md:pt-20">
       <ListingQuickEditNotice className="mx-4 mb-3 md:mx-8 lg:mx-12" />
-      <ListingProfile data={data} canQuickEdit={canQuickEdit} />
+      <ListingProfile data={data} />
     </div>
   );
 }
