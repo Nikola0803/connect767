@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ListingCoverBackdrop } from "./ListingCardCover";
 import {
+  DIRECTORY_COVER_FRAME,
+  DIRECTORY_COVER_RATIO,
   ZOOM_MIN,
   ZOOM_MAX,
   positionToPercent,
@@ -18,9 +21,7 @@ import {
  * will actually be cropped to is both more precise and the interaction people
  * already know from every social profile editor.
  *
- * The preview frame matches the real aspect ratio of the destination (round
- * for a logo, 16:9 for a cover), so what's framed here is what gets published
- * — the old picker gave no preview at all.
+ * The preview matches the round profile photo or 4:3 directory card frame.
  */
 export default function PositionPicker({
   position,
@@ -29,14 +30,15 @@ export default function PositionPicker({
   onZoomChange,
   label,
   src,
-  shape = "cover", // 'cover' (16:9) | 'logo' (circle)
+  shape = "cover", // 'cover' (4:3) | 'logo' (circle)
   fit = "cover",
   onFitChange,
 }) {
   const frameRef = useRef(null);
   const dragRef = useRef(null);
   const [dragging, setDragging] = useState(false);
-  const [naturalRatio, setNaturalRatio] = useState(null);
+  const [loadedPhoto, setLoadedPhoto] = useState(null);
+  const naturalRatio = loadedPhoto?.src === src ? loadedPhoto?.ratio : null;
 
   const pct = positionToPercent(position);
   const z = zoom || 1;
@@ -113,10 +115,11 @@ export default function PositionPicker({
 
   const isLogo = shape === "logo";
   const canChooseFit = !isLogo && onFitChange;
-  const effectiveFit = resolveSmartImageFit(fit, naturalRatio);
+  const effectiveFit = resolveSmartImageFit(fit, naturalRatio, DIRECTORY_COVER_RATIO);
   const isContained = canChooseFit && effectiveFit === "contain";
   const isSmart = canChooseFit && fit === "smart";
   const canReposition = Boolean(src && !isContained);
+  const hasBackdrop = isContained && naturalRatio && Math.abs(naturalRatio / DIRECTORY_COVER_RATIO - 1) > 0.01;
 
   const moveWithKeys = (event) => {
     if (event.target !== event.currentTarget) return;
@@ -160,7 +163,7 @@ export default function PositionPicker({
 
   const frameSize = isLogo
     ? "h-32 w-32 rounded-full"
-    : "w-full aspect-[16/9] rounded-2xl";
+    : `w-full ${DIRECTORY_COVER_FRAME} rounded-2xl`;
 
   const zoomDisabled = !src || isContained;
 
@@ -211,12 +214,12 @@ export default function PositionPicker({
   return (
     <div className="mt-3 rounded-2xl border border-background-200/80 bg-background-50/70 p-4 sm:p-5">
       <div className="mb-4 flex items-center justify-between gap-3">
-        {label && (
+        {(label || !isLogo) && (
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-foreground-600">
-            {label}
+            {label || "Directory card preview"}
           </p>
         )}
-        {src && (
+        {canReposition && (
           <span className="inline-flex items-center gap-1.5 text-xs font-label text-foreground-400">
             <i className="ri-drag-move-2-line" aria-hidden="true" />
             Drag photo to reposition
@@ -247,15 +250,13 @@ export default function PositionPicker({
         >
           {src ? (
             <>
+              {isContained && <ListingCoverBackdrop src={src} />}
               <img
                 src={src}
                 alt="Position preview"
                 draggable={false}
-                onLoad={(event) => {
-                  const image = event.currentTarget;
-                  setNaturalRatio(image.naturalWidth / image.naturalHeight);
-                }}
-                className={`w-full h-full pointer-events-none ${isContained ? "object-contain" : "object-cover"}`}
+                onLoad={({ currentTarget }) => setLoadedPhoto({ src, ratio: currentTarget.naturalWidth / currentTarget.naturalHeight })}
+                className={`w-full h-full pointer-events-none ${isLogo ? "" : "listing-cover-media absolute inset-0"} ${isContained ? "object-contain" : "object-cover"}`}
                 style={imageCropStyle(position, zoom, isContained ? "contain" : "cover")}
               />
               {/* Only while dragging — a permanent grid would read as part of
@@ -330,15 +331,11 @@ export default function PositionPicker({
             </div>
           )}
           <p className="mb-4 text-sm leading-relaxed font-label text-foreground-500">
-            {src
-              ? isSmart
-                ? effectiveFit === "cover"
-                  ? "Smart mode fills this frame and keeps your focal point."
-                  : "Smart mode keeps this tall or extra-wide artwork complete."
-                : isContained
-                  ? "The entire photo is visible. Choose Reposition to crop and move it."
-                  : "Drag directly on the preview, then fine-tune the zoom."
-              : "Upload an image to position it."}
+            {!src ? "Upload an image to position it."
+              : hasBackdrop ? "The entire photo is visible with a soft background. Choose Reposition to crop it."
+              : isContained ? "The entire photo is visible."
+              : isSmart ? "Smart mode fills this frame and keeps your focal point."
+              : "Drag directly on the preview, then fine-tune the zoom."}
           </p>
 
           <div className={`mb-2 flex items-center justify-between ${isContained ? "opacity-45" : ""}`}>

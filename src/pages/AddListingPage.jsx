@@ -34,6 +34,7 @@ import ListingProfile from "../components/ListingProfile";
 import PaypalButton from "../components/PaypalButton";
 import { FormField, Input, Select, Textarea } from "../components/ui/FormField";
 import PositionPicker from "../components/ui/PositionPicker";
+import { ListingCoverBackdrop } from "../components/ui/ListingCardCover";
 import PayoutSettingsFields from "../components/PayoutSettingsFields";
 import BookingRateEditor from "../components/booking/BookingRateEditor";
 import {
@@ -62,7 +63,7 @@ import {
   saveListingEditRecovery,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
-import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
+import { DIRECTORY_COVER_FRAME, DIRECTORY_COVER_RATIO, imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
 import { decodeEntities } from "../lib/mappers";
 import {
   LISTING_SOCIAL_LINK_PREFIXES,
@@ -92,7 +93,7 @@ import {
 } from "../lib/listingOnboarding";
 
 const GUEST_DRAFT_OWNER = "guest";
-const COVER_PHOTO_GUIDANCE = "1600 × 1200 px (4:3) recommended for directory cards. Max 2 MB. Smart fit shows wider photos in full.";
+const COVER_PHOTO_GUIDANCE = "Recommended for directory cards: 1600 × 1200 px (4:3). Max 2 MB.";
 
 const steps = [
   { n: 1, label: "Plan" },
@@ -699,14 +700,15 @@ function SocialHandleInput({ prefix, value, ...props }) {
 function QuickPhotoPreview({ src, alt, shape, position, zoom, fit }) {
   const [naturalRatio, setNaturalRatio] = useState(null);
   const cover = shape === "cover";
-  const displayFit = cover ? resolveSmartImageFit(fit, naturalRatio) : "cover";
+  const displayFit = cover ? resolveSmartImageFit(fit, naturalRatio, DIRECTORY_COVER_RATIO) : "cover";
   return (
-    <div className={`relative overflow-hidden border border-background-200 bg-background-100 ${cover ? "aspect-video w-full rounded-xl" : "mx-auto size-28 rounded-full"}`}>
+    <div className={`relative overflow-hidden border border-background-200 bg-background-100 ${cover ? `w-full rounded-xl ${DIRECTORY_COVER_FRAME}` : "mx-auto size-28 rounded-full"}`}>
+      {displayFit === "contain" && <ListingCoverBackdrop src={src} />}
       <img
         src={src}
         alt={alt}
         onLoad={({ currentTarget }) => setNaturalRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
-        className={`absolute inset-0 size-full ${displayFit === "contain" ? "object-contain" : "object-cover"}`}
+        className={`absolute inset-0 size-full ${cover ? "listing-cover-media" : ""} ${displayFit === "contain" ? "object-contain" : "object-cover"}`}
         style={imageCropStyle(position, zoom, displayFit)}
       />
     </div>
@@ -2645,7 +2647,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                   >
                     {!form.photoPreview ? (
                       <div className="relative w-full group">
-                        <label className="relative flex aspect-[16/9] w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border-2 border-dashed border-background-300 text-center transition-colors hover:border-primary-400 cursor-pointer">
+                        <label className={`relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-lg border-2 border-dashed border-background-300 text-center transition-colors hover:border-primary-400 cursor-pointer ${DIRECTORY_COVER_FRAME}`}>
                           <>
                             <i className="ri-image-add-line text-2xl text-foreground-400" />
                             <span className="text-sm text-foreground-600 font-label">
@@ -2818,16 +2820,11 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                         Cover photo
                       </span>
                       {form.photoPreview ? (
-                          <div className="w-40 aspect-[16/9] rounded-lg overflow-hidden border border-background-200/70 bg-background-100">
-                          <img
-                            src={form.photoPreview}
-                            alt="Cover"
-                            className={`h-full w-full ${form.coverFit === "cover" ? "object-cover" : "object-contain"}`}
-                            style={imageCropStyle(form.coverPosition, form.coverZoom, form.coverFit)}
-                          />
+                        <div className="w-40">
+                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover" shape="cover" position={form.coverPosition} zoom={form.coverZoom} fit={form.coverFit} />
                         </div>
                       ) : (
-                          <div className="w-40 aspect-[16/9] rounded-lg border border-dashed border-background-300 flex items-center justify-center">
+                        <div className={`w-40 rounded-lg border border-dashed border-background-300 flex items-center justify-center ${DIRECTORY_COVER_FRAME}`}>
                           <span className="text-[11px] text-foreground-400 font-label">
                             Not added
                           </span>

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useSavedListings } from "../hooks/useSavedListings";
 import Button from "../components/ui/Button";
+import ListingCardCover from "../components/ui/ListingCardCover";
 
 /**
  * Where the heart/"Save" button on a listing profile (ListingProfile.jsx)
@@ -51,16 +52,8 @@ export default function SavedListingsPage() {
                   to={`/listings/${item.slug}`}
                   className="group bg-background-50 rounded-2xl border border-background-200/70 overflow-hidden hover:border-primary-300 transition-colors flex flex-col cursor-pointer"
                 >
-                  <div className="w-full h-40 bg-background-100 flex items-center justify-center overflow-hidden">
-                    {item.image ? (
-                      <img
-                        alt={item.title}
-                        src={item.image}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    ) : (
-                      <i className="ri-store-2-line text-3xl text-foreground-300" />
-                    )}
+                  <div className="relative w-full h-40 bg-background-100 overflow-hidden">
+                    <ListingCardCover listing={item} fullImage />
                   </div>
                   <div className="p-4">
                     <p className="text-xs text-foreground-500 font-label mb-1">{item.category}</p>

@@ -22,6 +22,8 @@ export const POSITION_CHOICES = [
 
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 2.5;
+export const DIRECTORY_COVER_RATIO = 4 / 3;
+export const DIRECTORY_COVER_FRAME = "aspect-[4/3]";
 
 /** Smart is the default; contain and cover remain explicit owner choices. */
 export function normalizeImageFit(value, fallback = "cover") {
@@ -29,17 +31,16 @@ export function normalizeImageFit(value, fallback = "cover") {
 }
 
 /**
- * Choose a stable card treatment from the source image's natural ratio.
- * Ordinary square/landscape photography fills the 4:3 frame. Very tall
- * flyers/portraits and extra-wide logo banners stay complete on a soft
- * canvas instead of being aggressively cropped.
+ * Choose whether Smart mode should crop or display the full image.
+ * Directory cards and their previews use the card ratio as the upper limit
+ * so wider artwork retains its full width.
  */
-export function resolveSmartImageFit(fit, naturalRatio) {
+export function resolveSmartImageFit(fit, naturalRatio, maxCoverRatio = 1.9) {
   const mode = normalizeImageFit(fit, "smart");
   if (mode !== "smart") return mode;
   const ratio = Number(naturalRatio);
   if (!Number.isFinite(ratio) || ratio <= 0) return "contain";
-  return ratio >= 0.85 && ratio <= 1.9 ? "cover" : "contain";
+  return ratio >= 0.85 && ratio <= maxCoverRatio ? "cover" : "contain";
 }
 
 /** Matches a free-form "37% 62%" position produced by dragging. */
