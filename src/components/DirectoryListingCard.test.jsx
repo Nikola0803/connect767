@@ -270,6 +270,33 @@ describe("DirectoryListingCard parent category", () => {
     expect(cover.closest("article").querySelector(".bg-gradient-to-t")).toBeNull();
   });
 
+  it.each([
+    [800, 1000, "x", 20],
+    [1000, 1000, "x", 12.5],
+    [1600, 900, "y", 12.5],
+  ])("fills only the unused margins of a %i × %i preview", (width, height, axis, gap) => {
+    render(<DirectoryListingCard listing={listing} />, { wrapper: MemoryRouter });
+    const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    const frame = cover.parentElement;
+    expect(frame.querySelector(".listing-cover-edges")).toBeNull();
+    Object.defineProperties(cover, {
+      naturalWidth: { value: width },
+      naturalHeight: { value: height },
+      currentSrc: { value: "https://example.test/thumbnail.jpg" },
+    });
+    fireEvent.load(cover);
+    const edges = frame.querySelector(".listing-cover-edges");
+    expect(edges).toHaveAttribute("aria-hidden", "true");
+    expect(edges).toHaveAttribute("data-axis", axis);
+    expect(parseFloat(edges.style.getPropertyValue("--edge-size"))).toBeCloseTo(gap);
+    expect(edges.style.getPropertyValue("--edge-photo")).toContain(cover.currentSrc);
+    expect(frame.querySelectorAll("img")).toHaveLength(1);
+    expect(cover).toHaveClass("object-contain", "object-center");
+
+    fireEvent.error(cover);
+    expect(frame.querySelector(".listing-cover-edges")).toBeNull();
+  });
+
   it("uses proportional thumbnails and retries the original when a rendition is cropped", () => {
     const photo = {
       ...listing, coverPhotoWidth: 1448, coverPhotoHeight: 1086,
@@ -281,11 +308,13 @@ describe("DirectoryListingCard parent category", () => {
     Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 281 });
     fireEvent.load(cover);
     expect(cover).toHaveAttribute("srcset", photo.coverPhotoSrcSet);
+    expect(cover.parentElement.querySelector(".listing-cover-edges")).toBeNull();
 
     Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 211 });
     fireEvent.load(cover);
     expect(cover).not.toHaveAttribute("srcset");
     expect(cover).toHaveAttribute("src", listing.image);
+    expect(cover.parentElement.querySelector(".listing-cover-edges")).toBeNull();
   });
 
   it("tries the original before the branded fallback if a responsive photo fails", () => {
