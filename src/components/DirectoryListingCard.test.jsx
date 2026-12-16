@@ -237,7 +237,7 @@ describe("DirectoryListingCard parent category", () => {
     });
 
     expect(fallbackCover).toBeInTheDocument();
-    expect(fallbackCover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
+    expect(fallbackCover.closest(".aspect-\\[4\\/3\\]")).toBeInTheDocument();
     expect(fallbackCover.querySelector("img")).toHaveClass("object-cover", "listing-cover-media");
     expect(fallbackCover.querySelector("img")).toHaveAttribute(
       "src",
@@ -287,6 +287,21 @@ describe("DirectoryListingCard parent category", () => {
 
     expect(screen.getByRole("img", { name: /Island Bookkeeper/ })).toHaveClass("object-cover");
     expect(document.querySelectorAll('img[src="/bookkeeper.jpg"]')).toHaveLength(1);
+  });
+
+  it("keeps the full width of a landscape cover in the taller Smart grid frame", () => {
+    render(
+      <MemoryRouter>
+        <DirectoryListingCard listing={{ ...listing, coverFit: "smart" }} />
+      </MemoryRouter>,
+    );
+
+    const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    Object.defineProperty(cover, "naturalWidth", { configurable: true, value: 1600 });
+    Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 900 });
+    fireEvent.load(cover);
+
+    expect(screen.getByRole("img", { name: /Island Bookkeeper/ })).toHaveClass("object-contain");
   });
 
   it("keeps promoted listing badges in front of the cover photo", () => {
