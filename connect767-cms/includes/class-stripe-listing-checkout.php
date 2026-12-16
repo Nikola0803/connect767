@@ -26,6 +26,7 @@ class C767_Stripe_Listing_Checkout
 {
     const NAMESPACE_ = 'connect767/v1';
     const CLASSIFIED_PRICE_CENTS = 4000; // $40.00/yr
+    private const CHECKOUT_META = '_c767_classified_checkout';
 
     public static function init()
     {
@@ -116,6 +117,72 @@ class C767_Stripe_Listing_Checkout
         return self::with_checkout($request, [__CLASS__, 'start_stripe']);
     }
 
+    private static function unresolved_checkout()
+    {
+        return new WP_Error('c767_listing_checkout_unresolved',
+            'We could not verify the earlier checkout. Contact support before trying again.', ['status' => 409]);
+    }
+
+    /**
+     * Under the plan lock, persist the provider request ID before the network
+     * call. A timeout or failed local session write must reuse both that ID
+     * and the original parameters. Each provider has its own pending attempt.
+     */
+    private static function checkout_attempt($listing_id, $provider, $previous)
+    {
+        $stored = get_post_meta($listing_id, self::CHECKOUT_META, true);
+        $pending = $stored === '' ? [] : $stored;
+        if (!is_array($pending)) {
+            return self::unresolved_checkout();
+        }
+        if (array_key_exists($provider, $pending)) {
+            $attempt = $pending[$provider];
+            if (!is_array($attempt) || !is_string($attempt['key'] ?? null) || !wp_is_uuid($attempt['key'], 4)
+                || !is_int($attempt['started'] ?? null) || !is_string($attempt['previous'] ?? null)) {
+                return self::unresolved_checkout();
+            }
+            if ($attempt['previous'] === $previous) {
+                // Do not replay an unknown outcome after provider key expiry.
+                // Leave a margin for transport time and server clock drift.
+                $window = ($provider === 'stripe' ? 24 : 6) * HOUR_IN_SECONDS;
+                $age = time() - $attempt['started'];
+                return $age < 0 || $age >= $window - 5 * MINUTE_IN_SECONDS ? self::unresolved_checkout() : $attempt;
+            }
+            // A persisted session replaced the old pointer before cleanup.
+            // Its verified terminal status now permits a fresh attempt.
+            if (!$previous) {
+                return self::unresolved_checkout();
+            }
+        }
+        $attempt = ['key' => wp_generate_uuid4(), 'started' => time(), 'previous' => $previous];
+        if ($provider === 'stripe') {
+            $attempt['email'] = get_post_meta($listing_id, 'email', true) ?: null;
+        }
+        $pending[$provider] = $attempt;
+        $saved = $stored === ''
+            ? add_post_meta($listing_id, self::CHECKOUT_META, $pending, true)
+            : update_post_meta($listing_id, self::CHECKOUT_META, $pending, $stored);
+        if (!$saved) {
+            return new WP_Error('c767_listing_payment_save_failed', 'Checkout could not be started. Please try again.', ['status' => 500]);
+        }
+        return $attempt + ['new' => true];
+    }
+
+    private static function clear_attempt($listing_id, $provider, $attempt)
+    {
+        $stored = get_post_meta($listing_id, self::CHECKOUT_META, true);
+        if (($stored[$provider]['key'] ?? '') !== $attempt['key']) {
+            return;
+        }
+        $pending = $stored;
+        unset($pending[$provider]);
+        if ($pending) {
+            update_post_meta($listing_id, self::CHECKOUT_META, $pending, $stored);
+        } else {
+            delete_post_meta($listing_id, self::CHECKOUT_META, $stored);
+        }
+    }
+
     private static function start_stripe($listing)
     {
         $listing_id = (int) $listing->ID;
@@ -136,21 +203,28 @@ class C767_Stripe_Listing_Checkout
             }
         }
 
-        $email = get_post_meta($listing_id, 'email', true);
+        $attempt = self::checkout_attempt($listing_id, 'stripe', $intent_id);
+        if (is_wp_error($attempt)) {
+            return $attempt;
+        }
         $intent = C767_Stripe_Checkout::stripe_request('/payment_intents', [
             'amount' => self::CLASSIFIED_PRICE_CENTS,
             'currency' => 'usd',
             'metadata' => ['listing_id' => $listing_id, 'purpose' => 'classified_listing'],
-            'receipt_email' => $email ?: null,
+            'receipt_email' => $attempt['email'] ?? null,
             'payment_method_types' => ['card'],
-        ]);
+        ], $attempt['key']);
         if (is_wp_error($intent)) {
+            if (!empty($attempt['new']) && $intent->get_error_code() === 'c767_stripe_not_configured') {
+                self::clear_attempt($listing_id, 'stripe', $attempt);
+            }
             return $intent;
         }
         if (empty($intent['id']) || empty($intent['client_secret'])
             || !update_post_meta($listing_id, '_c767_stripe_payment_intent', $intent['id'])) {
             return new WP_Error('c767_listing_payment_save_failed', 'Card checkout could not be linked to your listing. Please try again.', ['status' => 500]);
         }
+        self::clear_attempt($listing_id, 'stripe', $attempt);
         return self::stripe_client_response($listing_id, $intent);
     }
 
@@ -234,6 +308,10 @@ class C767_Stripe_Listing_Checkout
             }
         }
 
+        $attempt = self::checkout_attempt($listing_id, 'paypal', $existing_id);
+        if (is_wp_error($attempt)) {
+            return $attempt;
+        }
         $order = C767_PayPal_Checkout::paypal_request('POST', '/v2/checkout/orders', $token, [
             'intent' => 'CAPTURE',
             'purchase_units' => [[
@@ -243,13 +321,14 @@ class C767_Stripe_Listing_Checkout
                     'value' => number_format(self::CLASSIFIED_PRICE_CENTS / 100, 2, '.', ''),
                 ],
             ]],
-        ]);
+        ], ['PayPal-Request-Id' => $attempt['key']]);
         if (is_wp_error($order)) {
             return $order;
         }
         if (empty($order['id']) || !update_post_meta($listing_id, '_c767_paypal_order_id', $order['id'])) {
             return new WP_Error('c767_listing_payment_save_failed', 'PayPal checkout could not be linked to your listing. Please try again.', ['status' => 500]);
         }
+        self::clear_attempt($listing_id, 'paypal', $attempt);
         return rest_ensure_response(['listingId' => $listing_id, 'paypalOrderId' => $order['id']]);
     }
 

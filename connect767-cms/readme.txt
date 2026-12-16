@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.15 =
+* Protect account drafts with per-owner keys, atomic revisions, conflict recovery and durable terminal states.
+* Validate and stage listing photos, protect unpublished attachments from discovery and preserve gallery order.
+* Commit final details and booking together and reuse pending Classified payment attempts after connection loss.
+* Install the draft sync table on first use. See docs/listing-draft-sync.md in the repository for rollout and rollback.
+
 = 2.17.14 =
 * Keep a published Free listing and its network public while a Classified upgrade awaits confirmed Stripe or PayPal payment.
 

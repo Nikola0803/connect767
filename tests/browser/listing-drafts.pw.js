@@ -1,4 +1,4 @@
-import { capture, expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
+import { capture, expect, expectReflow, isolatedRoute, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
 const owner = { id: 42, name: "Listing Owner", email: "owner@example.test", accountType: "business" };
 const draftPath = "/wp-json/connect767/v1/listings/draft";
@@ -22,7 +22,7 @@ async function signInFixture(page, listingRoutes = {}) {
 }
 
 async function disableDraftSync(page) {
-  await page.route(mockCmsUrl + draftPath, (route) => route.fulfill({
+  await page.route(mockCmsUrl + draftPath + "**", (route) => route.fulfill({
     status: 404,
     json: { code: "rest_no_route", message: "No route was found matching the URL and request method." },
   }));
@@ -277,6 +277,7 @@ test("a synced listing draft appears once and can be resumed in a fresh browser"
   const title = "Roseau Design Studio";
   let savedDraft;
   const listingRoutes = {
+    "GET /connect767/v1/listings/draft": () => ({ draft: savedDraft || null }),
     "POST /connect767/v1/listings/draft": async (request) => {
       const contentType = request.headers()["content-type"];
       let snapshot;
@@ -284,15 +285,17 @@ test("a synced listing draft appears once and can be resumed in a fresh browser"
         const parts = await new Request(request.url(), {
           method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
         }).formData();
-        snapshot = { step: Number(parts.get("step")), form: JSON.parse(parts.get("form")) };
+        snapshot = { ...Object.fromEntries(parts), step: Number(parts.get("step")), form: JSON.parse(parts.get("form")) };
       } else {
         snapshot = request.postDataJSON();
       }
-      savedDraft = { id: draftId, status: "draft", stage: "details", step: snapshot.step, form: snapshot.form };
-      return { id: draftId, status: "draft", step: snapshot.step };
+      expect(Number(snapshot.baseRevision)).toBe(savedDraft?.revision || 0);
+      savedDraft = acceptedDraft(snapshot, draftId);
+      return savedDraft;
     },
     "GET /connect767/v1/listings/mine": () => savedDraft ? [{
       id: draftId, title: savedDraft.form.businessName, status: "draft", draftStage: "details", draftStep: savedDraft.step,
+      clientDraftId: savedDraft.clientDraftId, revision: savedDraft.revision,
     }] : [],
     [`POST /connect767/v1/listings/${draftId}/resume`]: () => savedDraft,
     [`GET /connect767/v1/listings/${draftId}/booking`]: {},
@@ -308,14 +311,12 @@ test("a synced listing draft appears once and can be resumed in a fresh browser"
   expect((await uploadSave).status()).toBe(200);
   await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
   await expect(page.getByText(syncFailureNotice)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Resume My Listing" })).toHaveAttribute("href", /\?draft=/);
+  await expect(page.getByRole("link", { name: "Resume My Listing" })).toHaveAttribute("href", /\?(?:draft=|savedDraft=316)/);
   await expect(page.getByRole("link", { name: `Resume ${title}` })).toHaveCount(1);
 
   const secondBrowser = await browser.newContext({ serviceWorkers: "block" });
   try {
-    await secondBrowser.route("**/*", (route) => (
-      new URL(route.request().url()).origin === mockCmsUrl ? route.continue() : route.abort()
-    ));
+    await secondBrowser.route("**/*", isolatedRoute);
     const freshPage = await secondBrowser.newPage();
     await signInFixture(freshPage, listingRoutes);
     await openRoute(freshPage, mockCmsUrl + "/dashboard", "Dashboard");
@@ -323,7 +324,467 @@ test("a synced listing draft appears once and can be resumed in a fresh browser"
     await expect(resume).toHaveAttribute("href", `/listings/submit?savedDraft=${draftId}`);
     await resume.click();
     await expect(freshPage.locator("#businessName")).toHaveValue(title);
+    const canonical = savedDraft.clientDraftId;
+    await freshPage.locator("#businessName").fill("New account version");
+    await expect.poll(() => savedDraft.form.businessName).toBe("New account version");
+    expect(savedDraft.clientDraftId).toBe(canonical);
   } finally {
     await secondBrowser.close();
   }
+});
+
+function acceptedDraft(snapshot, id = 316) {
+  return {
+    id, status: "draft", stage: "details", step: snapshot.step, form: snapshot.form,
+    clientDraftId: snapshot.clientDraftId, operationId: snapshot.operationId,
+    revision: Number(snapshot.baseRevision) + 1,
+  };
+}
+
+async function startMemberDraft(page, routes = {}) {
+  await signInFixture(page, {
+    "GET /connect767/v1/listings/draft": { draft: null },
+    ...routes,
+  });
+  await openRoute(page, mockCmsUrl + "/listings/submit?tier=free", /Create your listing/i);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#businessName").fill("Original");
+}
+
+test("a stale write pauses at 409 until the owner resolves the competing field", async ({ page }) => {
+  let server;
+  const revisions = [];
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => {
+      const snapshot = request.postDataJSON();
+      revisions.push(snapshot.baseRevision);
+      server = acceptedDraft(snapshot);
+      return server;
+    },
+    "POST /connect767/v1/listings/316/resume": () => server,
+  });
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  const before = server.revision;
+  server = { ...server, revision: before + 1, form: { ...server.form, businessName: "Other device" } };
+  const stale = async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    expect(route.request().postDataJSON().baseRevision).toBe(before);
+    await route.fulfill({ status: 409, json: { code: "c767_draft_conflict", data: { current: server } } });
+  };
+  await page.route(mockCmsUrl + draftPath, stale);
+  await page.locator("#businessName").fill("On this device");
+  await expect(page.getByText("Newer changes found on another device")).toBeVisible();
+  const panel = page.getByRole("region", { name: "Newer changes found on another device" });
+  await expect(panel).toContainText("Other device");
+  await expect(panel).toContainText("On this device");
+  await expect(page.getByRole("button", { name: "Save & exit" })).toBeDisabled();
+  await expectReflow(page, "conflict resolution");
+  await page.unroute(mockCmsUrl + draftPath, stale);
+  await page.reload();
+  await expect(page.getByText("Newer changes found on another device")).toBeVisible();
+  await page.getByRole("button", { name: "Keep my changes" }).click();
+  await page.getByRole("button", { name: "Apply choices" }).click();
+  await expect.poll(() => server.form.businessName).toBe("On this device");
+  expect(revisions.at(-1)).toBe(before + 1);
+});
+
+test("reconnection after browser restart reconciles a newer server edit with independent offline changes", async ({ page, browser }) => {
+  let server;
+  const routes = {
+    "POST /connect767/v1/listings/draft": (request) => {
+      const snapshot = request.postDataJSON();
+      expect(snapshot.baseRevision).toBe(server?.revision || 0);
+      server = acceptedDraft(snapshot);
+      return server;
+    },
+    "POST /connect767/v1/listings/316/resume": () => server,
+  };
+  await startMemberDraft(page, routes);
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator("#description").fill("Offline changes");
+  await expect(page.getByText(/Offline — changes saved/)).toBeVisible();
+  server = { ...server, revision: server.revision + 1, form: { ...server.form, businessName: "Updated by desktop" } };
+  const url = page.url();
+  const viewport = page.viewportSize();
+  const storageState = await page.context().storageState({ indexedDB: true });
+  await page.close();
+  // Only persisted browser data crosses the restart boundary. No JS memory,
+  // pending promises, session storage or old network handlers are reused.
+  const restarted = await browser.newContext({ serviceWorkers: "block", storageState, viewport });
+  try {
+    await restarted.route("**/*", isolatedRoute);
+    await restarted.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false, configurable: true }));
+    const resumed = await restarted.newPage();
+    await signInFixture(resumed, routes);
+    await openRoute(resumed, url, /Tell us about your listing/i);
+    await expect(resumed.locator("#description")).toHaveValue("Offline changes");
+    await expect(resumed.getByText(/Offline — changes saved/)).toBeVisible();
+    await resumed.evaluate(() => {
+      delete navigator.onLine;
+      window.dispatchEvent(new Event("online"));
+    });
+    await expect(resumed.locator("#businessName")).toHaveValue("Updated by desktop");
+    await expect.poll(() => server.form.description).toBe("Offline changes");
+    expect(server.form.businessName).toBe("Updated by desktop");
+  } finally {
+    await restarted.close();
+  }
+});
+
+test("a delayed acknowledgement cannot mark newer edits as saved or overwrite them", async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": async (request) => {
+      const snapshot = request.postDataJSON();
+      sent.push(snapshot);
+      if (!snapshot.baseRevision) await gate;
+      return acceptedDraft(snapshot);
+    },
+  });
+  await expect.poll(() => sent.length).toBe(1);
+  await page.locator("#businessName").fill("Changed while saving");
+  await expect(page.getByText(/Draft successfully synchronized/)).toHaveCount(0);
+  release();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toMatchObject({ baseRevision: 1, listingId: 316, form: { businessName: "Changed while saving" } });
+  await expect(page.locator("#businessName")).toHaveValue("Changed while saving");
+});
+
+test("switching accounts cancels a pending draft and does not expose its data", async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const sent = [];
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": async (request) => {
+      sent.push(request.headers().authorization);
+      await gate;
+      return acceptedDraft(request.postDataJSON());
+    },
+  });
+  await expect.poll(() => sent.length).toBe(1);
+  await page.locator("#businessName").fill("Confidential name");
+  await page.evaluate(() => {
+    localStorage.setItem("c767_auth_token", "other-account-token");
+    localStorage.setItem("c767_auth_user", JSON.stringify({ id: 55, name: "Another owner", email: "other@example.test" }));
+    window.dispatchEvent(new CustomEvent("c767-auth-changed"));
+  });
+  await expect(page.locator("#businessName")).toHaveCount(0);
+  release();
+  await expect(page.getByText(/Draft successfully synchronized/)).toHaveCount(0);
+  expect(sent).toEqual(["Bearer listing-draft-fixture-token"]);
+});
+
+test("browser storage failures are reported without claiming device recovery", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "indexedDB", { value: undefined });
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("c767-listing-draft")) throw new DOMException("Quota exhausted", "QuotaExceededError");
+      return set.call(this, key, value);
+    };
+  });
+  await startMemberDraft(page);
+  await expect(page.getByText(/Draft could not be saved on this device/)).toBeVisible();
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page.getByRole("button", { name: "Save & exit" })).toBeEnabled();
+  await expect(page.locator("#businessName")).toHaveValue("Original");
+});
+
+test("an invalid draft acknowledgement cannot display a successful sync", async ({ page }) => {
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => ({
+      ...acceptedDraft(request.postDataJSON()), operationId: "wrong-operation",
+    }),
+  });
+  await expect(page.getByText(/Account synchronization failed/)).toBeVisible();
+  await expect(page.getByText(/Draft successfully synchronized/)).toHaveCount(0);
+  await expect(page.locator("#businessName")).toHaveValue("Original");
+});
+
+async function finishMemberDetails(page) {
+  await page.locator("#category").fill("Catering");
+  await page.locator("#category-industries-catering").click();
+  await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
+  await page.locator("#yearsExperience").fill("5");
+  await page.locator("#description").fill("Test listing details");
+  await page.locator("#locationCountry").fill("Dominica");
+  await page.getByRole("option", { name: "Dominica", exact: true }).click();
+  await page.locator("#locationArea").fill("Roseau");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#contactEmail").fill(owner.email);
+}
+
+test("an older CMS booking failure retains its listing ID and a retry completes only that listing", async ({ page }) => {
+  let creates = 0;
+  let updates = 0;
+  let bookings = 0;
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings": () => {
+      creates++;
+      return { id: 316, status: "draft" };
+    },
+    "POST /connect767/v1/listings/316": () => {
+      updates++;
+      return { id: 316, status: "draft" };
+    },
+  });
+  await disableDraftSync(page);
+  await page.route(mockCmsUrl + "/wp-json/connect767/v1/listings/316/booking", (route) => {
+    bookings++;
+    return bookings === 1 ? route.fulfill({ status: 503, json: { message: "Booking setup interrupted" } })
+      : route.fulfill({ json: { listingStatus: "publish" } });
+  });
+  await finishMemberDetails(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const submit = page.getByRole("button", { name: /^Submit Listing\b/ });
+  await submit.click();
+  await expect(page.getByText(/Booking setup interrupted/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Listing details and photos already submitted/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Select Classified" })).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Listing published" })).toBeVisible();
+  expect({ creates, updates, bookings }).toEqual({ creates: 1, updates: 0, bookings: 2 });
+});
+
+test("a final revision conflict cannot fall back to creating a second listing", async ({ page }) => {
+  let server;
+  let finalAttempts = 0;
+  let duplicateCreates = 0;
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => {
+      server = acceptedDraft(request.postDataJSON());
+      return server;
+    },
+    "POST /connect767/v1/listings": () => { duplicateCreates++; return { id: 999 }; },
+  });
+  await page.route(mockCmsUrl + "/wp-json/connect767/v1/listings/316", async (route) => {
+    finalAttempts++;
+    const request = route.request();
+    const parts = await new Request(request.url(), {
+      method: "POST", headers: { "content-type": request.headers()["content-type"] }, body: request.postDataBuffer(),
+    }).formData();
+    expect(parts.get("baseRevision")).toBe(String(server.revision));
+    expect(parts.get("clientDraftId")).toBe(server.clientDraftId);
+    if (finalAttempts === 1) {
+      server = { ...server, revision: server.revision + 1, form: { ...server.form, businessName: "Edited before finalization" } };
+      return route.fulfill({ status: 409, json: { code: "c767_draft_conflict", data: { current: server } } });
+    }
+    return route.fulfill({ json: {
+      id: 316, status: "publish", bookingSaved: true, revision: server.revision + 1, clientDraftId: server.clientDraftId,
+    } });
+  });
+  await finishMemberDetails(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const submit = page.getByRole("button", { name: /^Submit Listing\b/ });
+  await submit.click();
+  await expect(page.getByText("Edited before finalization").first()).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Listing published" })).toBeVisible();
+  expect({ finalAttempts, duplicateCreates }).toEqual({ finalAttempts: 2, duplicateCreates: 0 });
+});
+
+test("the text fallback warns about missing photo bytes and preserves form details on reload", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+  await startMemberDraft(page);
+  await disableDraftSync(page);
+  await finishMemberDetails(page);
+  const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
+  await photo.locator('input[type="file"]').setInputFiles({
+    name: "profile.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
+  });
+  await expect(page.getByText(/^Photos could not be saved/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^Some new photos could not be saved/)).toBeVisible();
+  await page.getByRole("button", { name: "Continue and reselect missing photos" }).click();
+  await expect(page.locator("#contactEmail")).toHaveValue(owner.email);
+});
+
+test("one tab protects the offline recovery copy, then releases it to the waiting editor", async ({ page, context }) => {
+  await startMemberDraft(page);
+  await disableDraftSync(page);
+  await expect(page.getByText(/Account synchronization failed/)).toBeVisible();
+  const waiting = await context.newPage();
+  await signInFixture(waiting);
+  await disableDraftSync(waiting);
+  await openRoute(waiting, page.url(), /This draft is open in another tab/);
+  await page.locator("#businessName").fill("Updated before closing");
+  await expect(page.getByText(/Draft saved on this device|Saved on this device/)).toBeVisible();
+  await page.close();
+  await expect(waiting.locator("#businessName")).toHaveValue("Updated before closing");
+});
+
+test("a lost upload acknowledgement recovers the same batch without resending photos", async ({ page }) => {
+  let server;
+  let uploads = 0;
+  const photoUrl = "https://cms.example.test/profile.png";
+  await startMemberDraft(page, {
+    "GET /connect767/v1/listings/draft": () => ({ draft: server || null }),
+    "POST /connect767/v1/listings/draft": (request) => {
+      server = acceptedDraft(request.postDataJSON());
+      return server;
+    },
+    "POST /connect767/v1/listings/316/resume": () => server,
+  });
+  await page.route(mockCmsUrl + draftPath, async (route) => {
+    const request = route.request();
+    const contentType = request.headers()["content-type"] || "";
+    if (!contentType.startsWith("multipart/form-data")) return route.fallback();
+    uploads++;
+    const parts = await new Request(request.url(), {
+      method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+    }).formData();
+    expect(parts.get("logo")?.name).toBe("profile.png");
+    server = acceptedDraft({
+      ...Object.fromEntries(parts), step: Number(parts.get("step")),
+      form: { ...JSON.parse(parts.get("form")), logoPreview: photoUrl },
+    });
+    return route.abort("failed");
+  });
+  await finishMemberDetails(page);
+  const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
+  await photo.locator('input[type="file"]').setInputFiles({
+    name: "profile.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
+  });
+  await expect(page.getByText(/Photos pending upload/)).toBeVisible();
+  expect(uploads).toBe(0);
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page.getByText(syncFailureNotice)).toBeVisible();
+  await page.getByRole("link", { name: "Resume My Listing" }).click();
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  await expect(photo.getByAltText("Position preview")).toHaveAttribute("src", photoUrl);
+  expect(uploads).toBe(1);
+});
+
+test("intentional guest sign-in transfers only the selected draft to the owner", async ({ page }) => {
+  await mockCms(page, {
+    "POST /connect767/v1/marketing/events": { recorded: true },
+  });
+  await openRoute(page, mockCmsUrl + "/listings/submit?tier=free", /Create your listing/i);
+  await page.locator("#accountName").fill("Guest name");
+  await page.locator("#accountEmail").fill(owner.email);
+  await page.locator("#accountPassword").fill("placeholder-draft-123");
+  await page.locator("#accountConfirmPassword").fill("placeholder-draft-123");
+  await page.locator("#accountTerms").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.locator("#businessName").fill("Guest studio");
+  await expect(page.getByText(/Draft saved on this device/)).toBeVisible();
+  const draftUrl = page.url();
+  await signInFixture(page, {
+    "GET /connect767/v1/listings/draft": { draft: null },
+    "POST /connect767/v1/listings/draft": (request) => acceptedDraft(request.postDataJSON()),
+  });
+  await page.goto(draftUrl);
+  await expect(page.locator("#businessName")).toHaveValue("Guest studio");
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.removeItem("c767_auth_token");
+    localStorage.removeItem("c767_auth_user");
+    window.dispatchEvent(new CustomEvent("c767-auth-changed"));
+  });
+  await expect(page.getByText("Sign in to resume your listing")).toBeVisible();
+  await expect(page.locator("#businessName")).toHaveCount(0);
+});
+
+test("a resumed photo removal is explicit, preserves the gallery and survives the next account resume", async ({ page }) => {
+  const cover = "https://media.example.test/cover.png";
+  const gallery = ["https://media.example.test/b.png", "https://media.example.test/a.png"];
+  let server = {
+    id: 316, status: "draft", stage: "details", revision: 8, step: 3, clientDraftId: "a".repeat(32),
+    form: {
+      businessName: "Profile with photos", description: "Existing profile", category: "catering", tier: "free",
+      email: owner.email, location: "Roseau, Dominica", yearsExperience: "3", priceTier: "$",
+      logoPreview: "https://media.example.test/logo.png", photoPreview: cover,
+      coverPosition: "center", coverZoom: 1.2, coverFit: "contain", galleryPreviews: gallery,
+      galleryAltByUrl: { [gallery[0]]: "First", [gallery[1]]: "Second" },
+    },
+  };
+  let manifest;
+  await signInFixture(page, {
+    "POST /connect767/v1/listings/316/resume": () => server,
+    "POST /connect767/v1/listings/draft": async (request) => {
+      const contentType = request.headers()["content-type"];
+      if (contentType.startsWith("multipart/form-data")) {
+        const parts = await new Request(request.url(), {
+          method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+        }).formData();
+        manifest = JSON.parse(parts.get("media"));
+        server = acceptedDraft({
+          ...Object.fromEntries(parts), step: 3, form: { ...server.form, logoPreview: "" },
+        });
+      } else {
+        const snapshot = request.postDataJSON();
+        expect(snapshot.form).not.toHaveProperty("logoPreview");
+        server = acceptedDraft({ ...snapshot, form: { ...server.form, ...snapshot.form } });
+      }
+      return server;
+    },
+  });
+  const url = mockCmsUrl + "/listings/submit?savedDraft=316";
+  await openRoute(page, url, /Help customers connect/);
+  await page.getByRole("button", { name: "Remove profile photo" }).click();
+  await expect(page.getByText(/Photos pending upload/)).toBeVisible();
+  expect(server.form.logoPreview).toContain("logo.png");
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+  expect(manifest).toEqual({
+    logo: "remove", coverPhoto: "keep",
+    gallery: [{ url: gallery[0], alt: "First" }, { url: gallery[1], alt: "Second" }],
+  });
+  await openRoute(page, url, /Help customers connect/);
+  await expect(page.getByRole("button", { name: "Remove profile photo" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove cover photo" })).toBeVisible();
+  await expect(page.getByAltText("Gallery upload 1")).toHaveAttribute("src", gallery[0]);
+  await expect(page.getByAltText("Gallery upload 2")).toHaveAttribute("src", gallery[1]);
+});
+
+test("Classified preserves bookings and storefront selection and opens payment only after one final submission", async ({ page }) => {
+  let server;
+  const final = [];
+  const events = [];
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => {
+      const snapshot = request.postDataJSON();
+      expect(JSON.stringify(snapshot)).not.toContain("private-wallet@example.test");
+      expect(snapshot.form).not.toHaveProperty("bookingPayoutMethod");
+      events.push("draft");
+      server = acceptedDraft(snapshot);
+      return server;
+    },
+    "POST /connect767/v1/listings/316": async (request) => {
+      const parts = await new Request(request.url(), {
+        method: "POST", headers: { "content-type": request.headers()["content-type"] }, body: request.postDataBuffer(),
+      }).formData();
+      events.push("final");
+      final.push({ ...Object.fromEntries(parts), bookingSettings: JSON.parse(parts.get("bookingSettings")) });
+      return { id: 316, status: "draft", revision: server.revision + 1, clientDraftId: server.clientDraftId, bookingSaved: true };
+    },
+    "GET /connect767/v1/checkout/config": () => {
+      events.push("checkout");
+      return { stripeEnabled: true, paypalEnabled: false };
+    },
+  });
+  await finishMemberDetails(page);
+  await page.getByRole("checkbox", { name: /Sell products from this listing/ }).check();
+  await page.getByRole("checkbox", { name: /Accept bookings and appointments/ }).check();
+  await page.getByRole("radio", { name: /Digital payment/ }).check();
+  await page.locator("#bookingPayoutDigitalProvider").selectOption("PayPal");
+  await page.locator("#bookingPayoutDigitalAccount").fill("private-wallet@example.test");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Select Classified" }).click();
+  const submit = page.getByRole("button", { name: "Save listing & add product" });
+  await submit.evaluate((button) => { button.click(); button.click(); });
+  await expect(page.getByRole("heading", { name: /pay for Classified/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pay $40 with card" })).toBeVisible();
+  expect(final).toHaveLength(1);
+  expect(final[0]).toMatchObject({
+    tier: "classified", sellProducts: "1", completeDraft: "1", baseRevision: String(server.revision),
+    bookingSettings: { enabled: 1, bookingPayoutMethod: "digital", bookingPayoutDigitalAccount: "private-wallet@example.test" },
+  });
+  expect(events.slice(-3)).toEqual(["draft", "final", "checkout"]);
 });

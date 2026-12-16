@@ -161,6 +161,19 @@ describe("wpClient/customClient request building", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("does not clear a replacement session when a delayed draft request returns 401", async () => {
+    let respond;
+    vi.stubGlobal("fetch", () => new Promise((resolve) => { respond = resolve; }));
+    setStoredToken("old-session");
+    const old = customClient.post("/listings/draft", {});
+    setStoredToken("new-session");
+    setStoredUser({ id: 22 });
+    respond(jsonResponse({ code: "c767_expired_token" }, false, 401));
+    await expect(old).rejects.toMatchObject({ status: 401 });
+    expect(getStoredUser()).toEqual({ id: 22 });
+    expect(getStoredToken()).toBe("new-session");
+  });
+
   it("clears a stale local session when an authenticated request returns 401", async () => {
     setStoredToken("expired-token");
     setStoredUser({ id: 1, email: "owner@example.com" });

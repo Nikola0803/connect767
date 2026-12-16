@@ -57,7 +57,13 @@ export default defineConfig(({ mode }) => ({
       output: {
         codeSplitting: {
           // Compress startup modules together while keeping route imports lazy.
-          groups: [{ name: 'app-shell', tags: ['$initial'] }],
+          // Keep shared wizard controls and account routes compressed together
+          // without eagerly loading the listing editor on public pages.
+          groups: [
+            { name: 'app-shell', tags: ['$initial'] },
+            { name: 'ui', test: /[\\/](Button|FormField|DemoModeNotice|States|useAsync|TierBadge|DefaultListingCover)\.jsx?$/ },
+            { name: 'account', test: /((Auth|ForgotPassword|ResetPassword)Page|AuthLayout)\.jsx/ },
+          ],
         },
       },
     },
