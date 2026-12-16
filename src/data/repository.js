@@ -458,7 +458,7 @@ export async function getListings({ search = "" } = {}) {
         wp = await wpClient.get("/listing", {
           per_page: 100,
           page,
-          _fields: "id,slug,date_gmt,title,content,acf,meta.cover_position,meta.cover_zoom,meta.cover_fit,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
+          _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
           status: "publish",
           search: search.trim() || undefined,
         }, { cache: "no-cache" });

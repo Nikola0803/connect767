@@ -1,160 +1,216 @@
-import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import PositionPicker from "./PositionPicker";
 
-function Editor({ position = "center", zoom = 1, shape = "cover" }) {
-  const [crop, setCrop] = useState(position);
-  const [scale, setScale] = useState(zoom);
-  return (
-    <PositionPicker
-      src="/photo.jpg"
-      shape={shape}
-      position={crop}
-      zoom={scale}
-      onPositionChange={setCrop}
-      onZoomChange={setScale}
-    />
-  );
-}
+describe("PositionPicker cover controls", () => {
+  it("shows the full-image mode and exposes a clear reposition icon control", () => {
+    render(
+      <PositionPicker
+        src="https://example.com/cover.jpg"
+        shape="cover"
+        position="center"
+        zoom={1}
+        fit="contain"
+        onPositionChange={vi.fn()}
+        onZoomChange={vi.fn()}
+        onFitChange={vi.fn()}
+      />,
+    );
 
-function renderEditor(width, height, props) {
-  render(<Editor {...props} />);
-  const image = screen.getByRole("img", { name: props?.shape === "logo" ? "Position preview" : "Cover photo" });
-  const frame = screen.getByRole("group", { name: /Photo position/ });
-  const slider = screen.getByRole("slider", { name: "Photo zoom" });
-  Object.defineProperties(image, {
-    naturalWidth: { value: width },
-    naturalHeight: { value: height },
-  });
-  fireEvent.load(image);
-  frame.getBoundingClientRect = () => props?.shape === "logo"
-    ? { width: 128, height: 128 }
-    : { width: 400, height: 300 };
-  return { image, frame, slider };
-}
-
-describe("PositionPicker", () => {
-  it.each([[1672, 941], [1600, 1200], [800, 1600]])(
-    "shows one draggable, full-bleed 4:3 cover for a %i × %i photo",
-    (width, height) => {
-      const { image, frame, slider } = renderEditor(width, height, { position: "22% 65%", zoom: 1.35 });
-
-      expect(frame).toHaveClass("touch-none", "aspect-[4/3]", "w-full", "overflow-hidden");
-      expect(frame.querySelectorAll("img")).toHaveLength(1);
-      expect(image).toHaveClass("object-cover");
-      expect(image).toHaveAttribute("draggable", "false");
-      expect(image).toHaveAttribute("loading", "eager");
-      expect(image).toHaveStyle({ objectPosition: "22% 65%", transformOrigin: "22% 65%", transform: "scale(1.35)" });
-      expect(screen.queryByRole("button", { name: /smart|fit full image/i })).not.toBeInTheDocument();
-      expect(slider).toBeEnabled();
-    },
-  );
-
-  it("pans a wide cover horizontally at 1× and leaves its vertical anchor intact", () => {
-    const { frame, image, slider } = renderEditor(2000, 1000, { position: "50% 28%" });
-    fireEvent.mouseDown(frame, { clientX: 100, clientY: 100 });
-    fireEvent.mouseMove(window, { clientX: 140, clientY: 115 });
-    expect(image).toHaveStyle({ objectPosition: "30% 28%" });
-
-    fireEvent.mouseMove(window, { clientX: -300, clientY: 135 });
-    fireEvent.mouseUp(window);
-    fireEvent.mouseMove(window, { clientX: 100, clientY: 100 });
-    expect(image).toHaveStyle({ objectPosition: "100% 28%" });
-    expect(slider).toHaveValue("1");
+    expect(screen.getByRole("button", { name: "Fit full image" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reposition" })).toBeInTheDocument();
+    expect(screen.getByText(/entire photo is visible/i)).toBeInTheDocument();
+    expect(screen.getByRole("slider")).toBeDisabled();
+    expect(screen.queryByText("Drag photo to reposition")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Position preview").parentElement).toHaveClass("touch-auto", "aspect-[4/3]");
   });
 
-  it("pans a portrait cover vertically with touch and stops on cancellation", () => {
-    const { frame, image, slider } = renderEditor(800, 1600);
-    fireEvent.touchStart(frame, { touches: [{ clientX: 120, clientY: 150 }] });
-    fireEvent.touchMove(window, { touches: [{ clientX: 110, clientY: 50 }] });
-    fireEvent.touchCancel(window);
-    fireEvent.touchMove(window, { touches: [{ clientX: 100, clientY: 100 }] });
+  it.each([
+    [1672, 941, "object-contain", true],
+    [1600, 1200, "object-cover", false],
+  ])("matches Smart directory framing for a %i × %i cover", (width, height, objectFit, hasBackdrop) => {
+    render(
+      <PositionPicker src="/cover.png" fit="smart" onFitChange={vi.fn()} onPositionChange={vi.fn()} onZoomChange={vi.fn()} />,
+    );
 
-    expect(image).toHaveStyle({ objectPosition: "50% 70%" });
-    expect(slider).toHaveValue("1");
+    const image = screen.getByAltText("Position preview");
+    Object.defineProperties(image, {
+      naturalWidth: { value: width },
+      naturalHeight: { value: height },
+    });
+    fireEvent.load(image);
+
+    expect(image).toHaveClass(objectFit);
+    expect(Boolean(screen.queryByText(/soft background/i))).toBe(hasBackdrop);
+    expect(Boolean(image.parentElement.querySelector('img[aria-hidden="true"]'))).toBe(hasBackdrop);
   });
 
-  it("uses the current preview size for each drag after a resize", () => {
-    const { frame, image } = renderEditor(2000, 1000);
-    fireEvent.mouseDown(frame, { clientX: 100, clientY: 100 });
-    fireEvent.mouseMove(window, { clientX: 140, clientY: 100 });
-    fireEvent.mouseUp(window);
-    expect(image).toHaveStyle({ objectPosition: "30% 50%" });
-
-    frame.getBoundingClientRect = () => ({ width: 200, height: 150 });
-    fireEvent.mouseDown(frame, { clientX: 100, clientY: 100 });
-    fireEvent.mouseMove(window, { clientX: 80, clientY: 100 });
-    fireEvent.mouseUp(window);
-    expect(image).toHaveStyle({ objectPosition: "50% 50%" });
+  it("lets keyboard users reposition a draggable photo and preserves the stored percentage format", () => {
+    const onPositionChange = vi.fn();
+    const onZoomChange = vi.fn();
+    render(<PositionPicker src="/cover.jpg" position="center" zoom={1} onPositionChange={onPositionChange} onZoomChange={onZoomChange} />);
+    const frame = screen.getByRole("group", { name: /photo position/i });
+    expect(frame).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(frame, { key: "ArrowRight" });
+    expect(onZoomChange).toHaveBeenCalledWith(1.1);
+    expect(onPositionChange).toHaveBeenCalledWith("45% 50%");
   });
 
-  it("keeps the drag handle usable for a square cover without forcing zoom", () => {
-    const { image, slider } = renderEditor(1000, 1000);
+  it("switches to reposition mode when requested", () => {
+    const onFitChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/cover.jpg"
+        shape="cover"
+        position="center"
+        zoom={1}
+        fit="contain"
+        onPositionChange={vi.fn()}
+        onZoomChange={vi.fn()}
+        onFitChange={onFitChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reposition" }));
+    expect(onFitChange).toHaveBeenCalledWith("cover");
+  });
+
+  it("activates repositioning from the photo toolbar", () => {
+    const onFitChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/cover.jpg"
+        shape="cover"
+        position="center"
+        zoom={1}
+        fit="contain"
+        onPositionChange={vi.fn()}
+        onZoomChange={vi.fn()}
+        onFitChange={onFitChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reposition photo" }));
+    expect(onFitChange).toHaveBeenCalledWith("cover");
+  });
+
+  it("uses the reposition icon as a working drag handle", () => {
+    const onFitChange = vi.fn();
+    const onPositionChange = vi.fn();
+    const onZoomChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/cover.jpg"
+        shape="cover"
+        position="center"
+        zoom={1}
+        fit="contain"
+        onPositionChange={onPositionChange}
+        onZoomChange={onZoomChange}
+        onFitChange={onFitChange}
+      />,
+    );
+
     const handle = screen.getByRole("button", { name: "Reposition photo" });
+    expect(handle.parentElement).not.toHaveClass("absolute");
+    expect(handle.parentElement).toHaveClass("mt-3");
     fireEvent.mouseDown(handle, { clientX: 100, clientY: 100 });
+    fireEvent.mouseMove(window, { clientX: 115, clientY: 108 });
+    fireEvent.mouseUp(window);
+
+    expect(onFitChange).toHaveBeenCalledWith("cover");
+    expect(onZoomChange).toHaveBeenCalledWith(1.1);
+    expect(onPositionChange).toHaveBeenCalled();
+  });
+
+  it("moves a square cover image vertically from the reposition handle", () => {
+    const onPositionChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/square-logo.jpg"
+        shape="cover"
+        position="center"
+        zoom={1}
+        fit="cover"
+        onPositionChange={onPositionChange}
+        onZoomChange={vi.fn()}
+        onFitChange={vi.fn()}
+      />,
+    );
+
+    const image = screen.getByAltText("Position preview");
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1000 },
+      naturalHeight: { value: 1000 },
+    });
+    fireEvent.load(image);
+    image.parentElement.getBoundingClientRect = () => ({
+      width: 400,
+      height: 300,
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Reposition photo" }), {
+      clientX: 100,
+      clientY: 100,
+    });
     fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
     fireEvent.mouseUp(window);
 
-    expect(image).toHaveStyle({ objectPosition: "50% 10%" });
-    expect(slider).toHaveValue("1");
+    expect(onPositionChange).toHaveBeenLastCalledWith("50% 21%");
   });
 
-  it("uses arrow keys on the movable axis without changing zoom", () => {
-    const { frame, image, slider } = renderEditor(1200, 2000);
-    expect(frame).toHaveAttribute("tabindex", "0");
-    fireEvent.click(screen.getByRole("button", { name: "Reposition photo" }));
-    expect(frame).toHaveFocus();
-    fireEvent.keyDown(frame, { key: "ArrowRight" });
-    fireEvent.keyDown(frame, { key: "ArrowUp" });
+  it("shows the same working reposition and zoom toolbar on profile photos", () => {
+    const onPositionChange = vi.fn();
+    const onZoomChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/profile.jpg"
+        shape="logo"
+        position="center"
+        zoom={1.2}
+        onPositionChange={onPositionChange}
+        onZoomChange={onZoomChange}
+      />,
+    );
 
-    expect(image).toHaveStyle({ objectPosition: "50% 55%" });
-    expect(slider).toHaveValue("1");
-  });
-
-  it("allows an exact 4:3 photo to move on both axes and leaves a tap unchanged", () => {
-    const { frame, image, slider } = renderEditor(1600, 1200);
-    fireEvent.mouseDown(frame, { clientX: 100, clientY: 100 });
-    fireEvent.mouseUp(window);
-    expect(slider).toHaveValue("1");
-
-    fireEvent.mouseDown(frame, { clientX: 100, clientY: 100 });
-    fireEvent.mouseMove(window, { clientX: 110, clientY: 97 });
-    fireEvent.mouseUp(window);
-    expect(slider).toHaveValue("1.1");
-    expect(image).toHaveStyle({ objectPosition: "25% 60%", transformOrigin: "25% 60%" });
-
-    fireEvent.click(screen.getByRole("button", { name: "Reset position" }));
-    expect(image).toHaveStyle({ objectPosition: "50% 50%" });
-    expect(slider).toHaveValue("1");
-    fireEvent.keyDown(frame, { key: "ArrowRight" });
-    expect(image).toHaveStyle({ objectPosition: "45% 50%", transform: "scale(1.1)" });
-  });
-
-  it("uses the same zoom for the buttons, slider and two-axis crop", () => {
-    const { frame, image, slider } = renderEditor(2000, 1000);
-    const zoomOut = screen.getByRole("button", { name: "Zoom out" });
-    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
-    expect(zoomOut).toBeDisabled();
-    fireEvent.click(zoomIn);
-    expect(slider).toHaveValue("1.1");
-    fireEvent.change(slider, { target: { value: "2.5" } });
-    expect(zoomIn).toBeDisabled();
-    fireEvent.click(zoomOut);
-    fireEvent.keyDown(frame, { key: "ArrowDown" });
-    expect(image).toHaveStyle({ objectPosition: "50% 45%", transform: "scale(2.4)" });
-  });
-
-  it("retains the round profile photo and its drag and zoom controls", () => {
-    const { frame, image, slider } = renderEditor(600, 600, { shape: "logo", zoom: 1.2 });
-    expect(frame).toHaveClass("rounded-full");
-    expect(frame).not.toHaveClass("aspect-[4/3]");
     const handle = screen.getByRole("button", { name: "Reposition photo" });
+    expect(handle.parentElement).not.toHaveClass("absolute");
+    expect(handle.parentElement).toHaveClass("mt-3");
     fireEvent.mouseDown(handle, { clientX: 100, clientY: 100 });
     fireEvent.mouseMove(window, { clientX: 112, clientY: 105 });
     fireEvent.mouseUp(window);
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(image).toHaveStyle({ objectPosition: "3% 30%", transform: "scale(1.3)" });
-    expect(slider).toHaveValue("1.3");
+
+    expect(onPositionChange).toHaveBeenCalled();
+    expect(onZoomChange).toHaveBeenCalledWith(1.3);
+  });
+
+  it("changes zoom from the photo toolbar icons", () => {
+    const onZoomChange = vi.fn();
+    render(
+      <PositionPicker
+        src="https://example.com/cover.jpg"
+        shape="cover"
+        position="center"
+        zoom={1.2}
+        fit="cover"
+        onPositionChange={vi.fn()}
+        onZoomChange={onZoomChange}
+        onFitChange={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(onZoomChange).toHaveBeenLastCalledWith(1.3);
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(onZoomChange).toHaveBeenLastCalledWith(1.1);
   });
 });

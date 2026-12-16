@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
-import { listingCoverSource } from "../lib/listingCover";
 import { getListingBySlug, getListings } from "../data/repository";
 import { Spinner, ErrorState } from "../components/ui/States";
 import ListingProfile from "../components/ListingProfile";
@@ -32,10 +31,7 @@ export default function ListingDetailPage() {
       type: "listing",
       slug: listing.slug || slug,
       title: listing.title,
-      image: listingCoverSource(listing),
-      coverPhotoSrcSet: listing.coverPhotoSrcSet,
-      coverPhotoWidth: listing.coverPhotoWidth,
-      coverPhotoHeight: listing.coverPhotoHeight,
+      image: listing.image || listing.coverPhoto || listing.gallery?.[0]?.src || "",
       coverFit: listing.coverFit || "smart",
       coverPosition: listing.coverPosition || "center",
       coverZoom: listing.coverZoom || 1,
@@ -112,13 +108,7 @@ export default function ListingDetailPage() {
     tags: [],
     amenities: genericAmenities,
     hours: genericHours,
-    coverPhoto: listingCoverSource(summary),
-    coverPhotoSrcSet: summary.coverPhotoSrcSet,
-    coverPhotoWidth: summary.coverPhotoWidth,
-    coverPhotoHeight: summary.coverPhotoHeight,
-    coverPosition: summary.coverPosition,
-    coverZoom: summary.coverZoom,
-    gallery: [],
+    gallery: [{ alt: summary.title, src: summary.image }],
     reviews: [],
     contact: null,
     mapEmbedUrl: null,

@@ -34,14 +34,12 @@ describe("recently viewed listing covers", () => {
     expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/new-cover.jpg");
   });
 
-  it("uses the same 4:3 directory crop for recently viewed listings", () => {
+  it("uses a compact directory card with a full, contained cover for recently viewed listings", () => {
     rememberRecentlyViewed({
       type: "listing",
       slug: "island-bookkeeper",
       title: "Island Bookkeeper",
       image: "/bookkeeper.jpg",
-      coverPosition: "66% 25%",
-      coverZoom: 1.3,
       badge: "Classified",
       categorySlug: "services",
       industryLabel: "Accounting",
@@ -60,10 +58,13 @@ describe("recently viewed listing covers", () => {
     expect(screen.getByText("Roseau, Dominica")).toBeVisible();
     expect(screen.queryByText("Bookkeeping and accounting support for growing businesses.")).not.toBeInTheDocument();
     expect(screen.getByText("View profile")).toBeVisible();
+    const initialCover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    Object.defineProperty(initialCover, "naturalWidth", { configurable: true, value: 1600 });
+    Object.defineProperty(initialCover, "naturalHeight", { configurable: true, value: 900 });
+    fireEvent.load(initialCover);
     const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
-    expect(cover).toHaveClass("listing-cover-media", "object-cover");
-    expect(cover.parentElement).toHaveClass("aspect-[4/3]");
-    expect(cover).toHaveStyle({ objectPosition: "66% 25%", transform: "scale(1.3)" });
+    expect(cover).toHaveClass("listing-cover-media", "object-contain");
+    expect(cover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
     expect(cover.closest(".m-2")).toHaveClass("mb-0", "rounded-[1.15rem]");
     expect(screen.getByTestId("recent-listing-card")).toBeVisible();
   });

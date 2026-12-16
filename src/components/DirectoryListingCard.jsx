@@ -3,7 +3,8 @@ import TierBadge from "./ui/TierBadge";
 import { directoryCategories } from "../data/directory";
 import { findIndustry } from "../data/industries";
 import { isRentalBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
-import ListingCover from "./ui/ListingCover";
+import ListingCardCover from "./ui/ListingCardCover";
+import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 import { formatUsdCents } from "../lib/currency";
 import ProfileNetworkActions from "./network/ProfileNetworkActions";
 
@@ -173,13 +174,19 @@ function ListingHighlights({ listing }) {
 
 function Cover({ listing, view = "grid" }) {
   const listView = view === "list";
+  const recentView = view === "recent";
+  const frameSize = listView ? "h-52 sm:h-full" : recentView ? "aspect-[16/9]" : DIRECTORY_COVER_FRAME;
+
   return (
-    <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64 sm:self-center" : "m-2 mb-0"}`}>
-      <ListingCover
-        listing={listing}
-        alt={`${listing.title} — ${industryLabel(listing)}`}
-        sizes={listView ? "(min-width: 640px) 256px, 100vw" : "(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"}
-      />
+    <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64" : "m-2 mb-0"}`}>
+      <div className={`relative w-full overflow-hidden bg-background-100 ${frameSize}`}>
+        <ListingCardCover
+          listing={listing}
+          alt={`${listing.title} — ${industryLabel(listing)}`}
+          sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
+          fullImage={recentView}
+        />
+      </div>
       <TierBadge tier={listing.badge} featured={listing.isFeatured} className="absolute left-3 top-3 z-20 shadow-[0_8px_22px_rgba(0,0,0,0.18)]" />
     </div>
   );
@@ -202,7 +209,7 @@ export default function DirectoryListingCard({
         className={`content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
       >
         <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
-          <Cover listing={listing} />
+          <Cover listing={listing} view="recent" />
           <div className="flex min-w-0 flex-1 flex-col p-3">
             <ListingIdentity listing={listing} recent />
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
@@ -222,7 +229,7 @@ export default function DirectoryListingCard({
 
   if (view === "list") {
     return (
-      <article className={`@container group relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
+      <article className={`content-auto-card @container group relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
         <div className="flex flex-col sm:flex-row">
           <Cover listing={listing} view="list" />
           <div className="flex min-w-0 flex-1 flex-col p-5">
