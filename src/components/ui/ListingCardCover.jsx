@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { DIRECTORY_COVER_RATIO, imageCropStyle, resolveSmartImageFit } from "../../lib/imagePosition";
 import DefaultListingCover from "./DefaultListingCover";
 
 export function ListingCoverBackdrop({ src, srcSet, sizes }) {
@@ -17,51 +16,45 @@ export function ListingCoverBackdrop({ src, srcSet, sizes }) {
   );
 }
 
-export default function ListingCardCover({ listing, alt = listing.title, sizes, fullImage = false }) {
+export default function ListingCardCover({ listing, alt = listing.title, sizes, withBackdrop = false }) {
   const src = listing.image || listing.coverPhoto || listing.gallery?.[0]?.src;
   if (!src) return <DefaultListingCover title={listing.title} compact />;
 
   // A replacement photo must start with its own dimensions and loading state.
-  return <CardPhoto key={src} src={src} listing={listing} alt={alt} sizes={sizes} fullImage={fullImage} />;
+  return <CardPhoto key={src} src={src} listing={listing} alt={alt} sizes={sizes} withBackdrop={withBackdrop} />;
 }
 
-function CardPhoto({ src, listing, alt, sizes, fullImage }) {
+function CardPhoto({ src, listing, alt, sizes, withBackdrop }) {
   const [failed, setFailed] = useState(false);
-  const originalRatio = listing.coverPhotoHeight ? listing.coverPhotoWidth / listing.coverPhotoHeight : null;
-  const [ratio, setRatio] = useState(originalRatio);
+  const [useOriginal, setUseOriginal] = useState(false);
   if (failed) return <DefaultListingCover title={listing.title} compact />;
 
-  function measurePhoto({ currentTarget: { naturalWidth, naturalHeight } }) {
-    // Browsers round responsive image dimensions to whole CSS pixels. Prefer
-    // the original ratio when rounding alone could change the Smart crop.
-    const matchesOriginal = originalRatio && Math.abs(naturalHeight * originalRatio - naturalWidth) <= 2;
-    setRatio(matchesOriginal ? originalRatio : naturalWidth / naturalHeight);
+  // Keep the whole upload visible on cards. Cropping and zoom belong to the profile.
+  const srcSet = useOriginal ? undefined : listing.coverPhotoSrcSet || undefined;
+  function checkRendition({ currentTarget: { naturalWidth, naturalHeight } }) {
+    if (!srcSet || !listing.coverPhotoWidth || !listing.coverPhotoHeight) return;
+    const ratio = listing.coverPhotoWidth / listing.coverPhotoHeight;
+    // Allow for rounding when the browser reports density-adjusted dimensions.
+    if (Math.abs(naturalWidth - naturalHeight * ratio) > 1 + ratio) setUseOriginal(true);
   }
 
-  const fit = fullImage ? "contain" : resolveSmartImageFit(listing.coverFit, ratio, DIRECTORY_COVER_RATIO);
-  const contained = fit === "contain";
-  const srcSet = listing.coverPhotoSrcSet || undefined;
   return (
     <>
-      {contained && <ListingCoverBackdrop src={src} srcSet={srcSet} sizes={sizes} />}
+      {withBackdrop && <ListingCoverBackdrop src={src} srcSet={srcSet} sizes={sizes} />}
       <img
         loading="lazy"
         decoding="async"
         alt={alt}
-        title={contained ? alt : `${alt}. Open the profile to view the original image.`}
-        className={`listing-cover-media absolute inset-0 w-full ${contained ? "z-[1] object-contain" : "object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"}`}
+        title={alt}
+        className="listing-cover-media absolute inset-0 w-full object-contain object-center"
         src={src}
         srcSet={srcSet}
         sizes={sizes}
         width={listing.coverPhotoWidth || undefined}
         height={listing.coverPhotoHeight || undefined}
-        style={imageCropStyle(listing.coverPosition, listing.coverZoom, fit)}
-        onLoad={measurePhoto}
-        onError={() => setFailed(true)}
+        onLoad={checkRendition}
+        onError={() => srcSet ? setUseOriginal(true) : setFailed(true)}
       />
-      {!contained && (
-        <div className="absolute inset-0 z-10 bg-gradient-to-t from-foreground-950/40 via-transparent to-foreground-950/5 pointer-events-none" />
-      )}
     </>
   );
 }
