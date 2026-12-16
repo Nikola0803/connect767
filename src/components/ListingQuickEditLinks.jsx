@@ -30,18 +30,17 @@ export function ListingQuickEditNotice({ className = "" }) {
   );
 }
 
-export default function ListingQuickEditLinks({ slug }) {
+export default function ListingQuickEditLinks({ listing, fromSeller, mobile = false }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+    <div role="group" aria-label={`Quick edits for ${listing.title}`} className="my-1 border-y border-background-200/70 py-1">
+      <p className="truncate px-4 py-1 text-xs font-semibold text-foreground-600" title={listing.title}>
+        Quick edits · {listing.title}
+      </p>
       {listingQuickEditActions.map(({ section, title, icon }) => (
         <Link
           key={section}
-          to={listingQuickEditPath(slug, section)}
-          className={`inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 ${
-            section === "photos"
-              ? "bg-primary-600 text-background-50 hover:bg-primary-700"
-              : "border border-background-300 bg-background-50 text-foreground-800 hover:border-primary-400 hover:bg-primary-50"
-          }`}
+          to={listingQuickEditPath(listing.slug, section, fromSeller)}
+          className={`flex items-center gap-2 px-4 text-sm text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${mobile ? "min-h-11 rounded-md font-medium" : "py-2"}`}
         >
           <i className={icon} aria-hidden="true" />
           {title}

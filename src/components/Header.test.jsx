@@ -109,6 +109,51 @@ it("offers listing switching in both signed-in account menus", () => {
   }
 });
 
+it("shows quick edits for the selected owned listing in the desktop and mobile account menus", () => {
+  localStorage.setItem("c767_auth_token", "test-token");
+  localStorage.setItem("c767_auth_user", JSON.stringify({ email: "owner@example.test" }));
+  const network = {
+    available: true,
+    authenticated: true,
+    ready: true,
+    profiles: [
+      { id: 41, title: "Castle Studio", slug: "castle-studio" },
+      { id: 42, title: "Roseau Studio", slug: "roseau-studio" },
+    ],
+    actorId: 0,
+    enable: vi.fn(),
+  };
+  const renderHeader = (actorId, profiles = network.profiles) => (
+    <MemoryRouter initialEntries={["/dashboard"]}>
+      <CartProvider>
+        <NetworkContext.Provider value={{ ...network, actorId, profiles }}><Header /></NetworkContext.Provider>
+      </CartProvider>
+    </MemoryRouter>
+  );
+
+  try {
+    const { rerender } = render(renderHeader(0));
+    fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+    expect(screen.queryByRole("link", { name: "Edit photos" })).not.toBeInTheDocument();
+
+    rerender(renderHeader(42));
+    const desktop = screen.getByRole("group", { name: "Quick edits for Roseau Studio" });
+    expect(within(desktop).getByRole("link", { name: "Edit photos" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
+    expect(within(desktop).getByRole("link", { name: "Booking settings" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=bookings&from=seller");
+    fireEvent.keyDown(desktop, { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const mobile = within(screen.getByRole("navigation", { name: "Mobile menu" }));
+    expect(mobile.getByRole("link", { name: "Edit photos" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
+    expect(mobile.getByRole("link", { name: "Booking settings" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=bookings&from=seller");
+    rerender(renderHeader(0, []));
+    expect(mobile.queryByRole("link", { name: "Edit photos" })).not.toBeInTheDocument();
+    expect(mobile.queryByRole("link", { name: "Booking settings" })).not.toBeInTheDocument();
+  } finally {
+    localStorage.clear();
+  }
+});
+
 describe("AccountAvatar", () => {
   it("shows the signed-in user's saved profile photo with its crop", () => {
     render(

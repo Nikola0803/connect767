@@ -28,6 +28,7 @@ async function setup(page, routes, { signedIn = true, ownsListing = true } = {})
     "GET /connect767/v1/account/state": {},
     "GET /connect767/v1/account/orders": { orders: [], hasMore: false },
     "GET /connect767/v1/listings/mine": ownsListing ? [ownedListing] : [],
+    "GET /connect767/v1/network/identities": { profiles: ownsListing ? [ownedListing] : [] },
     [`GET /connect767/v1/listings/${listing.slug}/products`]: [],
     [`GET /connect767/v1/listings/${listing.slug}/storefront-settings`]: {},
     "GET /connect767/v1/bookings/mine": [],
@@ -35,7 +36,7 @@ async function setup(page, routes, { signedIn = true, ownsListing = true } = {})
   });
 }
 
-test("an owner edits the gallery from the public profile without saving other listing fields", async ({ page }) => {
+test("an owner edits the gallery from the mobile account menu without saving other listing fields", async ({ page }) => {
   const media = {
     logo: "", logoPosition: "center", logoZoom: 1,
     coverPhoto: "", coverPosition: "center", coverZoom: 1, coverFit: "smart",
@@ -60,7 +61,10 @@ test("an owner edits the gallery from the public profile without saving other li
   );
   await openRoute(page, mockCmsUrl + publicPath);
   await Promise.all(storefront);
-  await page.getByRole("link", { name: /Edit photos/i }).click();
+  await expect(page.getByRole("link", { name: /Edit photos/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const mobileMenu = page.getByRole("navigation", { name: "Mobile menu" });
+  await mobileMenu.getByRole("link", { name: /Edit photos/i }).click();
   await expect(page).toHaveURL(`${mockCmsUrl}${publicPath}/edit?quickEdit=photos`);
   await expect(page.getByRole("heading", { name: /Edit photos/i })).toBeVisible();
   await expect(page.getByRole("button", { name: /Continue/i })).toHaveCount(0);
@@ -136,13 +140,19 @@ test("a signed-in non-owner never gets the shortcuts or private settings from a 
     if (path === `/wp-json${mediaPath}` || path === `/wp-json${bookingPath}`) privateReads.push(path);
   });
   await setup(page, {}, { ownsListing: false });
-  const ownership = page.waitForResponse((response) => new URL(response.url()).pathname === "/wp-json/connect767/v1/listings/mine");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const identities = page.waitForResponse((response) => new URL(response.url()).pathname === "/wp-json/connect767/v1/network/identities");
   const storefront = ["products", "storefront-settings"].map((part) =>
     page.waitForResponse((response) => new URL(response.url()).pathname === `/wp-json/connect767/v1/listings/${listing.slug}/${part}`),
   );
   await openRoute(page, mockCmsUrl + publicPath);
-  await Promise.all([ownership, ...storefront]);
-  await expect(page.getByRole("link", { name: /Edit photos|Booking settings/i })).toHaveCount(0);
+  await Promise.all(storefront);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await identities;
+  const mobileMenu = page.getByRole("navigation", { name: "Mobile menu" });
+  await expect(mobileMenu).toBeVisible();
+  await expect(mobileMenu.getByText("Loading your profiles…")).toHaveCount(0);
+  await expect(mobileMenu.getByRole("link", { name: /Edit photos|Booking settings/i })).toHaveCount(0);
   await openRoute(page, `${mockCmsUrl}${publicPath}/edit?quickEdit=photos`);
   await expect(page.getByRole("button", { name: /Save photos/i })).toHaveCount(0);
   await expect(page.getByText(/(only|must be).*(owner|own)|do not own|don.t own|not.*your listing|permission/i).first()).toBeVisible();

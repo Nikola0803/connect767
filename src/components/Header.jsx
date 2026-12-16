@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Link, NavLink, matchPath, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useCart } from "../hooks/useCart";
 import BrandLogo from "./BrandLogo";
@@ -7,7 +7,9 @@ import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
 import { prefetchNavigation, prefetchNavigationChunks } from "../lib/navigationPrefetch";
 import StoreCountrySelector from "./StoreCountrySelector";
+import ListingQuickEditLinks from "./ListingQuickEditLinks";
 import { NetworkIdentityPicker } from "./network/NetworkProvider";
+import { NetworkContext } from "./network/useNetwork";
 
 export function AccountAvatar({
   email,
@@ -76,6 +78,12 @@ export default function Header({ showQuickNavigation = true }) {
     profilePhotoFallbackZoom,
     logout,
   } = useAuth();
+  const network = useContext(NetworkContext);
+  const ownedProfiles = network?.authenticated && network.ready ? network.profiles : [];
+  const viewedSlug = matchPath("/listings/:slug", pathname)?.params.slug;
+  const quickEditListing = ownedProfiles.find(({ id }) => Number(id) === Number(network?.actorId))
+    || ownedProfiles.find(({ slug }) => slug === viewedSlug)
+    || (ownedProfiles.length === 1 ? ownedProfiles[0] : null);
   const { count: cartCount, setIsOpen: setCartOpen } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -330,7 +338,7 @@ export default function Header({ showQuickNavigation = true }) {
                 <i className="ri-arrow-down-s-line" />
               </button>
               <div id="header-account-menu" hidden={!accountExpanded} onFocus={() => setAccountOpen(true)} className="absolute right-0 top-full pt-2">
-                <div className="w-60 rounded-lg border border-background-200/70 bg-background-50 shadow-lg py-1.5">
+                <div className="max-h-[calc(100dvh-6rem)] w-60 overflow-y-auto rounded-lg border border-background-200/70 bg-background-50 shadow-lg py-1.5">
                   {accountExpanded && <NetworkIdentityPicker inAccountMenu className="border-b border-background-200/70 px-4 pt-2 pb-3" />}
                   <Link
                     to="/dashboard"
@@ -339,6 +347,9 @@ export default function Header({ showQuickNavigation = true }) {
                     <i className="ri-dashboard-line" />
                     Dashboard
                   </Link>
+                  {accountExpanded && quickEditListing?.slug && (
+                    <ListingQuickEditLinks listing={quickEditListing} fromSeller={pathname === "/dashboard"} />
+                  )}
                   <Link
                     to="/my-bookings"
                     className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
@@ -492,6 +503,9 @@ export default function Header({ showQuickNavigation = true }) {
                   <i className="ri-dashboard-line" />
                   Dashboard
                 </Link>
+                {quickEditListing?.slug && (
+                  <ListingQuickEditLinks listing={quickEditListing} fromSeller={pathname === "/dashboard"} mobile />
+                )}
                 <Link
                   to="/my-bookings"
                   className="flex items-center gap-2 px-4 py-3 text-sm font-medium rounded-md text-foreground-800 hover:bg-background-100 cursor-pointer"

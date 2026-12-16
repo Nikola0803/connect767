@@ -14,7 +14,6 @@ import ShareMenu from "./ShareMenu";
 import { WriteReviewButton } from "./WriteReviewModal";
 import DefaultListingCover from "./ui/DefaultListingCover";
 import ListingProducts from "./ListingProducts";
-import ListingQuickEditLinks from "./ListingQuickEditLinks";
 import NetworkList from "./network/NetworkList";
 import ProfileNetworkActions from "./network/ProfileNetworkActions";
 import { NetworkContext } from "./network/useNetwork";
@@ -87,23 +86,6 @@ export function parseBusinessHours(entry) {
   return { day: text, time: "" };
 }
 
-function ListingQuickEditPanel({ slug }) {
-  return (
-    <section aria-label="Listing quick edits" className="rounded-2xl border border-primary-200 bg-primary-50/70 p-4 shadow-[0_12px_35px_rgba(29,65,45,0.07)] sm:p-5">
-      <div className="mb-3 flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-100 text-lg text-primary-800">
-          <i className="ri-pencil-fill" aria-hidden="true" />
-        </span>
-        <div>
-          <h2 className="font-heading text-lg font-semibold">Quick edits</h2>
-          <p className="mt-0.5 text-xs leading-relaxed text-foreground-600">Only you can see these shortcuts.</p>
-        </div>
-      </div>
-      <ListingQuickEditLinks slug={slug} />
-    </section>
-  );
-}
-
 const profileSections = [
   ["overview", "Overview"],
   ["services", "Services"],
@@ -112,7 +94,7 @@ const profileSections = [
 ];
 
 /** Shared presentation for the live listing profile and the listing form preview. */
-export default function ListingProfile({ data, isPreview = false, canQuickEdit = false }) {
+export default function ListingProfile({ data, isPreview = false }) {
   const [activeImage, setActiveImage] = useState(0);
   const [coverNaturalRatio, setCoverNaturalRatio] = useState(null);
   const [sectionRequest, setSectionRequest] = useState(null);
@@ -135,7 +117,6 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
   const uniqueGallery = dedupeListingGallery(data.gallery);
   const gallery = uniqueGallery.length > 0 ? uniqueGallery : [{ alt: data.title, src: "" }];
   const saved = !isPreview && isSaved(data.slug);
-  const showQuickEdit = !isPreview && canQuickEdit && data.slug;
   const sharePath = data.slug && `/listings/${encodeURIComponent(data.slug)}`;
   const shareUrl = sharePath && typeof window !== "undefined"
     ? new URL(sharePath, window.location.origin).href
@@ -267,9 +248,6 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
 
       <div className="w-full px-4 md:px-8 lg:px-12 py-8">
         <div className="max-w-7xl mx-auto lg:grid lg:grid-cols-3 lg:items-start lg:gap-x-8">
-          {showQuickEdit && (
-            <div className="mb-5 lg:hidden"><ListingQuickEditPanel slug={data.slug} /></div>
-          )}
           <div id="listing-gallery" className="max-w-5xl scroll-mt-28 lg:col-span-2 lg:col-start-1 lg:row-start-1">
             <section className="relative w-full overflow-hidden rounded-[1.75rem] border border-background-200/80 bg-background-100 shadow-[0_24px_70px_rgba(29,42,35,0.12)]">
             <div className="relative aspect-[16/9] w-full">
@@ -599,9 +577,6 @@ export default function ListingProfile({ data, isPreview = false, canQuickEdit =
 
             <div className="lg:col-start-3 lg:row-start-1 lg:row-span-[6]">
               <div className="sticky top-24 space-y-6">
-                {showQuickEdit && (
-                  <div className="hidden lg:block"><ListingQuickEditPanel slug={data.slug} /></div>
-                )}
                 <div className="rounded-2xl border border-background-200/70 bg-background-50 p-6">
                   <h3 className="font-heading text-lg font-medium text-foreground-950 mb-5">
                     Contact
