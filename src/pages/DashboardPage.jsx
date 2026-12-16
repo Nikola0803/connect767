@@ -13,6 +13,7 @@ import {
 } from "../data/repository";
 import { getBookingNotificationConfig } from "../data/customerBookings";
 import { isLiveApi } from "../lib/config";
+import { notifyListingPublished } from "../lib/requestCache";
 import { getStoredUser } from "../lib/apiClient";
 import { getListingDrafts, mergeListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
@@ -34,6 +35,7 @@ const emptyBookings = [];
 
 const statusMeta = {
   publish: { label: "Live", className: "bg-primary-100 text-primary-800" },
+  publishing: { label: "Publishing", className: "bg-primary-100 text-primary-800" },
   pending: { label: "Awaiting review", className: "bg-accent-100 text-accent-900" },
   draft: { label: "Draft", className: "bg-background-200 text-foreground-700" },
 };
@@ -97,6 +99,34 @@ export default function DashboardPage() {
       : loadedListings,
     [bookingPreviewEnabled, isDesignPreview, loadedListings, storefrontPreviewEnabled],
   );
+  // Follow only queued publications, without polling every dashboard or
+  // hiding an already loaded list during a background status check.
+  const publishing = listings.filter((item) => item.publicationPending).map((item) => item.id).join(",");
+  useEffect(() => {
+    if (!publishing || !isAuthenticated) return;
+    const ids = new Set(publishing.split(","));
+    const delays = [20000, 70000, 320000];
+    let active = true;
+    let timer;
+    const check = async () => {
+      if (!active || String(getStoredUser()?.id) !== draftOwner) return;
+      try {
+        const current = await getMyListings();
+        if (!active || String(getStoredUser()?.id) !== draftOwner) return;
+        const finished = current.filter((item) => ids.has(String(item.id)) && !item.publicationPending);
+        if (finished.length) {
+          notifyListingPublished(finished.find((item) => item.status === "publish"));
+          reload();
+          return;
+        }
+      } catch {
+        // Keep the last confirmed status if the connection drops.
+      }
+      if (active && delays.length) timer = window.setTimeout(check, delays.shift());
+    };
+    timer = window.setTimeout(check, delays.shift());
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [publishing, draftOwner, isAuthenticated, reload]);
   const localDrafts = localDraftResponse?.owner === draftOwner ? localDraftResponse.drafts : [];
   const serverDrafts = savedListingDrafts(listings);
   const drafts = isDesignPreview && searchParams.get("draftPreview") === "1"
@@ -107,7 +137,7 @@ export default function DashboardPage() {
   const draftsReady = isDesignPreview || (!loading && !localDraftsLoading);
   const storefrontListings = listings?.filter((listing) => listing?.sellProducts === true) || [];
   const bookingListings = listings?.filter((listing) => listing?.bookingEnabled === true) || [];
-  const planListings = listings?.filter((listing) => listing?.slug) || [];
+  const planListings = listings?.filter((listing) => listing?.slug && !listing.publicationPending) || [];
   const showSellerWorkspace = storefrontListings.length > 0;
   const showScheduling = bookingListings.length > 0;
   const showBookingHistory = showScheduling || bookings.length > 0 || Boolean(bookingsError);
@@ -360,7 +390,7 @@ export default function DashboardPage() {
             {(isDesignPreview || (!loading && !error)) && listedProfiles.length > 0 && (
               <ul className={`divide-y divide-background-200 ${DASHBOARD_OVERVIEW_SURFACE}`}>
                 {listedProfiles.map((item) => {
-                  const status = statusMeta[item.status] || statusMeta.draft;
+                  const status = item.publicationPending ? statusMeta.publishing : statusMeta[item.status] || statusMeta.draft;
                   const listingPath = `/listings/${item.slug}`;
                   const quickEdits = item.status === "publish" && item.slug
                     ? listingQuickEditActions.map(({ section, title, icon }) => ({
@@ -394,7 +424,9 @@ export default function DashboardPage() {
                         </div>
                       </div>
 
-                      <div role="group" aria-label={`Actions for ${item.title}`} className="grid grid-cols-2 gap-2 border-t border-background-200 pt-3 @min-[36rem]/seller-listings:grid-flow-col @min-[36rem]/seller-listings:auto-cols-[minmax(0,1fr)] @min-[36rem]/seller-listings:grid-cols-none @min-[56rem]/seller-listings:flex @min-[56rem]/seller-listings:border-t-0 @min-[56rem]/seller-listings:pt-0">
+                      {item.publicationPending ? (
+                        <span role="status" className="text-sm text-foreground-700">Publication will retry automatically.</span>
+                      ) : <div role="group" aria-label={`Actions for ${item.title}`} className="grid grid-cols-2 gap-2 border-t border-background-200 pt-3 @min-[36rem]/seller-listings:grid-flow-col @min-[36rem]/seller-listings:auto-cols-[minmax(0,1fr)] @min-[36rem]/seller-listings:grid-cols-none @min-[56rem]/seller-listings:flex @min-[56rem]/seller-listings:border-t-0 @min-[56rem]/seller-listings:pt-0">
                         {actions.map(({ title, icon, to }, index) => (
                           <Link key={to} to={to} className={`${listingActionClass} ${index === 0
                             ? "col-span-2 border-primary-700 bg-primary-700 text-white hover:border-primary-800 hover:bg-primary-800 @min-[36rem]/seller-listings:col-span-1"
@@ -404,7 +436,7 @@ export default function DashboardPage() {
                             <span>{title}</span>
                           </Link>
                         ))}
-                      </div>
+                      </div>}
                     </li>
                   );
                 })}

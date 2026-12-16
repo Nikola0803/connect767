@@ -5,6 +5,7 @@ import {
   saveServerListingDraft,
 } from "../data/repository";
 import { getStoredToken, getStoredUser } from "../lib/apiClient";
+import { confirmDraftPhotos, hasUploads } from "../lib/listingPhotos";
 import { isLiveApi } from "../lib/config";
 import {
   createListingDraftId,
@@ -20,7 +21,6 @@ const retryDelays = [1500, 4000, 10000];
 const retryable = (error) => error instanceof TypeError || [408, 425, 429, 500, 502, 503, 504].includes(error?.status);
 const invalid = () => new Error("The account draft could not be verified. Please reload your draft.");
 const wasCancelled = () => new DOMException("Draft editor changed.", "AbortError");
-const hasUploads = (form) => Boolean(form.logoFile || form.photoFile || form.galleryFiles?.length);
 
 function pendingPhotos(form, base) {
   return hasUploads(form) || Boolean(base && (
@@ -39,15 +39,6 @@ function validSnapshot(remote, meta) {
     remote.form && typeof remote.form === "object" && !Array.isArray(remote.form) &&
     typeof remote.form.businessName === "string" && typeof remote.form.description === "string" &&
     (!remote.form.galleryPreviews || Array.isArray(remote.form.galleryPreviews));
-}
-
-function withConfirmedPhotos(form, remote) {
-  const validUrl = (url) => typeof url === "string" && /^https?:\/\//i.test(url);
-  if ((form.logoFile && !validUrl(remote.logoPreview)) ||
-      (form.photoFile && !validUrl(remote.photoPreview)) ||
-      (form.galleryPreviews?.length || 0) !== (remote.galleryPreviews?.length || 0) ||
-      remote.galleryPreviews?.some((url) => !validUrl(url))) throw invalid();
-  return { ...form, ...remote, logoFile: null, photoFile: null, galleryFiles: [] };
 }
 
 function acknowledged(remote) {
@@ -123,7 +114,7 @@ export function useListingDraftSync({
   const [wake, setWake] = useState(0);
   const [session] = useState(() => ({
     owner, token: getStoredToken(), meta: { clientDraftId: localId, revision: 0 },
-    needsLookup: true, queue: Promise.resolve(), serial: 0, retries: 0,
+    needsLookup: true, queue: Promise.resolve(), serial: 0, retries: 0, confirmations: new WeakMap(),
   }));
   const member = owner !== "guest" && isLiveApi;
   const latest = useRef();
@@ -169,7 +160,9 @@ export function useListingDraftSync({
     session.migratingGuest = draft?.owner === "guest" && session.owner !== "guest";
     session.blocked = Boolean(meta.legacyAttempted);
     setContactId(meta.submittedContactId || null);
-    session.resumeUpload = meta.operationId && ["uploading", "upload-failed"].includes(meta.syncStatus);
+    // A text-only recovery copy cannot identify the files in a lost
+    // acknowledgement. Reconcile with the account before allowing removal.
+    session.resumeUpload = draft?.filesSaved !== false && meta.operationId && ["uploading", "upload-failed"].includes(meta.syncStatus);
     session.needsLookup = !remote;
     session.clean = Boolean(remote || (meta.revision && meta.syncStatus === "synced"));
     if (draft?.filesSaved === false) {
@@ -259,18 +252,34 @@ export function useListingDraftSync({
   }, [finished, isActive, persist, session]);
 
   const sync = useCallback((mode) => {
-    const snapshot = latest.current;
+    let snapshot = latest.current;
+    const background = mode === "auto" || mode === "photos";
     const { controller } = session;
     const signal = controller.signal;
     const guard = () => {
       if (signal.aborted || !isActive() || finished.current || snapshot.localId !== latest.current.localId) throw wasCancelled();
     };
     const current = () => snapshot.form === latest.current.form && snapshot.step === latest.current.step;
+    const applyPhotos = (sent, remote) => {
+      const before = latest.current.form;
+      const after = confirmDraftPhotos(sent, remote.form, before);
+      session.confirmations.set(before, after);
+      latest.current = { ...latest.current, form: after };
+      setForm((value) => value === before ? after : confirmDraftPhotos(sent, remote.form, value));
+      return after;
+    };
     const write = async () => {
       guard();
-      if (!current() || session.conflict || session.missing || (mode === "auto" && busy.current)) return null;
+      // A click can queue behind a photo upload. Only follow that exact
+      // acknowledgement, never an unreviewed merge or unrelated change.
+      if (!background && session.confirmations.get(snapshot.form) === latest.current.form) {
+        snapshot = { ...snapshot, form: latest.current.form };
+      }
+      if (!current() || session.conflict || session.missing || (background && (busy.current || session.blocked))) return null;
+      if (mode === "photos" && !hasUploads(snapshot.form)) return null;
       if (!member) return {};
-      setAccount("saving");
+      const includeUploads = mode === "exit" || mode === "photos";
+      setAccount(includeUploads && hasUploads(snapshot.form) ? "uploading" : "saving");
       let meta = session.meta;
       try {
         if (meta.legacyAttempted) {
@@ -290,23 +299,25 @@ export function useListingDraftSync({
             if (!meta.revision && meta.savedListingId && remote.id === Number(meta.savedListingId)
               && isListingDraftId(remote.clientDraftId)) meta.clientDraftId = remote.clientDraftId;
             if (!validSnapshot(remote, meta) || remote.revision < meta.revision) throw invalid();
-            // The CMS may have committed all files even though the browser
-            // never received the response. Only acknowledge the same operation
-            // and unchanged upload snapshot, never a newer set of local files.
-            if (session.upload === latest.current.form && meta.operationId &&
+            // Match the CMS operation even if the user typed while waiting
+            // for a lost response. Only the files in that batch are confirmed.
+            if (session.upload && meta.operationId &&
                 remote.operationId === meta.operationId && remote.revision === (meta.revision || 0) + 1) {
-              const synced = withConfirmedPhotos(session.upload, remote.form);
-              session.meta = acknowledged(remote);
+              const unchanged = session.upload === latest.current.form;
+              const synced = applyPhotos(session.upload, remote);
+              meta = session.meta = acknowledged(remote);
               session.upload = null;
               session.needsLookup = false;
-              session.syncedForm = synced;
-              session.syncedStep = remote.step;
-              latest.current = { ...latest.current, form: synced };
-              setForm(synced);
-              setAccount("saved");
-              await persist("synced");
-              guard();
-              return mode === "exit" ? session.meta : null;
+              if (unchanged) {
+                session.syncedForm = synced;
+                session.syncedStep = remote.step;
+              }
+              if (session.confirmations.get(snapshot.form) !== synced || background) {
+                setAccount(unchanged ? "saved" : "");
+                await persist(unchanged ? "synced" : "pending");
+                return null;
+              }
+              snapshot = { ...snapshot, form: synced };
             }
             if (remote.revision !== meta.revision || !meta.baseForm) {
               reconcile(remote);
@@ -316,11 +327,11 @@ export function useListingDraftSync({
           session.needsLookup = false;
         }
         if (!current()) return null;
-        if (session.syncedForm === snapshot.form && session.syncedStep === snapshot.step && meta.revision && mode !== "exit") {
+        if (session.syncedForm === snapshot.form && session.syncedStep === snapshot.step && meta.revision &&
+            (!includeUploads || !pendingPhotos(snapshot.form, meta.baseForm))) {
           setAccount(pendingPhotos(snapshot.form, meta.baseForm) ? "pending" : "saved");
           return meta;
         }
-        const includeUploads = mode === "exit";
         const operationId = createListingDraftId();
         session.upload = includeUploads ? snapshot.form : null;
         meta = session.meta = { ...meta, writeAttempted: true, operationId };
@@ -336,25 +347,21 @@ export function useListingDraftSync({
         guard();
         if (!validSnapshot(remote, meta) || remote.revision !== (meta.revision || 0) + 1 ||
           remote.operationId !== operationId) throw invalid();
-        const confirmed = includeUploads ? withConfirmedPhotos(snapshot.form, remote.form) : null;
+        const unchanged = current();
+        const confirmed = includeUploads ? applyPhotos(snapshot.form, remote) : null;
         const ack = acknowledged(remote);
         session.meta = ack;
         session.upload = null;
         session.retries = 0;
         session.needsLookup = false;
-        if (!current()) {
+        if (!unchanged) {
+          setAccount("");
           void persist("pending");
           return null;
         }
         const pending = !includeUploads && pendingPhotos(snapshot.form, ack.baseForm);
         session.syncedStep = snapshot.step;
-        if (includeUploads) {
-          // Replace file objects only after the server acknowledged this exact
-          // media batch. Retain sensitive, in-memory-only fields in the editor.
-          latest.current = { ...snapshot, form: confirmed };
-          session.syncedForm = confirmed;
-          setForm(confirmed);
-        } else session.syncedForm = snapshot.form;
+        session.syncedForm = confirmed || snapshot.form;
         setAccount(pending ? "pending" : "saved");
         await persist(pending ? "photos" : "synced");
         guard();
@@ -408,15 +415,22 @@ export function useListingDraftSync({
       setAccount("failed");
       return;
     }
-    if (!clean) setAccount((value) => value === "merged" ? value : "");
-    if (!online || (clean && !session.needsLookup)) return;
+    if (!clean) setAccount((value) => value === "merged" || value === "uploading" ? value : "");
+    const photos = hasUploads(form);
+    if (!online || (clean && !session.needsLookup && !photos)) return;
     let disposed = false;
     let timer;
-    const attempt = () => {
+    const attempt = (mode = "auto") => {
       if (disposed || !isActive() || busy.current || finished.current) return;
-      sync("auto").catch((error) => {
+      sync(mode).then((ack) => {
+        // Keep typing autosaves small. Transfer a pending batch only once
+        // the text revision is acknowledged and the editor has settled.
+        if (!disposed && ack && mode === "auto" && photos && !busy.current) {
+          timer = window.setTimeout(() => attempt("photos"), 1800);
+        }
+      }).catch((error) => {
         if (disposed || !isActive() || !retryable(error) || session.retries >= retryDelays.length) return;
-        timer = window.setTimeout(attempt, retryDelays[session.retries++]);
+        timer = window.setTimeout(() => attempt(mode), retryDelays[session.retries++]);
       });
     };
     timer = window.setTimeout(attempt, session.needsLookup && session.meta.savedListingId ? 0 : 900);
@@ -437,5 +451,6 @@ export function useListingDraftSync({
   };
 
   return { device, account, online, conflict, resolve, missing, continueWithoutMissing, contactId,
+    currentForm: () => latest.current.form,
     sync, restore, persist, isActive, captureConflict, recordLegacy, signal: session.controller?.signal };
 }

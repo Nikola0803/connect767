@@ -17,15 +17,18 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/trait-listing-mail.php';
+
 class C767_Notifications
 {
+    use C767_Listing_Mail;
+
+    const LISTING_MAIL_HOOK = 'c767_listing_mail_delivery';
+    private const LISTING_MAIL_PREFIX = 'c767_listing_mail_job_';
     const PROFILE_REMINDER_HOOK = 'c767_profile_completion_reminder';
     const PROFILE_REMINDER_SWEEP_HOOK = 'c767_profile_completion_reminder_sweep';
     private const EMAIL_BRACKETS = '(?<opening_square_bracket>\[|&(?:lsqb;|lbrack;|#0*91(?:;|(?![0-9]))|#x0*5b(?:;|(?![0-9a-f]))))'
         . '|\]|&(?:rsqb;|rbrack;|#0*93(?:;|(?![0-9]))|#x0*5d(?:;|(?![0-9a-f])))';
-
-    /** Avoid duplicate approval emails when the review screen and the status transition fire together. */
-    private static $approved_notifications_sent = [];
 
     /** Sender overrides scoped to a single branded email. */
     private static $mail_from_override = '';
@@ -33,6 +36,7 @@ class C767_Notifications
 
     public static function init()
     {
+        self::init_listing_mail();
         // Keep every transactional message on the public Connect767 domain.
         // Without these filters WordPress defaults to
         // wordpress@admin.connect767.com, which can make Brevo replace the
@@ -461,6 +465,7 @@ class C767_Notifications
 
     public static function clear_profile_reminder_schedule()
     {
+        wp_clear_scheduled_hook(self::LISTING_MAIL_HOOK);
         wp_clear_scheduled_hook(self::PROFILE_REMINDER_SWEEP_HOOK);
         $user_ids = get_users([
             'fields' => 'ids',
@@ -908,15 +913,8 @@ class C767_Notifications
         return ['sent' => $sent, 'failed' => $failed];
     }
 
-    public static function on_user_registered($user_id, $account_type)
+    private static function send_welcome($user, $is_business)
     {
-        $user = get_userdata($user_id);
-        if (!$user) {
-            return;
-        }
-
-        // Welcome email to the new user.
-        $is_business = $account_type === 'business';
         $name = $user->display_name ?: $user->user_login;
         $mail_args = [];
         if ($is_business) {
@@ -943,7 +941,20 @@ class C767_Notifications
                 'from_name' => 'Connect767 Shop',
             ];
         }
-        if (!self::send_directory_mail($user->user_email, $subject, $body, [], $mail_args)) {
+        return self::send_directory_mail($user->user_email, $subject, $body, [], $mail_args);
+    }
+
+    public static function on_user_registered($user_id, $account_type)
+    {
+        $user = get_userdata($user_id);
+        if (!$user) {
+            return;
+        }
+
+        $is_business = $account_type === 'business';
+        if ($is_business) {
+            self::queue_listing_mail('welcome', $user_id);
+        } elseif (!self::send_welcome($user, false)) {
             error_log('Connect767 welcome email could not be sent for user ' . $user_id . '.');
         }
 
@@ -1009,8 +1020,20 @@ class C767_Notifications
             return;
         }
         self::clear_profile_completion_reminders($user_id);
-        $user = get_userdata($user_id);
+        foreach (self::listing_notification_recipients() as $recipient) {
+            // Respect deliveries made before the background outbox upgrade.
+            if (!get_option('c767_listing_review_notice_' . $post_id . '_' . hash('sha256', $recipient))) {
+                self::queue_listing_mail('submitted', $user_id, $post_id, $tier, $recipient);
+            }
+        }
+        if ($post->post_status === 'pending') {
+            self::queue_listing_mail('pending', $user_id, $post_id, $tier);
+        }
+    }
 
+    private static function send_listing_submission($post, $user, $tier, $recipient)
+    {
+        $post_id = $post->ID;
         $is_published = $post->post_status === 'publish';
         $admin_subject = sprintf(
             $is_published ? 'Connect767 — New listing submitted and published — %s' : 'Connect767 — New listing submitted for review — %s',
@@ -1031,41 +1054,35 @@ class C767_Notifications
             . '<br><strong>Status</strong> &nbsp; ' . ($is_published ? 'Published' : 'Awaiting review')
             . '<br><strong>Submitted by</strong> &nbsp; ' . $submitter . '</p>';
         $admin_headers = self::reply_to($user ? $user->user_email : '');
-        foreach (self::listing_notification_recipients() as $recipient) {
-            // The unique option name claims this delivery across concurrent payment callbacks.
-            $delivery_key = 'c767_listing_review_notice_' . $post_id . '_' . hash('sha256', $recipient);
-            if (!add_option($delivery_key, '1', '', false)) {
-                continue;
-            }
-            if (!self::send_directory_mail($recipient, $admin_subject, $admin_body, $admin_headers, [
-                'heading' => $is_published ? 'New listing published' : 'New listing awaiting review',
-                'html' => true,
-                'cta_url' => $listing_admin_url,
-                'cta_label' => $is_published ? 'Manage listing' : 'Review listings',
-                'secondary_links' => $is_published && $post->post_name !== ''
-                    ? ['View listing' => self::frontend_url('/listings/' . $post->post_name)]
-                    : [],
-                'show_fallback_link' => false,
-                'footer_reason' => 'You’re receiving this email because you receive Connect767 listing notifications.',
-            ])) {
-                delete_option($delivery_key);
-                error_log('Connect767 listing review notice could not be sent for listing ' . $post_id . '.');
-            }
+        $sent = self::send_directory_mail($recipient, $admin_subject, $admin_body, $admin_headers, [
+            'heading' => $is_published ? 'New listing published' : 'New listing awaiting review',
+            'html' => true,
+            'cta_url' => $listing_admin_url,
+            'cta_label' => $is_published ? 'Manage listing' : 'Review listings',
+            'secondary_links' => $is_published && $post->post_name !== ''
+                ? ['View listing' => self::frontend_url('/listings/' . $post->post_name)]
+                : [],
+            'show_fallback_link' => false,
+            'footer_reason' => 'You’re receiving this email because you receive Connect767 listing notifications.',
+        ]);
+        if ($sent) {
+            add_option('c767_listing_review_notice_' . $post_id . '_' . hash('sha256', $recipient), '1', '', false);
         }
+        return $sent;
+    }
 
-        // The publication hook already sends the owner their live listing.
-        if ($user && !$is_published) {
-            $owner_subject = sprintf('We received your listing — %s', $post->post_title);
-            $owner_body = sprintf(
-                "Hi %s,\n\nThanks for submitting \"%s\" (%s tier) to %s. It's now waiting for a quick review before it goes live in the directory — we'll let you know as soon as that's done.\n\nYou can check its status any time from your dashboard:\n%s",
-                $user->display_name ?: $user->user_login,
-                $post->post_title,
-                $tier,
-                self::site_name(),
-                self::frontend_url('/dashboard')
-            );
-            self::send_directory_mail($user->user_email, $owner_subject, $owner_body);
-        }
+    private static function send_listing_pending($post, $user, $tier)
+    {
+        $owner_subject = sprintf('We received your listing — %s', $post->post_title);
+        $owner_body = sprintf(
+            "Hi %s,\n\nThanks for submitting \"%s\" (%s tier) to %s. It's now waiting for a quick review before it goes live in the directory — we'll let you know as soon as that's done.\n\nYou can check its status any time from your dashboard:\n%s",
+            $user->display_name ?: $user->user_login,
+            $post->post_title,
+            $tier,
+            self::site_name(),
+            self::frontend_url('/dashboard')
+        );
+        return self::send_directory_mail($user->user_email, $owner_subject, $owner_body);
     }
 
     // ---------- Listing approved / rejected ----------
@@ -1091,21 +1108,14 @@ class C767_Notifications
 
     public static function on_listing_approved($post_id)
     {
-        if (isset(self::$approved_notifications_sent[$post_id])) {
-            return;
-        }
-
         $post = get_post($post_id);
-        if (!$post) {
-            return;
+        if ($post && $post->post_type === 'listing' && $post->post_status === 'publish') {
+            self::queue_listing_mail('approved', $post->post_author, $post_id);
         }
-        $owner = get_userdata($post->post_author);
-        if (!$owner) {
-            return;
-        }
+    }
 
-        self::$approved_notifications_sent[$post_id] = true;
-
+    private static function send_listing_approval($post, $owner)
+    {
         $subject = sprintf('Your Connect767 listing has been approved — %s', $post->post_title);
         $body = sprintf(
             "Hi %s,\n\nGood news — \"%s\" has been approved and is now live in the Connect767 directory.\n\nView your live listing:\n%s\n\nYou can update and manage it any time from your dashboard:\n%s\n\nThank you for being part of Connect767.",
@@ -1114,9 +1124,7 @@ class C767_Notifications
             self::frontend_url('/listings/' . $post->post_name),
             self::frontend_url('/dashboard')
         );
-        if (!self::send_directory_mail($owner->user_email, $subject, $body, self::reply_to(self::directory_mail_from()))) {
-            error_log('Connect767 listing-approval email could not be sent for listing ' . $post_id . '.');
-        }
+        return self::send_directory_mail($owner->user_email, $subject, $body, self::reply_to(self::directory_mail_from()));
     }
 
     public static function on_listing_rejected($post_id)
@@ -1148,10 +1156,21 @@ class C767_Notifications
         if (!$post) {
             return;
         }
-        $owner = get_userdata($post->post_author);
         $tier = get_post_meta($listing_id, 'tier', true) ?: 'Classified';
+        $payment = hash('sha256', get_post_meta($listing_id, '_c767_stripe_payment_intent', true)
+            . '|' . get_post_meta($listing_id, '_c767_paypal_order_id', true));
+        self::queue_listing_mail('payment', $post->post_author, $listing_id, $tier, '', $payment);
+        if (!$submitted_for_review) {
+            foreach (self::listing_notification_recipients() as $recipient) {
+                self::queue_listing_mail('payment', $post->post_author, $listing_id, $tier, $recipient, $payment);
+            }
+        }
+    }
 
-        if ($owner) {
+    private static function send_listing_payment($post, $owner, $tier, $recipient)
+    {
+        $listing_id = $post->ID;
+        if (!$recipient) {
             $subject = sprintf('Payment received — %s upgrade confirmed', $tier);
             $body = sprintf(
                 "Hi %s,\n\nWe've confirmed payment for your %s upgrade on \"%s\". If it's still pending review, it'll go live as soon as that's done — otherwise it's already reflected on your listing:\n%s\n\nManage billing and listings from your dashboard:\n%s",
@@ -1161,11 +1180,16 @@ class C767_Notifications
                 self::frontend_url('/listings/' . $post->post_name),
                 self::frontend_url('/dashboard')
             );
-            self::send_directory_mail($owner->user_email, $subject, $body);
-        }
-
-        if ($submitted_for_review) {
-            return;
+            if ($post->post_status !== 'publish') {
+                $body = sprintf(
+                    "Hi %s,\n\nWe've confirmed payment for your %s listing \"%s\". You can check its publication status and manage billing from your dashboard:\n%s",
+                    $owner->display_name ?: $owner->user_login,
+                    $tier,
+                    $post->post_title,
+                    self::frontend_url('/dashboard')
+                );
+            }
+            return self::send_directory_mail($owner->user_email, $subject, $body);
         }
 
         // Admin: payment for an existing listing.
@@ -1177,9 +1201,7 @@ class C767_Notifications
             $owner ? $owner->user_email : 'Unknown',
             admin_url('post.php?post=' . $listing_id . '&action=edit')
         );
-        foreach (self::listing_notification_recipients() as $recipient) {
-            self::send_directory_mail($recipient, $admin_subject, $admin_body);
-        }
+        return self::send_directory_mail($recipient, $admin_subject, $admin_body);
     }
 
     // ---------- Booking confirmation test ----------

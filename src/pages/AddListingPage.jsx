@@ -44,6 +44,8 @@ import {
 } from "../lib/payoutSettings";
 import { Spinner, ErrorState } from "../components/ui/States";
 import { isLiveApi } from "../lib/config";
+import { notifyListingPublished } from "../lib/requestCache";
+import { hasUploads, prepareGallery, preparedGallery } from "../lib/listingPhotos";
 import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
 import { getStoredUser } from "../lib/apiClient";
 import { useDraftEditorLock, useListingDraftSync } from "../hooks/useListingDraftSync";
@@ -249,7 +251,11 @@ export function prefillListingFromAccount(form, account) {
   };
 }
 
-export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, paymentStatus }) {
+export function listingSubmissionConfirmation({ isEditing, tier, listingStatus, paymentStatus, publicationPending }) {
+  if (publicationPending && listingStatus !== "publish") return {
+    title: paymentStatus === "paid" ? "Payment received" : "Listing received",
+    message: "Your listing is saved. We’ll retry publication automatically. You can check your dashboard without submitting again.",
+  };
   if (paymentStatus === "paid") {
     if (listingStatus === "publish") {
       return { title: isEditing ? "Listing upgraded" : "Listing published", message: "Payment received. Your Classified listing is live in the directory." };
@@ -871,6 +877,10 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     busy, finished: draftFinished,
   });
   const { restore, isActive } = sync;
+  const [submissionStage, setSubmissionStage] = useState("");
+  useEffect(() => {
+    if (draftSyncEnabled && !auth.isAuthenticated) void prepareGallery(form.galleryFiles);
+  }, [draftSyncEnabled, auth.isAuthenticated, form.galleryFiles]);
   const bookingOnly = Boolean(sync.contactId || (savedDraftId && listingResult?.stage === "contact" && listingResult.clientDraftId));
   useEffect(() => {
     if (isEditing || previewStep || auth.isAuthenticated || localDraftId || draftStarted) return;
@@ -939,6 +949,18 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
     });
   }, []);
+  // Once a batch is confirmed, drop only the blob URLs that the next
+  // render no longer displays. Keep replacement photos selected mid-upload.
+  useEffect(() => {
+    const urls = [form.logoPreview, form.photoPreview, ...form.galleryPreviews];
+    return () => {
+      const next = latestForm.current;
+      const kept = [next.logoPreview, next.photoPreview, ...next.galleryPreviews];
+      for (const url of urls) {
+        if (url?.startsWith("blob:") && !kept.includes(url)) URL.revokeObjectURL(url);
+      }
+    };
+  }, [form.logoPreview, form.photoPreview, form.galleryPreviews]);
 
   useEffect(() => {
     if (quickEdit || !isEditing || loadingExisting || !listingId || !editRecoveryKey || draftFinished.current) return;
@@ -1309,7 +1331,9 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     }
     busy.current = true;
     setSubmitting(true);
-    const listing = { ...form, ...socialLinks };
+    setSubmissionStage(isEditing ? "Saving your changes…" :
+      sync.account === "uploading" ? "Finishing photo upload…" : "Saving the latest details…");
+    let listing = { ...form, ...socialLinks };
     let legacyCreation = false;
     try {
       if (isEditing) {
@@ -1318,15 +1342,17 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
           ? await saveBookingSettings(listingId, listing, {
             completeDraft: true, baseRevision: listingResult.revision, clientDraftId: listingResult.clientDraftId,
             signal: sync.signal,
-          }).then((settings) => ({ ...listingResult, status: settings.listingStatus }))
+          }).then((settings) => ({ ...listingResult, status: settings.listingStatus, publicationPending: settings.publicationPending }))
           : await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId), signal: sync.signal });
         if (!isActive()) return;
         draftFinished.current = true;
         removeListingEditRecovery(editRecoveryKey);
+        notifyListingPublished(updated);
         if (savedDraftId) setListingResult(updated);
         if (!contact && savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
           if (!isActive()) return;
+          notifyListingPublished(tierResult);
           if (tierResult?.paymentRequired) {
             setPendingPayment({ listingId, publishedUpgrade: updated?.status === "publish" && savedTier === "free" });
             return;
@@ -1343,6 +1369,13 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       const meta = auth.isAuthenticated ? await sync.sync("submit") : { clientDraftId: activeDraftId };
       if (!meta || !isActive()) return;
       if (!auth.isAuthenticated) registration.current = submittedAccount.email.trim().toLowerCase();
+      // A queued upload may have completed after the click. Send its
+      // acknowledged URLs and the latest revision instead of the old files.
+      if (auth.isAuthenticated) listing = { ...sync.currentForm(), ...socialLinks };
+      else listing.galleryFiles = preparedGallery(form.galleryFiles);
+      setSubmissionStage(meta.submittedContactId ? "Saving booking settings…" :
+        hasUploads(listing) ? "Uploading photos and submitting your listing…" :
+        form.tier === "classified" ? "Saving your listing before payment…" : "Submitting for publication…");
       if (meta.legacy) {
         legacyCreation = true;
         sync.recordLegacy();
@@ -1354,7 +1387,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         const settings = await saveBookingSettings(meta.submittedContactId, listing, {
           completeDraft: true, signal: sync.signal,
         });
-        result = { id: meta.submittedContactId, status: settings.listingStatus, slug: settings.slug };
+        result = { id: meta.submittedContactId, status: settings.listingStatus, publicationPending: settings.publicationPending, slug: settings.slug };
       } else if (meta.savedListingId) {
         result = await updateListing(meta.savedListingId, listing, {
           completeDraft: true, baseRevision: meta.revision, clientDraftId: meta.clientDraftId,
@@ -1377,6 +1410,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         throw new Error("Your submission could not be confirmed. Check your dashboard before trying again.");
       }
       draftFinished.current = true;
+      notifyListingPublished(result);
       setListingResult(result);
       removeListingDraft(activeDraftId, draftOwner).catch(() => {});
       removeListingAccountRecovery(activeDraftId);
@@ -1399,6 +1433,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     } finally {
       busy.current = false;
       setSubmitting(false);
+      setSubmissionStage("");
     }
   };
   const saveSpecialRates = async (bookingRateRules) => {
@@ -1729,6 +1764,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         isPrivateDraft={listingResult?.status === "draft"}
         publishedUpgrade={pendingPayment.publishedUpgrade}
         onDone={(result) => {
+          notifyListingPublished(result);
           setPaymentResult(result || (pendingPayment.publishedUpgrade ? { listingStatus: "publish", status: "unpaid" } : null));
           setPendingPayment(null);
           if (result?.status === "paid" && form.sellProducts && listingId) {
@@ -1747,6 +1783,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       tier: form.tier,
       listingStatus: paymentResult ? paymentResult.listingStatus : listingResult?.status,
       paymentStatus: paymentResult?.status,
+      publicationPending: paymentResult?.publicationPending ?? listingResult?.publicationPending,
     });
     return (
       <div className="pt-16 md:pt-20">
@@ -1780,9 +1817,13 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                   Add products to sell
                 </Button>
               )}
-              <Button to="/listings" variant={form.sellProducts && listingId ? "outline" : "primary"} icon="ri-arrow-right-line">
-                Browse the directory
-              </Button>
+              {(paymentResult?.publicationPending ?? listingResult?.publicationPending) ? (
+                <Button to="/dashboard" icon="ri-arrow-right-line">Check status</Button>
+              ) : (
+                <Button to="/listings" variant={form.sellProducts && listingId ? "outline" : "primary"} icon="ri-arrow-right-line">
+                  Browse the directory
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1870,6 +1911,14 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         </div>
       </div>}
 
+      <div role="status" aria-live="polite" aria-atomic="true" className="fixed left-1/2 top-20 z-50 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 md:top-24">
+        {submitting && submissionStage && (
+          <div className="flex items-center gap-3 rounded-2xl border border-primary-200 bg-background-50 px-5 py-3 text-sm font-semibold text-primary-900 shadow-lg">
+            <span aria-hidden="true" className="size-4 shrink-0 rounded-full border-2 border-primary-200 border-t-primary-700 motion-safe:animate-spin" />
+            {submissionStage}
+          </div>
+        )}
+      </div>
       <div inert={Boolean(sync.conflict || sync.missing || submitting || savingAndExiting)} className={quickEdit ? "w-full px-4 pb-24 pt-5 sm:pt-8 md:px-8 xl:pb-10" : "w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12"}>
         {quickEdit && (
           <header className="mx-auto mb-5 max-w-4xl sm:mb-6">

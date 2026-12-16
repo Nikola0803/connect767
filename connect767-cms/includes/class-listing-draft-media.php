@@ -358,12 +358,28 @@ final class C767_Listing_Draft_Media
         // Give each upload a non-guessable path, independent of title, owner
         // and original file name. The WordPress library entry stays private.
         $file['name'] = bin2hex(random_bytes(16)) . '.' . strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        // Logos and gallery photos use their full URLs. Keep the standard
+        // library previews and any custom site sizes. Covers use WordPress
+        // srcset on directory cards, including the high-resolution variants.
+        $sizes = static function ($sizes, $metadata, $attachment_id) use ($post_id, $source, $slot) {
+            if ($slot !== 'coverPhoto' && (int) wp_get_post_parent_id($attachment_id) === (int) $post_id
+                && get_post_meta($attachment_id, self::SOURCE, true) === $source) {
+                unset(
+                    $sizes['1536x1536'], $sizes['2048x2048'],
+                    $sizes['woocommerce_thumbnail'], $sizes['woocommerce_single'], $sizes['woocommerce_gallery_thumbnail'],
+                    $sizes['shop_catalog'], $sizes['shop_single'], $sizes['shop_thumbnail']
+                );
+            }
+            return $sizes;
+        };
         add_filter('upload_dir', $directory);
+        add_filter('intermediate_image_sizes_advanced', $sizes, 10, 3);
         try {
             $id = media_handle_sideload($file, $post_id, 'Listing photo', [
                 'post_content' => '', 'post_status' => 'private', 'meta_input' => [self::SOURCE => $source],
             ]);
         } finally {
+            remove_filter('intermediate_image_sizes_advanced', $sizes);
             remove_filter('upload_dir', $directory);
         }
         if (is_wp_error($id) || !$id) {

@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 function statusMessage({ device, account, online, conflict }) {
   if (device === "error") return "Draft could not be saved on this device. Keep this page open.";
   if (device === "photos") return "Photos could not be saved on this device. Keep this page open and retry Save & exit.";
+  if (account === "uploading" && online) return "Uploading photos to your account… You can keep editing.";
   if (device === "saving" || account === "saving") return "Saving draft…";
   if (!online) return "Offline — changes saved on this device.";
   if (conflict) return "Saved on this device. Account sync paused for review.";
   if (account === "failed") return "Account synchronization failed. Saved on this device.";
-  if (account === "pending") return "Listing details saved to your account. Photos pending upload. Use Save & exit to upload.";
+  if (account === "pending") return "Listing details saved to your account. Photos pending upload.";
   if (account === "saved") return "Draft successfully synchronized with your account.";
   if (account === "merged") return "Changes from your account were merged. Review before submitting.";
   return "Draft saved on this device.";

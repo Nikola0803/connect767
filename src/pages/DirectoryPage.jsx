@@ -10,6 +10,7 @@ import { EDUCATION_CHOICES } from "../data/profileChoices";
 import { findCategory } from "../data/industries";
 import { listingMatchesBookingAvailability, listingMatchesSearch } from "../lib/listingSearch";
 import { sortDirectoryListings } from "../lib/listingSorting";
+import { DIRECTORY_FRESH_MS, LISTING_PUBLISHED } from "../lib/requestCache";
 
 const PAGE_SIZE = 12;
 const LEGACY_CATEGORY_ALIASES = {
@@ -18,6 +19,36 @@ const LEGACY_CATEGORY_ALIASES = {
 
 function normalizeCategory(value) {
   return LEGACY_CATEGORY_ALIASES[value] || value;
+}
+
+function useDirectoryRefresh() {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let lastRead = Date.now();
+    let dirty = false;
+    const refresh = (event) => {
+      if (event.type === LISTING_PUBLISHED || event.persisted || event.type === "online") dirty = true;
+      if (document.hidden || (!dirty && Date.now() - lastRead < DIRECTORY_FRESH_MS)) return;
+      dirty = false;
+      lastRead = Date.now();
+      setVersion((value) => value + 1);
+    };
+    // Coalesce changes while a tab is hidden. Recheck on return without
+    // polling every page of the directory on a timer.
+    window.addEventListener(LISTING_PUBLISHED, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      window.removeEventListener(LISTING_PUBLISHED, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, []);
+  return [version, () => setVersion((value) => value + 1)];
 }
 
 export default function DirectoryPage() {
@@ -115,13 +146,14 @@ export default function DirectoryPage() {
     });
   }, [selectedCategory]);
 
+  const [directoryVersion, reload] = useDirectoryRefresh();
   const {
     data: directoryListings,
-    loading,
+    loading: fetching,
     error,
-    reload,
-  } = useAsync(() => getListings(), []);
-  const { data: directoryCategories } = useAsync(() => getDirectoryCategories(), []);
+  } = useAsync(() => getListings(), [directoryVersion]);
+  const { data: directoryCategories } = useAsync(() => getDirectoryCategories(), [directoryVersion]);
+  const loading = fetching && !directoryListings;
 
   const activeFilterChips = [
     search.trim() && { key: "search", label: `Search: ${search.trim()}` },

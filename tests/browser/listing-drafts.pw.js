@@ -618,6 +618,144 @@ test("one tab protects the offline recovery copy, then releases it to the waitin
   await expect(waiting.locator("#businessName")).toHaveValue("Updated before closing");
 });
 
+test("a queued publication follows the CMS on the dashboard without resubmitting or charging again", async ({ page }) => {
+  let published = false;
+  let writes = 0;
+  await page.clock.install();
+  await signInFixture(page, {
+    "GET /connect767/v1/listings/mine": () => [{
+      id: 316, title: "Publishing studio", slug: "studio", tier: "Classified",
+      status: published ? "publish" : "draft", publicationPending: !published,
+      draftStage: "", bookingEnabled: false, sellProducts: false,
+    }],
+  });
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/connect767/v1/listings")) writes++;
+  });
+  await openRoute(page, mockCmsUrl + "/dashboard", /Your listings/);
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Publishing studio" }) });
+  await expect(row.getByText("Publishing", { exact: true })).toBeVisible();
+  await expect(row.getByRole("link", { name: "Manage Plan" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("c767-listing-published"))).toBeNull();
+  published = true;
+  await page.clock.fastForward(21000);
+  await expect(row.getByText("Live", { exact: true })).toBeVisible();
+  await expect(row.getByRole("link", { name: "Manage Plan" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("c767-listing-published"))).toBeTruthy();
+  expect(writes).toBe(0);
+});
+
+test("an in-flight photo upload keeps newer edits and final submission reuses the receipt", async ({ page }) => {
+  let server;
+  let uploads = 0;
+  let finished = 0;
+  let release;
+  const barrier = new Promise((resolve) => { release = resolve; });
+  const logoPreview = "https://cms.example.test/saved-logo.png";
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => {
+      const snapshot = request.postDataJSON();
+      server = acceptedDraft({ ...snapshot, form: { ...snapshot.form, logoPreview: server?.form.logoPreview } });
+      return server;
+    },
+  });
+  const multipart = (request) => new Request(request.url(), {
+    method: "POST", headers: { "content-type": request.headers()["content-type"] }, body: request.postDataBuffer(),
+  }).formData();
+  await page.route(mockCmsUrl + draftPath, async (route) => {
+    const request = route.request();
+    if (!request.headers()["content-type"]?.startsWith("multipart/")) return route.fallback();
+    const parts = await multipart(request);
+    expect(parts.get("logo")?.name).toBe("profile.png");
+    expect(Number(parts.get("baseRevision"))).toBe(server.revision);
+    uploads++;
+    await barrier;
+    server = acceptedDraft({
+      ...Object.fromEntries(parts), step: Number(parts.get("step")),
+      form: { ...JSON.parse(parts.get("form")), logoPreview },
+    });
+    return route.fulfill({ json: server });
+  });
+  await page.route(mockCmsUrl + "/wp-json/connect767/v1/listings/316", async (route) => {
+    const parts = await multipart(route.request());
+    expect(Number(parts.get("baseRevision"))).toBe(server.revision);
+    expect(parts.has("logo")).toBe(false);
+    expect(JSON.parse(parts.get("media")).logo).toBe("keep");
+    expect(parts.get("email")).toBe("changed@example.test");
+    finished++;
+    return route.fulfill({ json: {
+      id: 316, status: "publish", bookingSaved: true, revision: server.revision + 1, clientDraftId: server.clientDraftId,
+    } });
+  });
+  await finishMemberDetails(page);
+  const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
+  await photo.locator('input[type="file"]').setInputFiles({
+    name: "profile.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
+  });
+  await expect.poll(() => uploads).toBe(1);
+  await page.locator("#contactEmail").fill("changed@example.test");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /^Submit Listing\b/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Finishing photo upload" })).toBeVisible();
+  expect(finished).toBe(0);
+  release();
+  await expect(page.getByRole("heading", { name: "Listing published" })).toBeVisible();
+  expect({ uploads, finished }).toEqual({ uploads: 1, finished: 1 });
+  expect(await page.evaluate(() => localStorage.getItem("c767-listing-published"))).toBeTruthy();
+});
+
+test("a reload without local photo bytes recovers a committed upload instead of removing it", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+  const url = "https://cms.example.test/committed.png";
+  let server;
+  let uploads = 0;
+  await startMemberDraft(page, {
+    "POST /connect767/v1/listings/draft": (request) => {
+      const snapshot = request.postDataJSON();
+      server = acceptedDraft({ ...snapshot, form: { ...server?.form, ...snapshot.form } });
+      return server;
+    },
+    "POST /connect767/v1/listings/316/resume": () => server,
+  });
+  await page.route(mockCmsUrl + draftPath, async (route) => {
+    const request = route.request();
+    const contentType = request.headers()["content-type"];
+    if (!contentType?.startsWith("multipart/")) return route.fallback();
+    const parts = await new Request(request.url(), {
+      method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+    }).formData();
+    const hasFile = parts.has("logo");
+    expect(JSON.parse(parts.get("media")).logo).toBe(hasFile ? "replace" : "keep");
+    server = acceptedDraft({
+      ...Object.fromEntries(parts), step: Number(parts.get("step")),
+      form: { ...JSON.parse(parts.get("form")), logoPreview: url },
+    });
+    if (!hasFile) return route.fulfill({ json: server });
+    uploads++;
+    // Hold the response until the page is discarded.
+  });
+  await finishMemberDetails(page);
+  const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
+  await photo.locator('input[type="file"]').setInputFiles({
+    name: "profile.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
+  });
+  await expect.poll(() => server?.form.logoPreview).toBe(url);
+  await page.reload();
+  await page.getByRole("button", { name: "Continue and reselect missing photos" }).click();
+  // The text-only snapshot omitted the pending image's crop. The owner
+  // must be able to choose the committed image when the base is ambiguous.
+  const account = page.getByRole("group", { name: "Photos and positioning" });
+  await expect(account.getByRole("img")).toHaveAttribute("src", url);
+  await page.getByRole("button", { name: "Use account changes" }).click();
+  await page.getByRole("button", { name: "Apply choices" }).click();
+  await expect(photo.getByAltText("Position preview")).toHaveAttribute("src", url);
+  await page.getByRole("button", { name: "Save & exit" }).click();
+  await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+  expect(uploads).toBe(1);
+});
+
 test("a lost upload acknowledgement recovers the same batch without resending photos", async ({ page }) => {
   let server;
   let uploads = 0;

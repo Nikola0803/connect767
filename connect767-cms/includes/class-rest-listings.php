@@ -19,6 +19,9 @@ class C767_REST_Listings
     const NAMESPACE_ = 'connect767/v1';
     const MAX_APPOINTMENT_DURATION_MINUTES = 1440;
     private const SUBMISSION_SETUP_META = '_c767_listing_submission_setup';
+    private const PUBLICATION_RETRY_META = '_c767_listing_publication_retry';
+    private const PUBLICATION_RETRY_HOOK = 'c767_retry_listing_publication';
+    private const PUBLICATION_RETRY_DELAYS = [15, 60, 300];
     public const CLASSIFIED_UPGRADE_META = '_c767_classified_upgrade';
     private const CLIENT_DRAFT_ID_META = '_c767_listing_client_draft_id';
     private const DRAFT_FORM_META = '_c767_listing_draft_form';
@@ -246,6 +249,7 @@ class C767_REST_Listings
     {
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
         add_filter('rest_post_dispatch', [__CLASS__, 'private_listing_headers'], 10, 3);
+        add_action(self::PUBLICATION_RETRY_HOOK, [__CLASS__, 'retry_publication'], 10, 3);
         C767_Listing_Draft_Media::init();
     }
 
@@ -475,7 +479,11 @@ class C767_REST_Listings
             $post_id = (int) $post->ID;
             $current_tier = get_post_meta($post_id, 'tier', true);
             $pending_upgrade = self::has_pending_classified_upgrade($post_id);
-            if ($request->get_param('tier') === 'classified') {
+            $classified = $request->get_param('tier') === 'classified';
+            if ($classified !== ($current_tier === 'Classified') && self::publication_pending($post_id)) {
+                return new WP_Error('c767_publication_pending', 'Please wait for publication before changing plans.', ['status' => 409]);
+            }
+            if ($classified) {
                 $payment_required = $current_tier !== 'Classified' || get_post_meta($post_id, 'payment_status', true) !== 'paid';
                 if ($payment_required && !$pending_upgrade && ($current_tier !== 'Classified' || $post->post_status === 'publish')) {
                     if ($current_tier !== 'Classified') {
@@ -498,6 +506,8 @@ class C767_REST_Listings
                     'id' => $post_id,
                     'tier' => $current_tier === 'Classified' ? 'Classified' : 'Free',
                     'paymentRequired' => $payment_required,
+                    'listingStatus' => $post->post_status,
+                    'publicationPending' => self::publication_pending($post_id),
                 ]);
             }
 
@@ -513,7 +523,11 @@ class C767_REST_Listings
                 }
             }
 
-            return rest_ensure_response(['id' => $post_id, 'tier' => 'Free', 'paymentRequired' => false]);
+            return rest_ensure_response([
+                'id' => $post_id, 'tier' => 'Free', 'paymentRequired' => false,
+                'listingStatus' => get_post_status($post_id),
+                'publicationPending' => self::publication_pending($post_id),
+            ]);
         });
     }
 
@@ -977,6 +991,7 @@ class C767_REST_Listings
         $status = self::publish_completed_submission($id) ?? get_post_status($id);
         return self::private_draft_response($saved + [
             'listingStatus' => $status,
+            'publicationPending' => self::publication_pending($id),
             'slug' => $status === 'publish' ? get_post_field('post_name', $id) : '',
         ]);
     }
@@ -1163,6 +1178,7 @@ class C767_REST_Listings
                 'status' => $post->post_status,
                 'clientDraftId' => get_post_meta($post->ID, self::CLIENT_DRAFT_ID_META, true) ?: null,
                 'draftStage' => self::listing_draft_stage($post),
+                'publicationPending' => self::publication_pending($post->ID),
                 'draftStep' => max(1, min(4, (int) get_post_meta($post->ID, self::DRAFT_STEP_META, true))),
                 'bookingProfileShareable' => $post->post_status === 'publish'
                     && (string) $post->post_password === '' && (string) $post->post_name !== '',
@@ -1664,6 +1680,7 @@ class C767_REST_Listings
         return self::private_draft_response(array_merge([
             'id' => $post_id,
             'status' => $status,
+            'publicationPending' => self::publication_pending($post_id),
             'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
         ], C767_REST_Auth::registration_session($user_id, 'business')));
     }
@@ -1772,10 +1789,74 @@ class C767_REST_Listings
         return $post_id;
     }
 
-    /**
-     * Publish a new submission after the wizard has saved its booking settings.
-     * Returns null for existing listings handled by the legacy payment flow.
-     */
+    /** Only a fully configured, unmoderated new listing can go live automatically. */
+    private static function publication_snapshot($post)
+    {
+        if (!$post || $post->post_type !== 'listing' || $post->post_status !== 'draft'
+            || (int) $post->post_author < 1 || $post->post_password !== ''
+            || !self::is_ready_submission($post->ID)
+            || get_post_meta($post->ID, self::CLASSIFIED_UPGRADE_META, true) !== '') {
+            return '';
+        }
+        $tier = get_post_meta($post->ID, 'tier', true);
+        if ($tier !== 'Free' && !($tier === 'Classified' && get_post_meta($post->ID, 'payment_status', true) === 'paid')) {
+            return '';
+        }
+        // Bind a retry to the exact submission. Never enqueue content or customer data.
+        return hash('sha256', serialize([(int) $post->post_author, $post->post_modified_gmt, $post->post_title, $post->post_content, $tier]));
+    }
+
+    public static function publication_pending($post_id)
+    {
+        $retry = get_post_meta($post_id, self::PUBLICATION_RETRY_META, true);
+        return !empty($retry['token']) && !empty($retry['snapshot'])
+            && $retry['snapshot'] === self::publication_snapshot(get_post($post_id))
+            && (wp_next_scheduled(self::PUBLICATION_RETRY_HOOK, [(int) $post_id, $retry['token']])
+                || wp_next_scheduled(self::PUBLICATION_RETRY_HOOK, [(int) $post_id, $retry['token'], true]));
+    }
+
+    /** Single-use tokens prevent old or duplicate WP-Cron deliveries consuming another retry. */
+    private static function queue_publication_retry($post_id, $snapshot, $attempt)
+    {
+        $delay = self::PUBLICATION_RETRY_DELAYS[$attempt] ?? 0;
+        if (!$delay) {
+            return false;
+        }
+        $retry = [
+            'token' => wp_generate_uuid4(),
+            'snapshot' => $snapshot,
+            'attempt' => $attempt + 1,
+        ];
+        if (!update_post_meta($post_id, self::PUBLICATION_RETRY_META, $retry)) {
+            return false;
+        }
+        if (wp_schedule_single_event(time() + $delay, self::PUBLICATION_RETRY_HOOK, [$post_id, $retry['token']]) === true) {
+            return true;
+        }
+        delete_post_meta($post_id, self::PUBLICATION_RETRY_META, $retry);
+        return false;
+    }
+
+    public static function retry_publication($post_id, $token, $deferred = false)
+    {
+        $post_id = (int) $post_id;
+        if (!$post_id || !$token) {
+            return;
+        }
+        // A checkout or tier change may have started since this event was queued.
+        $result = self::with_listing_plan_lock($post_id, static function () use ($post_id, $token) {
+            return self::attempt_publication($post_id, $token);
+        });
+        if (is_wp_error($result) && !$deferred) {
+            // Both leases expire after 120s. Allow one extra delivery for lock contention.
+            $retry = get_post_meta($post_id, self::PUBLICATION_RETRY_META, true);
+            if (($retry['token'] ?? '') === $token) {
+                wp_schedule_single_event(time() + 125, self::PUBLICATION_RETRY_HOOK, [$post_id, $token, true]);
+            }
+        }
+    }
+
+    /** Returns null for existing listings handled by the legacy payment flow. */
     public static function publish_completed_submission($post_id)
     {
         $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
@@ -1785,48 +1866,55 @@ class C767_REST_Listings
         if ($setup !== 'ready') {
             return get_post_status($post_id);
         }
+        $result = self::attempt_publication((int) $post_id, '');
+        return is_wp_error($result) ? get_post_status($post_id) : $result;
+    }
 
-        // Serialize the two paths that can finish a paid new submission.
-        $lock = 'c767_listing_publication_' . $post_id;
-        if (!add_option($lock, '1', '', false)) {
-            return get_post_status($post_id);
-        }
-        try {
+    private static function attempt_publication($post_id, $token)
+    {
+        // Reclaim abandoned locks, including the previous non-expiring option value "1".
+        return self::with_submission_lease('c767_listing_publication_' . $post_id, static function () use ($post_id, $token) {
             wp_cache_delete($post_id, 'posts');
             wp_cache_delete($post_id, 'post_meta');
             $post = get_post($post_id);
             $status = $post ? $post->post_status : false;
-            if (
-                !$post
-                || $post->post_type !== 'listing'
-                || !in_array($status, ['pending', 'draft'], true)
-                || get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) !== 'ready'
-            ) {
+            $retry = get_post_meta($post_id, self::PUBLICATION_RETRY_META, true);
+            if ($token !== '' && ($retry['token'] ?? '') !== $token) {
+                return $status;
+            }
+            $snapshot = self::publication_snapshot($post);
+            if (!$snapshot || ($token !== '' && $retry['snapshot'] !== $snapshot)) {
+                if ($token !== '') {
+                    delete_post_meta($post_id, self::PUBLICATION_RETRY_META, $retry);
+                }
+                return $status;
+            }
+            if ($token === '' && self::publication_pending($post_id)) {
                 return $status;
             }
 
             $tier = get_post_meta($post_id, 'tier', true);
-            if ($tier === 'Classified' && get_post_meta($post_id, 'payment_status', true) !== 'paid') {
-                return $status;
-            }
-
             $published = wp_update_post(['ID' => $post_id, 'post_status' => 'publish'], true);
             $status = get_post_status($post_id);
-            if (is_wp_error($published) || $status !== 'publish') {
-                error_log('Connect767 could not publish listing ' . $post_id . ' automatically.');
-                if ($status === 'draft') {
-                    wp_update_post(['ID' => $post_id, 'post_status' => 'pending'], true);
-                    $status = get_post_status($post_id);
+            if ($status === 'draft' && self::publication_snapshot(get_post($post_id)) === $snapshot) {
+                // Retry a failed write, never override a moderation filter or a later edit.
+                if ((is_wp_error($published) || !$published)
+                    && self::queue_publication_retry($post_id, $snapshot, (int) ($retry['attempt'] ?? 0))) {
+                    return $status;
                 }
+                wp_update_post(['ID' => $post_id, 'post_status' => 'pending'], true);
+                $status = get_post_status($post_id);
+                error_log('Connect767 listing ' . $post_id . ' needs manual publication review.');
             }
-            if (in_array($status, ['publish', 'pending'], true)) {
-                update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'finished');
+            if ($retry) {
+                delete_post_meta($post_id, self::PUBLICATION_RETRY_META, $retry);
+            }
+            if (in_array($status, ['publish', 'pending'], true)
+                && update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'finished', 'ready')) {
                 do_action('c767_listing_submitted', $post_id, (int) $post->post_author, $tier);
             }
             return $status;
-        } finally {
-            delete_option($lock);
-        }
+        });
     }
 
     /**
@@ -1916,6 +2004,7 @@ class C767_REST_Listings
             $id = $result['id'];
             self::sync_user_profile_photo($id, (int) get_post_field('post_author', $id));
             $result['status'] = self::publish_completed_submission($id) ?? get_post_status($id);
+            $result['publicationPending'] = self::publication_pending($id);
             $result['slug'] = $result['status'] === 'publish' ? get_post_field('post_name', $id) : '';
         }
         return self::private_draft_response($result);

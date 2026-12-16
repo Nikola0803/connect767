@@ -461,7 +461,7 @@ export async function getListings({ search = "" } = {}) {
           _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
           status: "publish",
           search: search.trim() || undefined,
-        });
+        }, { cache: "no-cache" });
       } catch (error) {
         // An exact multiple of 100 makes WordPress reject the next page
         // instead of returning an empty array. At least one prior page must
@@ -557,7 +557,7 @@ export async function getListingBySlug(slug) {
  */
 export async function getDirectoryCategories() {
   if (isLiveApi) {
-    const wp = await wpClient.get("/listing_category", { per_page: 50, parent: 0 });
+    const wp = await wpClient.get("/listing_category", { per_page: 50, parent: 0 }, { cache: "no-cache" });
     // Drop industry slugs that ended up at the top level, then reconcile the
     // remaining terms with the canonical seven categories. This removes stale
     // duplicate parents such as `eat-drink` while keeping the functional
@@ -596,7 +596,7 @@ export async function matchListings(criteria) {
 
 export async function getFeaturedListings() {
   if (isLiveApi) {
-    const wp = await wpClient.get("/listing", { per_page: 6, featured: true, _embed: 1 });
+    const wp = await wpClient.get("/listing", { per_page: 6, featured: true, _embed: 1 }, { cache: "no-cache" });
     return wp.map(mapListingCpt);
   }
   // Use the same enriched listing models as Browse Directory. The legacy
@@ -833,9 +833,9 @@ export async function submitListing(form, { onCreated, account, clientDraftId, s
   guard();
   const settings = await saveBookingSettings(created.id, form, { completeDraft: true, signal });
   guard();
-  await refreshCurrentUser().catch(() => null);
+  void refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
-    ? { ...created, status: settings.listingStatus, slug: settings.slug || created?.slug }
+    ? { ...created, status: settings.listingStatus, publicationPending: settings.publicationPending, slug: settings.slug || created?.slug }
     : created;
 }
 
@@ -1122,14 +1122,15 @@ export async function updateListing(id, form, { completeDraft = false, baseRevis
       updated.clientDraftId !== clientDraftId || Number(updated.id) !== Number(id)) {
       throw new Error("Your submission could not be confirmed. Check your dashboard before retrying.");
     }
-    await refreshCurrentUser().catch(() => null);
+    // Avatar refresh is independent of the committed listing.
+    void refreshCurrentUser().catch(() => null);
     return updated;
   }
   const settings = await saveBookingSettings(id, form, { completeDraft, signal });
   guard();
-  await refreshCurrentUser().catch(() => null);
+  void refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
-    ? { ...updated, status: settings.listingStatus, slug: settings.slug || updated.slug }
+    ? { ...updated, status: settings.listingStatus, publicationPending: settings.publicationPending, slug: settings.slug || updated.slug }
     : updated;
 }
 

@@ -1,0 +1,199 @@
+// Run with C767_PLAYGROUND_DIR as documented for scripts/test-draft-sync.mjs.
+// Isolated WordPress and SQLite. No mail or outbound HTTP is sent.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const lab = resolve(process.env.C767_PLAYGROUND_DIR || join(repo, '../wordpress-recovery-lab'));
+const moduleUrl = (name) => pathToFileURL(join(lab, 'node_modules', name, 'index.js')).href;
+const { loadNodeRuntime } = await import(moduleUrl('@php-wasm/node'));
+const { bootWordPressAndRequestHandler } = await import(moduleUrl('@wp-playground/wordpress'));
+const zip = async (path) => new File([await readFile(join(lab, path))], path.split('/').at(-1));
+const server = await bootWordPressAndRequestHandler({
+  createPhpRuntime: () => loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } }),
+  maxPhpInstances: 1,
+  phpVersion: '8.3',
+  siteUrl: 'http://listing-mail.test',
+  wordPressZip: await zip('wordpress.zip'),
+  sqliteIntegrationPluginZip: await zip('node_modules/@wp-playground/cli/sqlite-database-integration.zip'),
+  wordpressInstallMode: 'download-and-install',
+  constants: { DISABLE_WP_CRON: true, WP_HTTP_BLOCK_EXTERNAL: true, WP_ENVIRONMENT_TYPE: 'local' },
+});
+const php = await server.getPrimaryPhp();
+for (const name of ['class-notifications', 'trait-listing-mail']) {
+  php.writeFile('/tmp/' + name + '.php', await readFile(join(repo, 'connect767-cms/includes', name + '.php')));
+}
+const response = await php.run({ code: `<?php
+require_once '/wordpress/wp-load.php';
+require_once '/tmp/class-notifications.php';
+function c767_frontend_url($path) { return 'https://fixture.test' . $path; }
+function expect_mail($condition, $name) {
+    if (!$condition) { throw new Exception('FAIL ' . $name); }
+    echo "PASS $name\\n";
+}
+function jobs() {
+    global $wpdb;
+    return $wpdb->get_results($wpdb->prepare(
+        "SELECT option_name, option_value, autoload FROM {$wpdb->options} WHERE option_name LIKE %s",
+        $wpdb->esc_like('c767_listing_mail_job_') . '%'
+    ));
+}
+function release_deferred_jobs() {
+    global $wpdb;
+    foreach (jobs() as $row) {
+        if (is_numeric(substr($row->option_value, 0, 10))) {
+            $wpdb->update($wpdb->options, ['option_value' => '0000000000' . substr($row->option_value, 10)],
+                ['option_name' => $row->option_name]);
+        }
+    }
+}
+function process_mail() { do_action(C767_Notifications::LISTING_MAIL_HOOK); }
+function subjects() {
+    global $mail;
+    return implode(' | ', array_column($mail, 'subject'));
+}
+register_post_type('listing', ['public' => true]);
+C767_Notifications::init();
+$mail = [];
+$fail = '';
+$overlap = true;
+add_filter('pre_wp_mail', function ($value, $args) use (&$mail, &$fail, &$overlap) {
+    $mail[] = $args;
+    if ($overlap) {
+        // Second worker starts after first claim but before first handoff returns.
+        $overlap = false;
+        process_mail();
+    }
+    if ($fail === 'throw') { throw new Exception('uncertain delivery'); }
+    return $fail !== $args['to'];
+}, PHP_INT_MIN, 2);
+update_option('c767_listing_notification_email', 'notify@fixture.test');
+$owner = wp_insert_user([
+    'user_login' => 'owner', 'user_email' => 'owner@fixture.test', 'user_pass' => 'test-only',
+    'meta_input' => ['c767_account_type' => 'business'],
+]);
+do_action('c767_user_registered', $owner, 'business');
+expect_mail(wp_next_scheduled(C767_Notifications::PROFILE_REMINDER_HOOK, [$owner, 1]), 'Reminder scheduled during registration');
+function listing($user, $title) {
+    return wp_insert_post(['post_type' => 'listing', 'post_title' => $title, 'post_author' => $user, 'post_status' => 'pending']);
+}
+$post = listing($owner, 'Fixture');
+wp_publish_post($post);
+for ($i = 0; $i < 2; $i++) {
+    do_action('c767_listing_approved', $post);
+    do_action('c767_listing_submitted', $post, $owner, 'Free');
+}
+expect_mail(!$mail && count(jobs()) === 3 && wp_next_scheduled(C767_Notifications::LISTING_MAIL_HOOK),
+    'Registration, submission and approval queue once without synchronous mail');
+expect_mail(!wp_next_scheduled(C767_Notifications::PROFILE_REMINDER_HOOK, [$owner, 1]), 'Submission still cancels reminders immediately');
+expect_mail(strpos(wp_json_encode(jobs()), '@') === false && !array_diff(array_column(jobs(), 'autoload'), ['no']),
+    'Non-autoloaded rows contain no email addresses');
+process_mail();
+process_mail();
+expect_mail(count($mail) === 3 && strpos(subjects(), 'Welcome') !== false && strpos(subjects(), 'approved') !== false
+    && strpos(subjects(), 'submitted and published') !== false, 'Overlapping workers deliver each recipient exactly once');
+expect_mail(strpos($mail[0]['message'], 'data-c767-email="1"') !== false, 'Branded renderer preserved');
+$mail = [];
+do_action('c767_listing_submitted', $post, $owner, 'Free');
+do_action('c767_listing_approved', $post);
+process_mail();
+expect_mail(!$mail, 'Repeated callbacks after handoff deduplicate');
+$second = listing($owner, 'Second');
+do_action('c767_listing_submitted', $second, $owner, 'Free');
+wp_publish_post($second);
+process_mail();
+expect_mail(count($mail) === 2 && strpos(subjects(), 'submitted and published') !== false
+    && strpos(subjects(), 'We received') === false, 'Pending notice suppressed if already approved');
+$mail = [];
+$third = listing($owner, 'Third');
+do_action('c767_listing_submitted', $third, $owner, 'Free');
+$fail = 'notify@fixture.test';
+process_mail();
+process_mail();
+expect_mail(count($mail) === 2 && strpos(subjects(), 'We received') !== false, 'Failed handoff backs off without delaying pending owner notice');
+$fail = '';
+release_deferred_jobs();
+process_mail();
+process_mail();
+expect_mail(count($mail) === 3 && $mail[2]['to'] === 'notify@fixture.test', 'Only failed recipient retried');
+$mail = [];
+update_post_meta($post, '_c767_stripe_payment_intent', 'fixture-intent-a');
+do_action('c767_listing_payment_confirmed', $post, true);
+do_action('c767_listing_payment_confirmed', $post, true);
+expect_mail(!$mail && strpos(wp_json_encode(jobs()), 'fixture-intent-a') === false, 'Paid listing callback stores no raw payment identifier');
+process_mail();
+expect_mail(count($mail) === 1 && $mail[0]['to'] === 'owner@fixture.test', 'New paid listing gets one payment confirmation');
+update_post_meta($post, '_c767_stripe_payment_intent', 'fixture-intent-b');
+do_action('c767_listing_payment_confirmed', $post, false);
+process_mail();
+expect_mail(count($mail) === 3, 'Separate upgrade still notifies administrator and owner');
+$mail = [];
+$fourth = listing($owner, 'Fourth');
+do_action('c767_listing_submitted', $fourth, $owner, 'Free');
+wp_update_post(['ID' => $fourth, 'post_author' => 1]);
+process_mail();
+expect_mail(!$mail, 'Ownership change cancels obsolete mail');
+$fifth = listing($owner, 'Fifth');
+wp_publish_post($fifth);
+$fail = 'throw';
+process_mail();
+$fail = '';
+release_deferred_jobs();
+process_mail();
+expect_mail(count($mail) === 1 && strpos(wp_json_encode(jobs()), 'unknown:') !== false, 'Unknown mail outcome is quarantined without duplicate send');
+$mail = [];
+$sixth = listing($owner, 'Sixth');
+wp_publish_post($sixth);
+$fail = 'owner@fixture.test';
+for ($i = 0; $i < 6; $i++) { release_deferred_jobs(); process_mail(); }
+expect_mail(count($mail) === 4 && strpos(wp_json_encode(jobs()), 'failed:') !== false, 'Retries bounded and retained for operator review');
+$fail = '';
+function block_storage($query) {
+    return strpos($query, 'INSERT IGNORE') !== false && strpos($query, 'c767_listing_mail_job_') !== false ? '' : $query;
+}
+$mail = [];
+$offline = listing($owner, 'Offline');
+add_filter('query', 'block_storage');
+wp_publish_post($offline);
+remove_filter('query', 'block_storage');
+process_mail();
+expect_mail(count($mail) === 1 && strpos(subjects(), 'Offline') !== false, 'Missing outbox storage falls back to immediate handoff');
+$mail = [];
+$changed = listing($owner, 'Recipient');
+wp_publish_post($changed);
+do_action('c767_listing_submitted', $changed, $owner, 'Free');
+update_option('c767_listing_notification_email', 'replacement@fixture.test');
+process_mail();
+expect_mail(count($mail) === 1 && $mail[0]['to'] === 'owner@fixture.test', 'Removed admin receives no queued private listing details');
+$mail = [];
+$hidden = listing($owner, 'Hidden');
+wp_publish_post($hidden);
+wp_update_post(['ID' => $hidden, 'post_status' => 'pending']);
+process_mail();
+expect_mail(!$mail, 'Unpublished listing suppresses stale approval');
+wp_publish_post($hidden);
+process_mail();
+expect_mail(count($mail) === 1 && strpos(subjects(), 'Hidden') !== false, 'Later legitimate approval remains deliverable');
+$mail = [];
+$waiting = listing($owner, 'Waiting');
+do_action('c767_listing_payment_confirmed', $waiting, true);
+process_mail();
+expect_mail(count($mail) === 1 && strpos($mail[0]['message'], 'publication status') !== false
+    && strpos($mail[0]['message'], '/listings/') === false, 'Payment for a pending listing links to dashboard only');
+$mail = [];
+wp_clear_scheduled_hook(C767_Notifications::LISTING_MAIL_HOOK);
+add_filter('pre_schedule_event', '__return_false');
+$seventh = listing($owner, 'Seventh');
+wp_publish_post($seventh);
+process_mail();
+expect_mail(count($mail) === 1 && strpos(subjects(), 'Seventh') !== false, 'Cron scheduling failure falls back to immediate claimed handoff');
+$mail = [];
+do_action('c767_user_registered', $owner, 'customer');
+expect_mail(count($mail) === 2 && strpos(subjects(), 'Buyers Account') !== false, 'Existing buyer email flow remains immediate');
+` });
+console.log(response.text);
+assert.equal(response.exitCode, 0, response.errors);
+assert.equal(response.text.match(/^PASS /gm)?.length, 23);
+process.exit(0);
