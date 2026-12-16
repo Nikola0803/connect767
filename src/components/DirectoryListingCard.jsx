@@ -36,7 +36,7 @@ const industryLabel = (listing) => {
 
   return industry && industry.toLocaleLowerCase() !== category.toLocaleLowerCase()
     ? industry
-    : "Industry not specified";
+    : category;
 };
 
 function BookingSignal({ listing }) {
@@ -55,57 +55,74 @@ function BookingSignal({ listing }) {
   );
 }
 
-function RatingSignal({ listing }) {
+function ListingDetails({ listing, description, matchScore }) {
+  const years = String(listing.yearsExperience ?? "").trim();
   const count = reviewCount(listing);
-  if (count === 0) {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-600">
-        <i className="ri-sparkling-line text-accent-500" />
-        <span>New<span className="@max-[5.125rem]/score:sr-only"> listing</span></span>
-      </span>
-    );
-  }
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
-      <span className="inline-flex items-center gap-1 text-sm font-semibold text-foreground-950">
-        <i className="ri-star-fill text-accent-500" />
-        {listing.rating}
-      </span>
-      <span className="text-xs text-foreground-500 font-label @max-[3.5rem]/score:sr-only">
-        <span className="@max-[6rem]/score:sr-only">{count} {count === 1 ? "review" : "reviews"}</span>
-        <span className="@min-[6rem]/score:hidden" aria-hidden="true">({count})</span>
-      </span>
-    </span>
+    <div className="mb-3">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="flex min-w-0 items-center gap-1.5 font-heading text-[clamp(1.3rem,7cqw,1.7rem)] font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{listing.title}</span>
+          {listing.verified && (
+            <i className="ri-verified-badge-fill shrink-0 text-base text-primary-600" role="img" aria-label="Verified profile" title="Verified profile" />
+          )}
+        </h3>
+        {matchScore !== undefined && (
+          <span className="shrink-0 rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-700">{matchScore}% Match</span>
+        )}
+      </div>
+      <p data-testid="listing-highlights" className="mt-1 flex flex-wrap items-baseline gap-x-5 overflow-hidden text-[clamp(0.78rem,4cqw,0.9rem)] leading-snug text-foreground-600 [overflow-wrap:anywhere]">
+        <span data-testid="listing-category-industry" className="font-semibold text-primary-600">{industryLabel(listing)}</span>
+        {years && (
+          <span className="relative">
+            {/* The separator falls outside the row when experience wraps. */}
+            <span className="absolute -left-3 text-foreground-400" aria-hidden="true">·</span>
+            {years} {years === "1" ? "year" : "years"} of experience
+          </span>
+        )}
+      </p>
+      <div className="mt-1 flex items-center gap-1.5 text-[clamp(0.78rem,4cqw,0.9rem)] leading-snug text-foreground-600">
+        <i aria-hidden="true" className="ri-map-pin-2-line shrink-0 text-primary-600" />
+        <span className="truncate">{listing.location || "Location available on profile"}</span>
+      </div>
+      {description && (
+        <p data-testid="listing-description-row" className="mt-2.5 line-clamp-2 max-w-3xl text-[clamp(0.78rem,4cqw,0.94rem)] leading-snug text-foreground-600 [overflow-wrap:anywhere]">
+          {description}
+        </p>
+      )}
+      {(listing.bookingEnabled || count > 0) && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          {listing.bookingEnabled && <BookingSignal listing={listing} />}
+          {count > 0 && (
+            <span className="inline-flex items-center gap-1 text-xs text-foreground-600">
+              <i aria-hidden="true" className="ri-star-fill text-accent-500" />
+              <strong className="text-foreground-900">{listing.rating}</strong>
+              {count} {count === 1 ? "review" : "reviews"}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
-function ListingFooter({ listing, showNetwork, listView = false }) {
+function ListingFooter({ listing, showNetwork, listView }) {
   return (
-    <div className={`mt-auto grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-y-2 border-t border-background-200/70 ${listView ? "pt-4" : "pt-3"}`}>
-      <div className="flex min-w-0 flex-wrap items-center gap-3 @max-[50rem]:contents">
-        <div className="@container/score flex min-w-0 flex-1 items-center">
-          <RatingSignal listing={listing} />
-        </div>
-        {listView && listing.bookingEnabled && (
-          <div className="@max-[50rem]:order-first @max-[50rem]:col-span-full">
-            <BookingSignal listing={listing} />
-          </div>
-        )}
-      </div>
+    <div className={`mt-auto flex flex-wrap items-center gap-2 border-t border-background-200 pt-3 ${listView ? "sm:justify-end" : ""}`}>
       {showNetwork && <ProfileNetworkActions profile={listing} directoryCard />}
       {/* Stretch the profile link across the card, keeping Follow independently clickable. */}
       <Link
         to={`/listings/${listing.slug}`}
         aria-label={`View profile for ${listing.title}`}
-        className={`col-start-3 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-primary-700 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.2)] transition-colors after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 ${listView ? "px-3.5 py-2" : "px-3 py-1.5"} ${showNetwork ? "@max-[21rem]:px-2.5" : ""}`}
+        className={`${listView ? "max-sm:ml-auto" : "ml-auto"} inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary-700 px-4 text-[clamp(0.78rem,4cqw,0.94rem)] font-semibold text-background-50 transition-colors after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 pointer-coarse:min-h-11 @max-[18rem]:px-3 @[21rem]:h-10 @[21rem]:px-5`}
       >
-        View profile <i aria-hidden="true" className={`ri-arrow-right-line shrink-0 ${showNetwork ? "@max-[19.5rem]:hidden" : ""}`} />
+        View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
       </Link>
     </div>
   );
 }
 
-function ListingIdentity({ listing, compact = false, alignGridRows = false, recent = false }) {
+function RecentListingIdentity({ listing }) {
   const category = mainCategoryLabel(listing);
 
   return (
@@ -122,8 +139,8 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false, rece
               {category}
             </p>
           </div>
-          <h3 className={`${recent ? "text-lg" : compact ? "text-xl" : "text-[1.22rem]"} ${alignGridRows ? "min-h-[2lh]" : ""} mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700`}>
-            <span className={recent ? "line-clamp-1" : "line-clamp-2"}>{listing.title}</span>
+          <h3 className="text-lg mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700">
+            <span className="line-clamp-1">{listing.title}</span>
             {listing.verified && (
               <i
                 className="ri-verified-badge-fill text-primary-600 text-base flex-shrink-0"
@@ -138,7 +155,7 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false, rece
           {listing.price}
         </span>
       </div>
-      <div className={`${recent ? "mt-1.5" : "mt-2"} flex items-center gap-1.5 text-xs text-foreground-600`}>
+      <div className="mt-1.5 flex items-center gap-1.5 text-xs text-foreground-600">
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-50 text-primary-700">
           <i className="ri-map-pin-2-line text-sm" />
         </span>
@@ -148,37 +165,13 @@ function ListingIdentity({ listing, compact = false, alignGridRows = false, rece
   );
 }
 
-function ListingHighlights({ listing }) {
-  const experience = listing.yearsExperience
-    ? String(listing.yearsExperience)
-    : "Not provided";
-  return (
-    <div data-testid="listing-highlights" className="mt-2 flex min-h-[3.45rem] flex-wrap items-stretch gap-1.5">
-      <div className="flex min-w-[min(100%,4.75rem)] flex-[0.7] flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
-        <span className="block text-[8px] font-semibold uppercase tracking-[0.08em] text-foreground-500">Experience</span>
-        <span className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold leading-tight text-foreground-800" title={experience}>
-          <i className="ri-briefcase-line text-primary-700 flex-shrink-0" />
-          {experience}
-        </span>
-      </div>
-      <div className="flex min-w-[min(100%,6rem)] flex-[1.3] flex-col justify-between rounded-lg border border-background-200 bg-background-100/75 px-2.5 py-2">
-        <span className="block text-[8px] font-semibold uppercase tracking-[0.1em] text-foreground-500">Industry</span>
-        <span className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] font-semibold leading-tight text-foreground-800" title={industryLabel(listing)}>
-          <i className="ri-building-line text-primary-700 flex-shrink-0" />
-          {industryLabel(listing)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
 function Cover({ listing, view = "grid" }) {
   const listView = view === "list";
   const recentView = view === "recent";
   const frame = recentView ? "aspect-[16/9] bg-background-100" : `${DIRECTORY_COVER_FRAME} bg-white`;
 
   return (
-    <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64 sm:self-center" : "m-2 mb-0"}`}>
+    <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-2/5 sm:max-w-64 sm:self-center" : "m-2 mb-0"}`}>
       <div className={`relative w-full overflow-hidden ${frame}`}>
         <ListingCardCover
           listing={listing}
@@ -211,7 +204,7 @@ export default function DirectoryListingCard({
         <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
           <Cover listing={listing} view="recent" />
           <div className="flex min-w-0 flex-1 flex-col p-3">
-            <ListingIdentity listing={listing} recent />
+            <RecentListingIdentity listing={listing} />
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
               <BookingSignal listing={listing} />
               {!listing.bookingEnabled && (
@@ -227,49 +220,14 @@ export default function DirectoryListingCard({
     );
   }
 
-  if (view === "list") {
-    // WebKit can keep the new list layout at zero size after switching from the grid.
-    return (
-      <article className={`@container group relative isolate rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
-        <div className="flex flex-col sm:flex-row">
-          <Cover listing={listing} view="list" />
-          <div className="flex min-w-0 flex-1 flex-col p-5">
-            <div className="flex items-start gap-4">
-              <div className="flex-1 min-w-0"><ListingIdentity listing={listing} compact /></div>
-              {matchScore !== undefined && (
-                <div className="flex-shrink-0 text-right rounded-xl bg-primary-50 border border-primary-100 px-3 py-2">
-                  <div className="text-lg font-heading font-semibold text-primary-700 leading-none">{matchScore}%</div>
-                  <div className="text-[9px] text-primary-700 font-label uppercase tracking-wide mt-1">Match</div>
-                </div>
-              )}
-            </div>
-            {description && <p className="text-sm text-foreground-600 leading-relaxed mt-3 line-clamp-2 max-w-3xl">{description}</p>}
-            <ListingHighlights listing={listing} />
-            <ListingFooter listing={listing} showNetwork={showNetwork} listView />
-          </div>
-        </div>
-      </article>
-    );
-  }
-
+  // List view must lay out immediately after switching from the grid in WebKit.
+  const listView = view === "list";
   return (
-    <article className={`content-auto-card @container group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 before:absolute before:inset-x-6 before:top-0 before:z-20 before:h-[3px] before:rounded-b-full before:bg-gradient-to-r before:from-primary-500 before:via-primary-300 before:to-accent-400 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)] ${className}`}>
-      <div className="flex h-full flex-col">
-        <Cover listing={listing} />
-        <div className="flex min-w-0 flex-1 flex-col p-3.5">
-          <ListingIdentity listing={listing} alignGridRows />
-          <p
-            data-testid="listing-description-row"
-            className="mt-2 h-8 line-clamp-2 text-xs leading-snug text-foreground-600"
-          >
-            {description || "\u00a0"}
-          </p>
-          <ListingHighlights listing={listing} />
-          <div data-testid="listing-booking-row" className="my-2 flex min-h-7 items-start">
-            {listing.bookingEnabled && <BookingSignal listing={listing} />}
-          </div>
-          <ListingFooter listing={listing} showNetwork={showNetwork} />
-        </div>
+    <article className={`@container group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_6px_22px_rgba(37,30,20,0.05)] transition-shadow hover:shadow-[0_10px_28px_rgba(31,112,78,0.1)] ${listView ? "sm:flex-row" : "content-auto-card"} ${className}`}>
+      <Cover listing={listing} view={view} />
+      <div className="flex min-w-0 flex-1 flex-col px-[clamp(0.875rem,5cqw,1.25rem)] pb-3.5 pt-3 @[21rem]:py-4">
+        <ListingDetails listing={listing} description={description} matchScore={matchScore} />
+        <ListingFooter listing={listing} showNetwork={showNetwork} listView={listView} />
       </div>
     </article>
   );

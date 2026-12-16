@@ -148,16 +148,15 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
     const Follow = authenticated ? "button" : Link;
     return (
       <>
-        {/* The transparent extension keeps a 44px touch target around the 28px pill. */}
         <Follow
           {...followProps}
-          className="relative z-30 col-start-2 mx-1.5 inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-full border border-primary-200 px-2 text-[11px] font-semibold text-primary-700 transition-colors after:absolute after:-inset-y-2 after:inset-x-0 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-primary-50"
+          className="relative z-30 inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-primary-200 px-3.5 text-[clamp(0.78rem,4cqw,0.94rem)] font-semibold text-primary-700 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 pointer-coarse:min-h-11 @max-[18rem]:px-2.5 @[21rem]:h-10 @[21rem]:px-4 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-primary-50"
         >
-          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-sm @max-[17.5rem]:hidden`} />
+          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-sm @max-[16rem]:hidden`} />
           {followLabel}
         </Follow>
-        {status.type === "personal" && <span className="order-last col-span-full text-xs font-semibold text-primary-800">Professional profile</span>}
-        {error && <p className="order-last col-span-full text-xs text-red-700" role="alert">{error}</p>}
+        {status.type === "personal" && <span className="order-last basis-full text-xs font-semibold text-primary-800">Professional profile</span>}
+        {error && <p className="order-last basis-full text-xs text-red-700" role="alert">{error}</p>}
       </>
     );
   }
