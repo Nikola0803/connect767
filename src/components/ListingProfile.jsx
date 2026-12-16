@@ -4,15 +4,12 @@ import StarRating from "./ui/StarRating";
 import TierBadge from "./ui/TierBadge";
 import { geocodeLocation, staticMapUrl, embedMapUrl, MAPBOX_TOKEN } from "../lib/mapbox";
 import { useSavedListings } from "../hooks/useSavedListings";
-import {
-  imageCropStyle,
-  normalizeImageFit,
-  resolveSmartImageFit,
-} from "../lib/imagePosition";
+import { DIRECTORY_COVER_FRAME, imageCropStyle } from "../lib/imagePosition";
+import { listingCoverSource } from "../lib/listingCover";
+import ListingCover from "./ui/ListingCover";
 import BookingForm from "./BookingForm";
 import ShareMenu from "./ShareMenu";
 import { WriteReviewButton } from "./WriteReviewModal";
-import DefaultListingCover from "./ui/DefaultListingCover";
 import ListingProducts from "./ListingProducts";
 import NetworkList from "./network/NetworkList";
 import ProfileNetworkActions from "./network/ProfileNetworkActions";
@@ -95,8 +92,7 @@ const profileSections = [
 
 /** Shared presentation for the live listing profile and the listing form preview. */
 export default function ListingProfile({ data, isPreview = false }) {
-  const [activeImage, setActiveImage] = useState(0);
-  const [coverNaturalRatio, setCoverNaturalRatio] = useState(null);
+  const [selectedPhoto, setSelectedPhoto] = useState(null);
   const [sectionRequest, setSectionRequest] = useState(null);
   const [mapCoords, setMapCoords] = useState(null);
   const [hasProducts, setHasProducts] = useState(false);
@@ -114,8 +110,12 @@ export default function ListingProfile({ data, isPreview = false }) {
   const relationshipSection = relationshipSections.find(([id]) => id === sectionRequest?.id);
   const activeSection = sections.some(([id]) => id === sectionRequest?.id) ? sectionRequest.id : "overview";
   const sectionTarget = relationshipSection ? "listing-relationships" : `listing-${activeSection}`;
-  const uniqueGallery = dedupeListingGallery(data.gallery);
-  const gallery = uniqueGallery.length > 0 ? uniqueGallery : [{ alt: data.title, src: "" }];
+  const cover = listingCoverSource(data);
+  const photos = data.gallery || [];
+  const gallery = dedupeListingGallery(
+    cover && cover !== photos[0]?.src ? [{ src: cover, alt: data.title }, ...photos] : photos,
+  );
+  const activeImage = Math.max(0, gallery.findIndex((photo) => photo.src === selectedPhoto));
   const saved = !isPreview && isSaved(data.slug);
   const sharePath = data.slug && `/listings/${encodeURIComponent(data.slug)}`;
   const shareUrl = sharePath && typeof window !== "undefined"
@@ -137,21 +137,6 @@ export default function ListingProfile({ data, isPreview = false }) {
   const parsedHours = data.hours.map(parseBusinessHours);
   const regularHours = parsedHours.filter(({ day }) => !/^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
   const weekendHours = parsedHours.filter(({ day }) => /^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
-  const requestedCoverFit = normalizeImageFit(data.coverFit, "smart");
-  const resolvedCoverFit = resolveSmartImageFit(requestedCoverFit, coverNaturalRatio);
-  const coverUsesContain = resolvedCoverFit === "contain";
-
-  useEffect(() => {
-    setCoverNaturalRatio(null);
-  }, [gallery[0]?.src]);
-
-  const captureCoverRatio = (event) => {
-    const image = event.currentTarget;
-    if (image.naturalWidth && image.naturalHeight) {
-      setCoverNaturalRatio(image.naturalWidth / image.naturalHeight);
-    }
-  };
-
   useEffect(() => {
     if (sectionRequest?.id !== activeSection) return;
     document.getElementById(sectionTarget)?.scrollIntoView?.({
@@ -166,7 +151,9 @@ export default function ListingProfile({ data, isPreview = false }) {
       slug: data.slug,
       title: data.title,
       category: data.category,
-      image: gallery[0]?.src || "",
+      image: cover,
+      coverPosition: data.coverPosition,
+      coverZoom: data.coverZoom,
     });
   };
 
@@ -249,29 +236,29 @@ export default function ListingProfile({ data, isPreview = false }) {
       <div className="w-full px-4 md:px-8 lg:px-12 py-8">
         <div className="max-w-7xl mx-auto lg:grid lg:grid-cols-3 lg:items-start lg:gap-x-8">
           <div id="listing-gallery" className="max-w-5xl scroll-mt-28 lg:col-span-2 lg:col-start-1 lg:row-start-1">
-            <section className="relative w-full overflow-hidden rounded-[1.75rem] border border-background-200/80 bg-background-100 shadow-[0_24px_70px_rgba(29,42,35,0.12)]">
-            <div className="relative aspect-[16/9] w-full">
-              {gallery[activeImage]?.src ? (
-                <img
-                  alt={gallery[activeImage]?.alt}
-                  className={`h-full w-full ${activeImage === 0 ? `listing-profile-cover-media ${coverUsesContain ? "object-contain bg-background-100" : "object-cover"}` : "object-contain bg-background-100"}`}
-                  src={gallery[activeImage]?.src}
-                  style={
-                    activeImage === 0
-                      ? imageCropStyle(data.coverPosition, data.coverZoom, resolvedCoverFit)
-                      : undefined
-                  }
-                  onLoad={activeImage === 0 ? captureCoverRatio : undefined}
+            <section className="relative w-full overflow-hidden rounded-[1.75rem]">
+              {activeImage === 0 ? (
+                <ListingCover
+                  listing={data}
+                  alt={gallery[0]?.alt || data.title}
+                  loading="eager"
+                  sizes="(min-width: 1376px) 843px, (min-width: 1024px) 66vw, 100vw"
                 />
               ) : (
-                <DefaultListingCover title={data.title} />
+                <div className={`relative w-full bg-background-100 ${DIRECTORY_COVER_FRAME}`}>
+                  <img
+                    alt={gallery[activeImage].alt}
+                    className="absolute inset-0 w-full !h-full object-contain"
+                    src={gallery[activeImage].src}
+                  />
+                </div>
               )}
               {gallery.length > 1 && (
                 <>
                   <button
                     aria-label="Previous image"
                     type="button"
-                    onClick={() => setActiveImage((i) => (i - 1 + gallery.length) % gallery.length)}
+                    onClick={() => setSelectedPhoto(gallery[(activeImage - 1 + gallery.length) % gallery.length].src)}
                     className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-foreground-950 shadow-md backdrop-blur transition hover:bg-white"
                   >
                     <i className="ri-arrow-left-s-line text-xl" />
@@ -279,15 +266,13 @@ export default function ListingProfile({ data, isPreview = false }) {
                   <button
                     aria-label="Next image"
                     type="button"
-                    onClick={() => setActiveImage((i) => (i + 1) % gallery.length)}
+                    onClick={() => setSelectedPhoto(gallery[(activeImage + 1) % gallery.length].src)}
                     className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-foreground-950 shadow-md backdrop-blur transition hover:bg-white"
                   >
                     <i className="ri-arrow-right-s-line text-xl" />
                   </button>
                 </>
               )}
-
-            </div>
             </section>
 
             {gallery.length > 1 && (
@@ -296,14 +281,19 @@ export default function ListingProfile({ data, isPreview = false }) {
                   <button
                     key={img.src || i}
                     type="button"
-                    onClick={() => setActiveImage(i)}
-                    className={`h-16 w-20 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                    onClick={() => setSelectedPhoto(img.src)}
+                    aria-pressed={i === activeImage}
+                    className={`relative w-20 shrink-0 overflow-hidden rounded-xl ${DIRECTORY_COVER_FRAME} ${
                       i === activeImage
-                        ? "border-primary-500 ring-2 ring-primary-100"
-                        : "border-background-200 opacity-70 hover:opacity-100"
+                        ? "ring-2 ring-inset ring-primary-500"
+                        : "opacity-70 hover:opacity-100"
                     }`}
                   >
-                    <img alt={`${data.title} thumbnail ${i + 1}`} className="h-full w-full object-cover" src={img.src} />
+                    {i === 0 ? (
+                      <ListingCover listing={data} alt={`${data.title} thumbnail 1`} sizes="80px" />
+                    ) : (
+                      <img alt={`${data.title} thumbnail ${i + 1}`} className="absolute inset-0 !h-full w-full object-cover" src={img.src} />
+                    )}
                   </button>
                 ))}
               </div>

@@ -631,6 +631,13 @@ describe("mapListingCpt", () => {
     expect(mapped.title).toBe("Acme Co");
   });
 
+  it("matches the photo editor's centered default and keeps explicit cover anchors", () => {
+    const row = { id: 1, slug: "legacy", title: "Legacy" };
+    expect(mapListingCpt({ ...row, acf: {} }).coverPosition).toBe("center");
+    expect(mapListingCpt({ ...row, meta: { cover_position: "top" } }).coverPosition).toBe("top");
+    expect(mapListingCpt({ ...row, acf: { cover_position: "31% 67%" } }).coverPosition).toBe("31% 67%");
+  });
+
   it("defaults legacy covers to Smart while preserving new explicit choices", () => {
     expect(mapListingCpt({ id: 1, slug: "legacy", title: "Legacy", acf: {} }).coverFit).toBe("smart");
     expect(
