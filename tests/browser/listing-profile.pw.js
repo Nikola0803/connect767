@@ -50,7 +50,7 @@ test("directory previews show the whole image without changing the profile crop"
     }
     await expect(image).toHaveCSS("filter", "none");
     const card = page.getByRole("article").filter({ hasText: "Wide Logo" });
-    await expect(card.getByTestId("listing-highlights")).toHaveText(/IT Support.*20 years of experience/);
+    await expect(card.getByTestId("listing-highlights")).toHaveText(/IT Support.*20 Yrs\. Exp/);
     await expect(card).not.toContainText(/New listing|\$\$/);
     const follow = card.getByRole("link", { name: "Sign in to follow Wide Logo" });
     const profile = card.getByRole("link", { name: "View profile for Wide Logo" });

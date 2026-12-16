@@ -102,8 +102,9 @@ describe("directory card details", () => {
   });
 
   it.each([
-    ["grid", "12", "12 years of experience"],
-    ["list", 1, "1 year of experience"],
+    ["grid", "4", "4 Yrs. Exp"],
+    ["grid", "12", "12 Yrs. Exp"],
+    ["list", 1, "1 Yr. Exp"],
   ])("puts industry and experience directly after the title in %s view", (view, yearsExperience, experience) => {
     render(
       <DirectoryListingCard view={view} listing={{ ...listing, yearsExperience }} />,

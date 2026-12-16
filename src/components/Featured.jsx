@@ -147,6 +147,7 @@ export default function Featured() {
                 >
                   <DirectoryListingCard
                     listing={item}
+                    className="h-full"
                     showNetwork
                     saved={savedSlugs.has(item.slug)}
                     onToggleSaved={(event, listing) => toggleSave(event, listing.slug)}
