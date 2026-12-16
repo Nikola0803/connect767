@@ -48,6 +48,12 @@ $id = (int) get_option('_test_id');
 $request = new WP_REST_Request('POST');
 $request->set_file_params($_FILES);
 $request->set_body_params(wp_unslash($_POST));
+if (isset($_POST['testSizes'])) {
+    add_image_size('woocommerce_single', 600, 0);
+    add_image_size('woocommerce_thumbnail', 310, 310, true);
+    add_image_size('woocommerce_gallery_thumbnail', 110, 110, true);
+    add_image_size('site_preview', 450, 0);
+}
 if (isset($_POST['failSecond'])) {
     add_filter('wp_handle_sideload_prefilter', static function ($file) {
         static $n = 0;
@@ -63,7 +69,23 @@ if (!$standalone) {
     $wpdb->query($ok ? 'COMMIT' : 'ROLLBACK');
     C767_Listing_Draft_Media::finish($ok);
 }
-echo json_encode($ok ? 'ok' : $result->get_error_code());
+if ($ok && isset($_POST['testSizes'])) {
+    $images = [];
+    foreach (get_attached_media('image', $id) as $attachment) {
+        $aid = $attachment->ID;
+        $slot = explode(':', get_post_meta($aid, '_c767_draft_upload', true))[0];
+        $metadata = wp_get_attachment_metadata($aid);
+        $images[$slot] = [
+            'sizes' => array_keys($metadata['sizes']),
+            'width' => $metadata['width'],
+            'srcset' => wp_get_attachment_image_srcset($aid, 'large'),
+            'after' => array_keys(apply_filters('intermediate_image_sizes_advanced', wp_get_registered_image_subsizes(), $metadata, $aid)),
+        ];
+    }
+    echo json_encode($images);
+} else {
+    echo json_encode($ok ? 'ok' : $result->get_error_code());
+}
 `);
 
 async function run(code) {
@@ -220,6 +242,22 @@ try {
     `);
     // WordPress denies detached private media with its own 401 after deletion.
     assert.deepEqual(visibility, [404, 401, 'private', 200, []]);
+  });
+  await newListing();
+  await test('Skip unused logo and gallery sizes, preserve cover srcset and restore normal processing', async () => {
+    const images = await post({ logo: second, coverPhoto: second, 'gallery[0]': second, testSizes: '1' });
+    for (const slot of ['coverPhoto', 'gallery', 'logo']) {
+      const { width, sizes, after } = images[slot];
+      assert.equal(width, 2400);
+      for (const name of ['thumbnail', 'medium', 'medium_large', 'large', 'site_preview']) {
+        assert.ok(sizes.includes(name), slot + ' missing ' + name);
+      }
+      for (const name of ['1536x1536', '2048x2048', 'woocommerce_single', 'woocommerce_thumbnail', 'woocommerce_gallery_thumbnail']) {
+        assert.equal(sizes.includes(name), slot === 'coverPhoto', slot + ' / ' + name);
+        assert.ok(after.includes(name), 'leaked filter for ' + name);
+      }
+    }
+    assert.match(images.coverPhoto.srcset, /2048w/);
   });
   console.log('Draft media integration passed:', passed);
 } catch (error) {

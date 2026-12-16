@@ -52,6 +52,15 @@ describe("mobile account autofill", () => {
 });
 
 describe("listing submission confirmation", () => {
+  it.each(["free", "classified"])("distinguishes a queued %s publication from a live or unpaid listing", (tier) => {
+    const receipt = listingSubmissionConfirmation({
+      tier, listingStatus: "draft", paymentStatus: tier === "classified" ? "paid" : undefined,
+      publicationPending: true,
+    });
+    expect(receipt.title).toBe(tier === "classified" ? "Payment received" : "Listing received");
+    expect(receipt.message).toContain("retry publication automatically");
+  });
+
   it("shows the active Free plan after postponing a published upgrade", () => {
     expect(listingSubmissionConfirmation({ isEditing: true, tier: "classified", listingStatus: "publish", paymentStatus: "unpaid" })).toEqual({
       title: "Changes saved",

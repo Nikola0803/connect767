@@ -438,6 +438,7 @@ class C767_Stripe_Listing_Checkout
             'status' => 'paid',
             'listingId' => $listing_id,
             'listingStatus' => $listing_status,
+            'publicationPending' => C767_REST_Listings::publication_pending($listing_id),
             'slug' => $listing_status === 'publish' ? get_post_field('post_name', $listing_id) : '',
         ]);
     }

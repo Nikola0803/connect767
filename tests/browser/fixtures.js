@@ -5,6 +5,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 export const mockCmsUrl = process.env.C767_MOCK_CMS_URL || "http://127.0.0.1:5192";
 export const auditWidths = [320, 360, 375, 390, 393, 412, 414, 430, 480, 540, 600, 690, 768, 820, 915, 1024, 1280, 1440];
 const transparentImage = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+const staticFixtureRoot = process.env.C767_FIXTURE_STATIC_DIR ? resolve(process.env.C767_FIXTURE_STATIC_DIR) : null;
 const staticMockRoot = process.env.C767_MOCK_CMS_STATIC_DIR ? resolve(process.env.C767_MOCK_CMS_STATIC_DIR) : null;
 
 export const test = base.extend({
@@ -24,9 +25,11 @@ export async function isolatedRoute(route) {
   const request = route.request();
   const url = new URL(request.url());
   if (url.hostname === "127.0.0.1" && !url.pathname.startsWith("/wp-json/") && ["GET", "HEAD"].includes(request.method())) {
-    if (staticMockRoot && url.origin === mockCmsUrl) {
-      const file = resolve(staticMockRoot, extname(url.pathname) ? `.${url.pathname}` : "index.html");
-      const path = relative(staticMockRoot, file);
+    const root = url.origin === mockCmsUrl ? staticMockRoot :
+      url.origin === process.env.C767_FIXTURE_URL ? staticFixtureRoot : null;
+    if (root) {
+      const file = resolve(root, extname(url.pathname) ? `.${url.pathname}` : "index.html");
+      const path = relative(root, file);
       if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return route.abort("blockedbyclient");
       const fileStat = await stat(file).catch(() => null);
       return fileStat?.isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });

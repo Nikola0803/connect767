@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.16 =
+* Retry failed publication writes for eligible, completed listings. Preserve moderation and Classified payment requirements.
+* Queue business registration, listing and payment notifications with duplicate protection and bounded retries.
+* Skip unused image sizes on listing logos and galleries while retaining responsive covers.
+* Run WP-Cron regularly for queued work. See docs/listing-publication.md for rollout, monitoring and rollback.
+
 = 2.17.15 =
 * Protect account drafts with per-owner keys, atomic revisions, conflict recovery and durable terminal states.
 * Validate and stage listing photos, protect unpublished attachments from discovery and preserve gallery order.
