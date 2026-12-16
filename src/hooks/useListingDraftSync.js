@@ -93,7 +93,11 @@ export function useDraftEditorLock(owner, id) {
       }
       if (!signal.aborted) setLease({ key, state: "active" });
     };
-    void acquire();
+    // Strict Mode replays this effect on mount. Let cleanup cancel the first
+    // request before it can compete with this tab's own editor for the lock.
+    queueMicrotask(() => {
+      if (!signal.aborted) void acquire();
+    });
     window.addEventListener("pagehide", release);
     window.addEventListener("pageshow", restored);
     return () => {
