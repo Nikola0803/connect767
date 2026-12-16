@@ -1,13 +1,4 @@
-/**
- * Shared crop-anchor + zoom helper for the logo/cover photo position picker
- * (AddListingPage.jsx's PositionPicker) and wherever those images are
- * actually rendered (ListingProfile.jsx, DirectoryListingCard.jsx,
- * Featured.jsx, ListingsGrid.jsx). A full 3x3 grid (not just vertical
- * top/center/bottom) plus a zoom scale — still a closed/clamped set rather
- * than a free-form drag-to-reposition editor, kept simple on purpose. See
- * class-rest-listings.php's sanitize_position()/sanitize_zoom() for the
- * matching server-side whitelist/clamp.
- */
+// Preserve legacy named anchors alongside the drag editor’s percentage coordinates.
 export const POSITION_CHOICES = [
   { value: "top-left", label: "↖", title: "Top left", css: "left top" },
   { value: "top", label: "↑", title: "Top", css: "center top" },
@@ -25,22 +16,9 @@ export const ZOOM_MAX = 2.5;
 export const DIRECTORY_COVER_RATIO = 4 / 3;
 export const DIRECTORY_COVER_FRAME = "aspect-[4/3]";
 
-/** Smart is the default; contain and cover remain explicit owner choices. */
+/** Keep the stored fit value on untouched photos from older CMS versions. */
 export function normalizeImageFit(value, fallback = "cover") {
   return value === "smart" || value === "contain" || value === "cover" ? value : fallback;
-}
-
-/**
- * Choose whether Smart mode should crop or display the full image.
- * Directory cards and their previews use the card ratio as the upper limit
- * so wider artwork retains its full width.
- */
-export function resolveSmartImageFit(fit, naturalRatio, maxCoverRatio = 1.9) {
-  const mode = normalizeImageFit(fit, "smart");
-  if (mode !== "smart") return mode;
-  const ratio = Number(naturalRatio);
-  if (!Number.isFinite(ratio) || ratio <= 0) return "contain";
-  return ratio >= 0.85 && ratio <= maxCoverRatio ? "cover" : "contain";
 }
 
 /** Matches a free-form "37% 62%" position produced by dragging. */
@@ -50,7 +28,7 @@ const PERCENT_POSITION = /^(-?\d{1,3}(?:\.\d+)?)%\s+(-?\d{1,3}(?:\.\d+)?)%$/;
 export function parsePosition(value) {
   const m = PERCENT_POSITION.exec(String(value || "").trim());
   if (!m) return null;
-  return { x: Number(m[1]), y: Number(m[2]) };
+  return { x: clampPercent(m[1]), y: clampPercent(m[2]) };
 }
 
 export const formatPosition = (x, y) =>
@@ -122,22 +100,8 @@ export function coverDragTravel(frameWidth, frameHeight, naturalRatio, zoom = 1)
   };
 }
 
-/**
- * Combined inline style for an <img> using object-fit: cover, rendered
- * inside a SEPARATE overflow-hidden wrapper (not on the img's own
- * border-radius) — putting both the shape/clip and the zoom transform on
- * the same element scales the clip boundary right along with the image,
- * which just draws a bigger shape showing the same crop instead of
- * actually zooming in. `transform` is only included when zoom isn't the
- * 1x default, so cards that also have a CSS hover-scale class (e.g.
- * `group-hover:scale-105`) keep working normally for the common case of
- * no zoom set — an inline `transform` would otherwise permanently
- * override that class regardless of hover state.
- */
-export function imageCropStyle(position, zoom, fit = "cover") {
-  if (normalizeImageFit(fit) !== "cover") {
-    return { objectPosition: "center" };
-  }
+/** The frame clips the image. Zoom around the same anchor used by object-fit. */
+export function imageCropStyle(position, zoom) {
   const z = clampZoom(zoom ?? 1);
   return {
     objectPosition: cssObjectPosition(position),

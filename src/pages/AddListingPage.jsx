@@ -34,7 +34,7 @@ import ListingProfile from "../components/ListingProfile";
 import PaypalButton from "../components/PaypalButton";
 import { FormField, Input, Select, Textarea } from "../components/ui/FormField";
 import PositionPicker from "../components/ui/PositionPicker";
-import { ListingCoverBackdrop } from "../components/ui/ListingCardCover";
+import ListingCover from "../components/ui/ListingCover";
 import PayoutSettingsFields from "../components/PayoutSettingsFields";
 import BookingRateEditor from "../components/booking/BookingRateEditor";
 import {
@@ -65,7 +65,7 @@ import {
   saveListingEditRecovery,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
-import { DIRECTORY_COVER_FRAME, DIRECTORY_COVER_RATIO, imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
+import { DIRECTORY_COVER_FRAME, DIRECTORY_COVER_RATIO, imageCropStyle, normalizeImageFit } from "../lib/imagePosition";
 import { decodeEntities } from "../lib/mappers";
 import {
   LISTING_SOCIAL_LINK_PREFIXES,
@@ -95,7 +95,7 @@ import {
 } from "../lib/listingOnboarding";
 
 const GUEST_DRAFT_OWNER = "guest";
-const COVER_PHOTO_GUIDANCE = "Recommended for directory cards: 1600 × 1200 px (4:3). Max 2 MB.";
+const COVER_PHOTO_GUIDANCE = "Recommended: 1600 × 1200 pixels (4:3).";
 
 const steps = [
   { n: 1, label: "Plan" },
@@ -511,6 +511,7 @@ function buildPreviewData(form) {
     logo: form.logoPreview || "",
     logoPosition: form.logoPosition || "center",
     logoZoom: form.logoZoom || 1,
+    coverPhoto: form.photoPreview || "",
     coverPosition: form.coverPosition || "center",
     coverZoom: form.coverZoom || 1,
     coverFit: form.coverFit || "smart",
@@ -703,20 +704,20 @@ function SocialHandleInput({ prefix, value, ...props }) {
   );
 }
 
-function QuickPhotoPreview({ src, alt, shape, position, zoom, fit }) {
-  const [naturalRatio, setNaturalRatio] = useState(null);
-  const cover = shape === "cover";
-  const displayFit = cover ? resolveSmartImageFit(fit, naturalRatio, DIRECTORY_COVER_RATIO) : "cover";
-  return (
-    <div className={`relative overflow-hidden border border-background-200 bg-background-100 ${cover ? `w-full rounded-xl ${DIRECTORY_COVER_FRAME}` : "mx-auto size-28 rounded-full"}`}>
-      {displayFit === "contain" && <ListingCoverBackdrop src={src} />}
-      <img
-        src={src}
+function QuickPhotoPreview({ src, alt, shape, position, zoom }) {
+  if (shape === "cover") {
+    return (
+      <ListingCover
+        listing={{ coverPhoto: src, coverPosition: position, coverZoom: zoom }}
         alt={alt}
-        onLoad={({ currentTarget }) => setNaturalRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
-        className={`absolute inset-0 size-full ${cover ? "listing-cover-media" : ""} ${displayFit === "contain" ? "object-contain" : "object-cover"}`}
-        style={imageCropStyle(position, zoom, displayFit)}
+        className="rounded-xl"
       />
+    );
+  }
+
+  return (
+    <div className="relative mx-auto size-28 overflow-hidden rounded-full border border-background-200 bg-background-100">
+      <img src={src} alt={alt} className="absolute inset-0 size-full object-cover" style={imageCropStyle(position, zoom)} />
     </div>
   );
 }
@@ -1546,6 +1547,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         return;
       }
       setCoverPhotoError("");
+      if (quickPhotos) setQuickCrop(width / height === DIRECTORY_COVER_RATIO ? "" : "cover");
       noteListingStarted();
       setForm((current) => {
         if (current.photoPreview?.startsWith("blob:")) URL.revokeObjectURL(current.photoPreview);
@@ -1553,7 +1555,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
           ...current,
           photoFile: file,
           photoPreview: URL.createObjectURL(file),
-          coverFit: "smart",
+          coverFit: "cover",
           coverPosition: "center",
           coverZoom: 1,
         };
@@ -2715,18 +2717,16 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     ) : (
                       <>
                         {quickPhotos && quickCrop !== "cover" ? (
-                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover photo" shape="cover" position={form.coverPosition} zoom={form.coverZoom} fit={form.coverFit} />
+                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover photo" shape="cover" position={form.coverPosition} zoom={form.coverZoom} />
                         ) : <PositionPicker
                           src={form.photoPreview}
                           shape="cover"
                           position={form.coverPosition}
                           zoom={form.coverZoom}
-                          fit={form.coverFit}
                           onPositionChange={(value) =>
-                            setForm((f) => ({ ...f, coverPosition: value }))
+                            setForm((f) => ({ ...f, coverPosition: value, coverFit: "cover" }))
                           }
-                          onZoomChange={(value) => setForm((f) => ({ ...f, coverZoom: value }))}
-                          onFitChange={(value) => setForm((f) => ({ ...f, coverFit: value }))}
+                          onZoomChange={(value) => setForm((f) => ({ ...f, coverZoom: value, coverFit: "cover" }))}
                         />}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">
@@ -2741,8 +2741,8 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                             />
                           </label>
                           {quickPhotos && (
-                            <button type="button" aria-expanded={quickCrop === "cover"} aria-label="Adjust cover photo crop" onClick={() => setQuickCrop((current) => current === "cover" ? "" : "cover")} className="min-h-11 rounded-lg border border-background-300 px-3 text-xs font-semibold hover:bg-background-100">
-                              Adjust crop
+                            <button type="button" aria-expanded={quickCrop === "cover"} aria-label={quickCrop === "cover" ? "Done adjusting cover photo crop" : "Adjust cover photo crop"} onClick={() => setQuickCrop((current) => current === "cover" ? "" : "cover")} className="min-h-11 rounded-lg border border-background-300 px-3 text-xs font-semibold hover:bg-background-100">
+                              {quickCrop === "cover" ? "Done" : "Adjust crop"}
                             </button>
                           )}
                           <button
@@ -2870,7 +2870,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                       </span>
                       {form.photoPreview ? (
                         <div className="w-40">
-                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover" shape="cover" position={form.coverPosition} zoom={form.coverZoom} fit={form.coverFit} />
+                          <QuickPhotoPreview key={form.photoPreview} src={form.photoPreview} alt="Cover" shape="cover" position={form.coverPosition} zoom={form.coverZoom} />
                         </div>
                       ) : (
                         <div className={`w-40 rounded-lg border border-dashed border-background-300 flex items-center justify-center ${DIRECTORY_COVER_FRAME}`}>

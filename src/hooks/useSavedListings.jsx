@@ -92,6 +92,8 @@ export function SavedListingsProvider({ children }) {
               title: listing.title,
               category: listing.category,
               image: listing.image || listing.gallery?.[0]?.src || "",
+              coverPosition: listing.coverPosition,
+              coverZoom: listing.coverZoom,
             },
           ]
     );

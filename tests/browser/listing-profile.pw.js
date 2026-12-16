@@ -1,31 +1,63 @@
 import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
-test("a wide cover without stored dimensions occupies the full directory card frame", async ({ page }) => {
-  const url = `${mockCmsUrl}/wide-cover.svg`;
-  await page.route(url, (route) => route.fulfill({
+async function checkCover(image, position, zoom) {
+  await image.scrollIntoViewIfNeeded();
+  await expect.poll(() => image.evaluate((photo) => photo.naturalWidth)).toBeGreaterThan(0);
+  await expect(image).toHaveCSS("object-fit", "cover");
+  await expect(image).toHaveCSS("object-position", position);
+  await expect.poll(() => image.evaluate((photo, scale) => {
+    const frame = photo.parentElement;
+    const style = getComputedStyle(photo);
+    const [x, y] = style.objectPosition.split(" ").map(parseFloat);
+    const [ox, oy] = style.transformOrigin.split(" ").map(parseFloat);
+    const factor = style.transform === "none" ? 1 : new DOMMatrix(style.transform).a;
+    return frame.clientWidth > 0 && frame.querySelectorAll("img").length === 1 &&
+      Math.abs(frame.clientHeight - frame.clientWidth * 0.75) <= 1 &&
+      photo.clientWidth === frame.clientWidth && photo.clientHeight === frame.clientHeight &&
+      Math.abs(factor - scale) < 0.001 && (scale === 1 ||
+        (Math.abs(ox - photo.clientWidth * x / 100) < 1 && Math.abs(oy - photo.clientHeight * y / 100) < 1));
+  }, zoom)).toBe(true);
+}
+
+test("one 4:3 crop persists across directory, profile and responsive thumbnail", async ({ page }) => {
+  const url = mockCmsUrl + "/wide-cover.svg";
+  await page.route(/\/wide-cover(-small)?\.svg$/, (route) => route.fulfill({
     contentType: "image/svg+xml",
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%"/></svg>',
   }));
+  const srcset = mockCmsUrl + "/wide-cover-small.svg 480w, " + url + " 1600w";
   await mockCms(page, {
     "GET /wp/v2/listing": [{
-      id: 211,
-      slug: "wide-logo",
-      title: { rendered: "Wide Logo" },
-      featured_image: { url },
+      id: 211, slug: "wide-logo", title: { rendered: "Wide Logo" },
+      featured_image: { url, srcset, width: 1600, height: 900 },
+      meta: { cover_position: "63% 30%", cover_zoom: "1.25", cover_fit: "contain" },
+      acf: { gallery: [{ url: "/connect767-favicon.png", alt: "Gallery photo" }] },
     }],
   });
-  await openRoute(page, `${mockCmsUrl}/listings`);
-  const image = page.getByRole("img", { name: /Wide Logo/ });
-  await image.scrollIntoViewIfNeeded();
-  await expect(image).toHaveJSProperty("naturalWidth", 1600);
-  await expect(image).toHaveCSS("object-fit", "contain");
-  // The global img height reset can override a full-height utility in the compiled CSS.
-  await expect.poll(() => image.evaluate((photo) => {
-    const frame = photo.parentElement;
-    const backdrop = frame.querySelector('img[aria-hidden="true"]');
-    return frame.clientHeight > 0 && photo.clientHeight === frame.clientHeight &&
-      backdrop?.clientHeight === frame.clientHeight;
-  })).toBe(true);
+
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openRoute(page, mockCmsUrl + "/listings");
+    const image = page.getByRole("img", { name: /Wide Logo/ });
+    await checkCover(image, "63% 30%", 1.25);
+    await expect(image).toHaveAttribute("srcset", srcset);
+    await page.getByRole("button", { name: "List view" }).click();
+    await checkCover(image, "63% 30%", 1.25);
+    const openProfile = page.getByRole("link", { name: "View profile for Wide Logo" });
+    await image.evaluate((el) => el.closest("article").scrollIntoView({ block: "center", behavior: "instant" }));
+    await openProfile.click();
+    const hero = page.locator("#listing-gallery section img");
+    await expect(hero).toHaveAttribute("src", url);
+    await expect(hero).toHaveAttribute("srcset", srcset);
+    await checkCover(hero, "63% 30%", 1.25);
+    const thumb = page.getByAltText("Wide Logo thumbnail 1");
+    await checkCover(thumb, "63% 30%", 1.25);
+    await page.getByRole("button", { name: "Next image" }).click();
+    await expect(hero).toHaveAttribute("alt", "Gallery photo");
+    await thumb.click();
+    await checkCover(hero, "63% 30%", 1.25);
+    await expectReflow(page, "4:3 profile at " + width);
+  }
 });
 
 test("long listing names wrap in the public profile heading", async ({ page }) => {

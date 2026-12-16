@@ -4,7 +4,6 @@ import {
   clampZoom,
   imageCropStyle,
   normalizeImageFit,
-  resolveSmartImageFit,
   coverDragTravel,
   ZOOM_MIN,
   ZOOM_MAX,
@@ -34,23 +33,6 @@ describe("normalizeImageFit", () => {
   it("uses the requested fallback for an invalid value", () => {
     expect(normalizeImageFit("stretch")).toBe("cover");
     expect(normalizeImageFit(undefined, "contain")).toBe("contain");
-  });
-});
-
-describe("resolveSmartImageFit", () => {
-  it("fills ordinary square and landscape photography", () => {
-    expect(resolveSmartImageFit("smart", 1)).toBe("cover");
-    expect(resolveSmartImageFit("smart", 16 / 9)).toBe("cover");
-  });
-
-  it("keeps tall flyers and extra-wide banners complete", () => {
-    expect(resolveSmartImageFit("smart", 0.7)).toBe("contain");
-    expect(resolveSmartImageFit("smart", 2.4)).toBe("contain");
-  });
-
-  it("never overrides an explicit owner choice", () => {
-    expect(resolveSmartImageFit("cover", 0.5)).toBe("cover");
-    expect(resolveSmartImageFit("contain", 1.3)).toBe("contain");
   });
 });
 
@@ -115,7 +97,9 @@ describe("imageCropStyle", () => {
     expect(style).not.toHaveProperty("transform");
   });
 
-  it("centers a contained image and never applies a crop zoom", () => {
-    expect(imageCropStyle("top-left", 2.5, "contain")).toEqual({ objectPosition: "center" });
+  it("keeps out-of-range legacy anchors inside the image", () => {
+    expect(imageCropStyle("-8% 115%", 1.3)).toMatchObject({
+      objectPosition: "0% 100%", transformOrigin: "0% 100%",
+    });
   });
 });
