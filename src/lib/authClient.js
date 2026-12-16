@@ -4,20 +4,24 @@ import { customClient, setStoredToken, setStoredUser, getStoredToken, getStoredU
 let currentUserRefresh = null;
 
 export async function refreshCurrentUser() {
-  if (!getStoredToken()) return null;
+  const token = getStoredToken();
+  if (!token) return null;
   if (!isLiveApi) return getStoredUser();
-  if (!currentUserRefresh) {
-    currentUserRefresh = customClient
+  // An old tab's response must never replace the current account's owner ID.
+  if (currentUserRefresh?.token !== token) {
+    const promise = customClient
       .get("/auth/me")
       .then((payload) => {
+        if (token !== getStoredToken()) return null;
         if (payload?.user) setStoredUser(payload.user);
         return payload?.user || null;
       })
       .finally(() => {
-        currentUserRefresh = null;
+        if (currentUserRefresh?.promise === promise) currentUserRefresh = null;
       });
+    currentUserRefresh = { token, promise };
   }
-  return currentUserRefresh;
+  return currentUserRefresh.promise;
 }
 
 /**

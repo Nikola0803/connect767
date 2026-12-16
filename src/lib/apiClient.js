@@ -21,7 +21,7 @@ const INVALID_SESSION_CODES = new Set([
 ]);
 
 export function clearInvalidSession(status, payload, token = getStoredToken()) {
-  if (status === 401 && token && INVALID_SESSION_CODES.has(payload?.code)) {
+  if (status === 401 && token && token === getStoredToken() && INVALID_SESSION_CODES.has(payload?.code)) {
     setStoredUser(null);
     setStoredToken(null);
   }

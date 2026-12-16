@@ -14,7 +14,7 @@ import {
 import { getBookingNotificationConfig } from "../data/customerBookings";
 import { isLiveApi } from "../lib/config";
 import { getStoredUser } from "../lib/apiClient";
-import { getListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
+import { getListingDrafts, mergeListingDrafts, savedListingDrafts } from "../lib/listingDrafts";
 import { bookingRateUnit, isRentalBookingType } from "../lib/bookingTypes";
 import TierBadge from "../components/ui/TierBadge";
 import { ListingQuickEditNotice, listingQuickEditActions, listingQuickEditPath } from "../components/ListingQuickEditLinks";
@@ -69,9 +69,9 @@ export default function DashboardPage() {
   const [searchParams] = useSearchParams();
   const isDesignPreview = import.meta.env.DEV && searchParams.get("designPreview") === "1";
   const { data: listingResponse, loading, error, reload } = useAsync(
-    () => getMyListings().then((listings) => ({ owner: email, listings })), [email],
+    () => isAuthenticated ? getMyListings().then((listings) => ({ owner: draftOwner, email, listings })) : Promise.resolve(null), [isAuthenticated, draftOwner, email],
   );
-  const loadedListings = listingResponse?.owner === email ? listingResponse?.listings || [] : [];
+  const loadedListings = listingResponse?.owner === draftOwner && listingResponse?.email === email ? listingResponse?.listings || [] : [];
   const { data: localDraftResponse, loading: localDraftsLoading } = useAsync(
     () => getListingDrafts(draftOwner).catch(() => []).then((drafts) => ({ owner: draftOwner, drafts })), [draftOwner],
   );
@@ -99,10 +99,9 @@ export default function DashboardPage() {
   );
   const localDrafts = localDraftResponse?.owner === draftOwner ? localDraftResponse.drafts : [];
   const serverDrafts = savedListingDrafts(listings);
-  const serverIdsInLocalDrafts = new Set(localDrafts.map((draft) => Number(draft.savedListingId)).filter(Boolean));
   const drafts = isDesignPreview && searchParams.get("draftPreview") === "1"
     ? previewDrafts
-    : [...localDrafts, ...serverDrafts.filter((draft) => !serverIdsInLocalDrafts.has(Number(draft.listingId)))];
+    : mergeListingDrafts(localDrafts, listings);
   const serverDraftIds = new Set(serverDrafts.map((draft) => draft.listingId));
   const listedProfiles = listings.filter((listing) => !serverDraftIds.has(listing.id));
   const draftsReady = isDesignPreview || (!loading && !localDraftsLoading);

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
@@ -15,7 +15,6 @@ import {
   saveBookingSettings,
   getListingMedia,
   saveListingMedia,
-  saveServerListingDraft,
   resumeSavedListingDraft,
   getCheckoutConfig,
   createListingPaymentIntent,
@@ -46,6 +45,8 @@ import { Spinner, ErrorState } from "../components/ui/States";
 import { isLiveApi } from "../lib/config";
 import { trackMarketingEventOnce } from "../lib/marketingAnalytics";
 import { getStoredUser } from "../lib/apiClient";
+import { useDraftEditorLock, useListingDraftSync } from "../hooks/useListingDraftSync";
+import ListingDraftStatus from "../components/ListingDraftStatus";
 import {
   createListingDraftId,
   getListingAccountRecovery,
@@ -53,14 +54,12 @@ import {
   getListingDraft,
   getListingDrafts,
   isListingDraftId,
-  linkListingDraftToAccount,
   removeListingAccountRecovery,
   removeListingEditRecovery,
   removeListingDraft,
   restoreListingDraftForm,
   saveListingAccountRecovery,
   saveListingEditRecovery,
-  saveListingDraft,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
 import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
@@ -720,13 +719,26 @@ export default function AddListingPage() {
   const auth = useAuth();
   const requestedSection = searchParams.get("quickEdit");
   const quickEdit = editSlug && (requestedSection === "photos" || requestedSection === "bookings") ? requestedSection : "";
-  const editorKey = quickEdit
-    ? JSON.stringify([editSlug, quickEdit, auth.isAuthenticated, getStoredUser()?.id || auth.email])
-    : "listing-wizard";
-  return <ListingEditor key={editorKey} {...{ editSlug, searchParams, setSearchParams, auth, quickEdit }} />;
+  const registration = useRef(null);
+  const owner = auth.isAuthenticated ? getStoredUser()?.id : null;
+  const completingRegistration = registration.current && auth.email?.toLowerCase() === registration.current;
+  const ownerKey = completingRegistration ? GUEST_DRAFT_OWNER : owner || GUEST_DRAFT_OWNER;
+  // Never let a transient missing user record turn an account editor into
+  // a guest editor. Only a completed guest registration may keep its UI.
+  if (auth.isAuthenticated && !owner && isLiveApi) {
+    return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
+  }
+  return <ListingSession key={ownerKey} {...{ editSlug, searchParams, setSearchParams, auth, quickEdit, registration }} />;
 }
 
-function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdit }) {
+function ListingSession(props) {
+  const { editSlug, quickEdit, searchParams } = props;
+  const [entryDraftId] = useState(createListingDraftId);
+  const editorKey = JSON.stringify([editSlug, quickEdit, searchParams.get("savedDraft"), searchParams.get("draft") || entryDraftId]);
+  return <ListingEditor key={editorKey} {...props} entryDraftId={entryDraftId} />;
+}
+
+function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdit, registration, entryDraftId }) {
   const navigate = useNavigate();
   const quickPhotos = quickEdit === "photos";
   const quickBookings = quickEdit === "bookings";
@@ -736,17 +748,14 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const quickReturnLabel = quickFromSeller ? "Back to Seller Center" : "Back to listing";
   const quickTitle = quickPhotos ? "Edit photos" : "Booking settings";
   const quickSignInHref = `/auth/login?redirect=${encodeURIComponent(`${listingPath}/edit?quickEdit=${quickEdit}${quickFromSeller ? "&from=seller" : ""}`)}`;
-  const requestedDraft = quickEdit ? null : searchParams.get("draft");
+  const requestedDraft = editSlug || searchParams.has("savedDraft") ? null : searchParams.get("draft");
   const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
-  const savedDraftId = !quickEdit && /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
-  const isEditing = Boolean(editSlug || savedDraftId);
-  const editRecoveryKey = editSlug ? `slug:${editSlug}` : savedDraftId ? `saved:${savedDraftId}` : "";
-  // Auth state can become available one render before the cached user record
-  // in mobile webviews. Keep saving under the guest owner during that brief
-  // window instead of silently disabling persistence with an empty owner.
-  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || GUEST_DRAFT_OWNER) : GUEST_DRAFT_OWNER;
-  const [entryDraftId] = useState(createListingDraftId);
-  const activeDraftId = localDraftId || entryDraftId;
+  const savedDraftId = !editSlug && /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";
+  const [resumedClientId, setResumedClientId] = useState("");
+  const isEditing = Boolean(editSlug || (savedDraftId && !resumedClientId));
+  const draftOwner = auth.isAuthenticated ? String(getStoredUser()?.id || auth.email) : GUEST_DRAFT_OWNER;
+  const editRecoveryKey = editSlug ? `${draftOwner}:slug:${editSlug}` : savedDraftId ? `${draftOwner}:saved:${savedDraftId}` : "";
+  const activeDraftId = resumedClientId || localDraftId || entryDraftId;
   const requestedTier = searchParams.get("tier");
   const submitQuery = searchParams.toString();
   const signInHref = `/auth/login?redirect=${encodeURIComponent(`/listings/submit${submitQuery ? `?${submitQuery}` : ""}`)}`;
@@ -824,15 +833,12 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const [draftStarted, setDraftStarted] = useState(false);
   const [loadedLocalDraft, setLoadedLocalDraft] = useState("");
   const [guestDraftResumeStep, setGuestDraftResumeStep] = useState(null);
-  const [draftSaveStatus, setDraftSaveStatus] = useState("");
-  const [serverDraftSaveStatus, setServerDraftSaveStatus] = useState("");
   const [savingAndExiting, setSavingAndExiting] = useState(false);
   const [localDraftError, setLocalDraftError] = useState("");
   const [localDraftOwner, setLocalDraftOwner] = useState(draftOwner);
   const [guestDrafts, setGuestDrafts] = useState([]);
   const draftFinished = useRef(false);
-  const createdListingId = useRef(null);
-  const serverDraftWrites = useRef(Promise.resolve());
+  const busy = useRef(false);
   const latestForm = useRef(form);
   latestForm.current = form;
   const socialLinks = Object.fromEntries(socialPlatforms.map((platform) => {
@@ -853,32 +859,17 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     trackMarketingEventOnce("listing_started", `listing_${activeDraftId}`, { path: "/listings/submit", eventKey: activeDraftId });
   };
 
-  const persistServerDraft = useCallback((snapshot, snapshotStep, { includeUploads = false } = {}) => {
-    if (!auth.isAuthenticated || isEditing || previewStep || draftFinished.current) {
-      return Promise.resolve(null);
-    }
-    setServerDraftSaveStatus("saving");
-    const write = () => saveServerListingDraft({
-      clientDraftId: activeDraftId,
-      listingId: createdListingId.current,
-      form: snapshot,
-      step: snapshotStep,
-      includeUploads,
-    }).then(async (result) => {
-      if (result?.id && result.id !== createdListingId.current) {
-        createdListingId.current = result.id;
-        await linkListingDraftToAccount(draftOwner, activeDraftId, result.id);
-      }
-      setServerDraftSaveStatus("saved");
-      return result;
-    }).catch((error) => {
-      setServerDraftSaveStatus("error");
-      throw error;
-    });
-    serverDraftWrites.current = serverDraftWrites.current.catch(() => null).then(write);
-    return serverDraftWrites.current;
-  }, [activeDraftId, auth.isAuthenticated, draftOwner, isEditing, previewStep]);
-
+  const progress = listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError);
+  const lock = useDraftEditorLock(draftOwner, !isEditing && !previewStep && !submitted && !pendingPayment ? activeDraftId : "");
+  const draftSyncEnabled = Boolean(lock === "active" && draftStarted && !isEditing && !previewStep && !loadingLocalDraft &&
+    !draftOwnerChanged && !localDraftError && !pendingPayment && !submitted);
+  const sync = useListingDraftSync({
+    owner: draftOwner, localId: activeDraftId, enabled: draftSyncEnabled,
+    form, step: progress.step, progress, setForm, normalize: normalizeListingLocationFields,
+    busy, finished: draftFinished,
+  });
+  const { restore, isActive } = sync;
+  const bookingOnly = Boolean(sync.contactId || (savedDraftId && listingResult?.stage === "contact" && listingResult.clientDraftId));
   useEffect(() => {
     if (isEditing || previewStep || auth.isAuthenticated || localDraftId || draftStarted) return;
     let active = true;
@@ -889,7 +880,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   }, [auth.isAuthenticated, draftStarted, isEditing, localDraftId, previewStep]);
 
   useEffect(() => {
-    if (isEditing || previewStep || !localDraftId || localDraftId === entryDraftId
+    if (lock !== "active" || isEditing || previewStep || !localDraftId || localDraftId === entryDraftId
       || localDraftId === loadedLocalDraft || !draftOwner || draftOwnerChanged) return;
     let active = true;
     setLocalDraftError("");
@@ -923,8 +914,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       setStep(resumeAfterPassword ? 1 : restoredStep);
       setLoadedLocalDraft(localDraftId);
       setLocalDraftOwner(draft.owner);
-      setDraftSaveStatus("saved");
-      createdListingId.current = draft.progress?.savedListingId || null;
+      restore(draft);
       listingStarted.current = true;
       setDraftStarted(true);
       trackMarketingEventOnce("listing_draft_resumed", `listing_resume_${localDraftId}`, { path: "/listings/submit", eventKey: localDraftId });
@@ -932,41 +922,14 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       if (active) setLocalDraftError("We couldn't open your listing draft in this browser.");
     });
     return () => { active = false; };
-  }, [auth.isAuthenticated, draftOwner, draftOwnerChanged, entryDraftId, isEditing, loadedLocalDraft, localDraftId, previewStep]);
+  }, [auth.isAuthenticated, draftOwner, draftOwnerChanged, entryDraftId, isEditing, loadedLocalDraft, localDraftId, lock, previewStep, restore]);
 
   useEffect(() => {
-    if (isEditing || previewStep || !draftStarted || !draftOwner || draftFinished.current
-      || loadingLocalDraft
-      || draftOwnerChanged) return;
-    let active = true;
-    setDraftSaveStatus("saving");
-    saveListingDraft(draftOwner, activeDraftId, form, {
-      ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
-      savedListingId: createdListingId.current,
-    }).then(() => {
-      if (!active) return;
-      setDraftSaveStatus("saved");
-      if (localDraftOwner !== draftOwner) setLocalDraftOwner(draftOwner);
-      if (!localDraftId && !savingAndExiting) {
-        const params = new URLSearchParams(searchParams);
-        params.set("draft", activeDraftId);
-        setSearchParams(params, { replace: true });
-      }
-    }).catch(() => {
-      if (active) setDraftSaveStatus("error");
-    });
-    return () => { active = false; };
-  }, [activeDraftId, coverPhotoError, draftOwner, draftOwnerChanged, draftStarted, form, guestDraftResumeStep, isEditing, loadingLocalDraft,
-    localDraftId, localDraftOwner, meetingMaximumError, previewStep, savingAndExiting, searchParams, setSearchParams, step]);
-
-  useEffect(() => {
-    if (!draftStarted || !auth.isAuthenticated || isEditing || previewStep || savingAndExiting || draftFinished.current) return;
-    const timer = window.setTimeout(() => {
-      persistServerDraft(form, step).catch(() => {});
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [auth.isAuthenticated, draftStarted, form, isEditing, persistServerDraft, previewStep, savingAndExiting, step]);
-
+    if (!draftSyncEnabled || busy.current || draftFinished.current || savedDraftId || localDraftId) return;
+    const params = new URLSearchParams(searchParams);
+    params.set("draft", activeDraftId);
+    setSearchParams(params, { replace: true });
+  }, [activeDraftId, draftSyncEnabled, savedDraftId, localDraftId, searchParams, setSearchParams]);
   useEffect(() => () => {
     coverRequest.current += 1;
     const current = latestForm.current;
@@ -1001,31 +964,53 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     let active = true;
     setLoadingExisting(true);
     setLoadError(null);
-    resumeSavedListingDraft(savedDraftId).then(async (draft) => {
-      const location = listingLocationFields(draft.form.location);
+    const controller = new AbortController();
+    resumeSavedListingDraft(savedDraftId, { signal: controller.signal }).then(async (draft) => {
+      if (!active || !isActive()) return;
+      if (Number(draft.id) !== Number(savedDraftId) || !draft.form) throw new Error("Invalid saved listing.");
+      const location = listingLocationFormFields(draft.form);
       const draftForm = { ...initialForm, ...draft.form, locationArea: location.area, locationCountry: location.country };
-      const recoveredForm = getListingEditRecovery(editRecoveryKey)?.form;
-      const settings = draft.stage === "payment" ? null : await getBookingSettings(draft.id);
-      if (!active) return;
       setListingId(draft.id);
       setListingResult(draft);
-      setSavedTier(draftForm.tier);
-      setSavedContact(settings);
-      const serverForm = settings ? applySavedBookingSettings(draftForm, settings, settings) : draftForm;
-      setForm(recoveredForm ? { ...serverForm, ...recoveredForm } : serverForm);
-      if (draft.stage === "payment") {
-        setPendingPayment({ listingId: draft.id });
-      } else {
-        setStep(Math.max(2, Math.min(4, Number(draft.step) || (draft.stage === "contact" ? 3 : 2))));
+      if (draft.stage === "details") {
+        // Resume the canonical client ID on every device. If this browser
+        // already has a copy, reconcile it before issuing any further writes.
+        const id = isListingDraftId(draft.clientDraftId) ? draft.clientDraftId : entryDraftId;
+        const local = await getListingDraft(draftOwner, id);
+        if (!active || !isActive()) return;
+        if (local) {
+          navigate(`/listings/submit?draft=${encodeURIComponent(id)}`, { replace: true });
+          return;
+        }
+        if (draft.revision && isListingDraftId(draft.clientDraftId)) restore(null, draft);
+        else restore({ id, progress: { savedListingId: draft.id, writeAttempted: true } });
+        setResumedClientId(id);
+        setForm(draftForm);
+        setStep(listingDraftProgress(draftForm, Number(draft.step) || 1, false, false).step);
+        listingStarted.current = true;
+        setDraftStarted(true);
+        return;
       }
+      setSavedTier(draftForm.tier);
+      if (draft.stage === "payment") {
+        setForm(draftForm);
+        setPendingPayment({ listingId: draft.id });
+        return;
+      }
+      if (draft.stage !== "contact") throw new Error("This draft is no longer editable.");
+      const settings = await getBookingSettings(draft.id);
+      if (!active || !isActive()) return;
+      setSavedContact(settings);
+      const recovered = getListingEditRecovery(editRecoveryKey)?.form;
+      setForm({ ...applySavedBookingSettings(draftForm, settings, settings), ...recovered });
+      setStep(3);
     }).catch((error) => {
-      if (active) setLoadError(error.message || "Couldn't open your saved listing draft.");
+      if (active && isActive()) setLoadError(error.message || "Couldn't open your saved listing draft.");
     }).finally(() => {
-      if (active) setLoadingExisting(false);
+      if (active && isActive()) setLoadingExisting(false);
     });
-    return () => { active = false; };
-  }, [auth.isAuthenticated, draftOwner, editRecoveryKey, savedDraftId]);
-
+    return () => { active = false; controller.abort(); };
+  }, [auth.isAuthenticated, draftOwner, editRecoveryKey, entryDraftId, isActive, navigate, restore, savedDraftId]);
   useEffect(() => {
     if (!quickEdit || !auth.isAuthenticated) return;
     quickMounted.current = true;
@@ -1249,7 +1234,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   };
 
   const handleSubmit = async () => {
-    if (submitting || savingAndExiting) return;
+    if (busy.current || submitting || savingAndExiting || sync.conflict || sync.missing || !isActive() || validatingCover) return;
     setSubmitError(null);
     const submittedAccount = !isEditing && !auth.isAuthenticated
       ? accountFromVisibleControls(latestAccount.current)
@@ -1320,26 +1305,26 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         return;
       }
     }
+    busy.current = true;
     setSubmitting(true);
     const listing = { ...form, ...socialLinks };
+    let legacyCreation = false;
     try {
-      // Flush the latest plan and form values before completing the same CMS
-      // record. If the draft endpoint is temporarily unavailable, the normal
-      // final submission path still remains available.
-      if (auth.isAuthenticated && !isEditing) {
-        await persistServerDraft(listing, step).catch(() => null);
-      }
-      // Stop new autosaves and let any already-queued write finish before the
-      // final update publishes/completes this same CMS record.
-      draftFinished.current = true;
-      await serverDraftWrites.current.catch(() => null);
       if (isEditing) {
-        const updated = await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId) });
+        const contact = savedDraftId && listingResult?.stage === "contact" && listingResult.clientDraftId;
+        const updated = contact
+          ? await saveBookingSettings(listingId, listing, {
+            completeDraft: true, baseRevision: listingResult.revision, clientDraftId: listingResult.clientDraftId,
+            signal: sync.signal,
+          }).then((settings) => ({ ...listingResult, status: settings.listingStatus }))
+          : await updateListing(listingId, listing, { completeDraft: Boolean(savedDraftId), signal: sync.signal });
+        if (!isActive()) return;
         draftFinished.current = true;
         removeListingEditRecovery(editRecoveryKey);
         if (savedDraftId) setListingResult(updated);
-        if (savedTier && form.tier !== savedTier) {
+        if (!contact && savedTier && form.tier !== savedTier) {
           const tierResult = await setListingTier(listingId, form.tier);
+          if (!isActive()) return;
           if (tierResult?.paymentRequired) {
             setPendingPayment({ listingId, publishedUpgrade: updated?.status === "publish" && savedTier === "free" });
             return;
@@ -1353,44 +1338,70 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
         setSubmitted(true);
         return;
       }
-      const result = createdListingId.current
-        ? await updateListing(createdListingId.current, listing, { completeDraft: true })
-        : await submitListing(listing, { account: auth.isAuthenticated ? undefined : submittedAccount, onCreated: ({ id }) => {
-          createdListingId.current = id;
-          const owner = String(getStoredUser()?.id || "");
-          if (owner && draftStarted && !previewStep) {
-            saveListingDraft(owner, activeDraftId, form, {
-              ...listingDraftProgress(form, 3, false, false), savedListingId: id,
-            }).catch(() => {});
-          }
-        } });
-      setListingResult(result);
-      if (result?.id) {
-        draftFinished.current = true;
-        removeListingDraft(activeDraftId).catch(() => {});
-        removeListingAccountRecovery(activeDraftId);
-        setListingId(result.id);
-        completeListingOnboarding();
+      const meta = auth.isAuthenticated ? await sync.sync("submit") : { clientDraftId: activeDraftId };
+      if (!meta || !isActive()) return;
+      if (!auth.isAuthenticated) registration.current = submittedAccount.email.trim().toLowerCase();
+      if (meta.legacy) {
+        legacyCreation = true;
+        sync.recordLegacy();
       }
-      if (form.tier === "classified" && result?.id) {
+      let result;
+      if (meta.submittedContactId) {
+        // This older CMS already accepted all details and attachments. Only
+        // the follow-up booking request remains, even across a reload.
+        const settings = await saveBookingSettings(meta.submittedContactId, listing, {
+          completeDraft: true, signal: sync.signal,
+        });
+        result = { id: meta.submittedContactId, status: settings.listingStatus, slug: settings.slug };
+      } else if (meta.savedListingId) {
+        result = await updateListing(meta.savedListingId, listing, {
+          completeDraft: true, baseRevision: meta.revision, clientDraftId: meta.clientDraftId,
+          baseForm: meta.baseForm, signal: sync.signal,
+        });
+      } else {
+        result = await submitListing(listing, {
+          account: auth.isAuthenticated ? undefined : submittedAccount, clientDraftId: meta.clientDraftId,
+          signal: sync.signal,
+          onCreated: meta.legacy ? ({ id }) => {
+            if (id && isActive()) {
+              legacyCreation = false;
+              sync.recordLegacy(id);
+            }
+          } : undefined,
+        });
+      }
+      if (auth.isAuthenticated && !isActive()) return;
+      if (!result?.id || (meta.savedListingId && Number(result.id) !== Number(meta.savedListingId))) {
+        throw new Error("Your submission could not be confirmed. Check your dashboard before trying again.");
+      }
+      draftFinished.current = true;
+      setListingResult(result);
+      removeListingDraft(activeDraftId, draftOwner).catch(() => {});
+      removeListingAccountRecovery(activeDraftId);
+      setListingId(result.id);
+      completeListingOnboarding();
+      if (form.tier === "classified") {
         setPendingPayment({ listingId: result.id });
-      } else if (form.sellProducts && result?.id) {
+      } else if (form.sellProducts) {
         navigate(`/dashboard?products=${result.id}#products-services`, { replace: true });
       } else {
         setSubmitted(true);
       }
     } catch (err) {
+      registration.current = null;
       draftFinished.current = false;
+      if (!isActive() || sync.captureConflict(err)) return;
+      if (legacyCreation && [400, 413, 422].includes(err.status)) sync.recordLegacy(null, false);
       if (err.payload?.code === "c767_email_exists") setStep(1);
       setSubmitError(err.message || "Something went wrong submitting your listing.");
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   };
-
   const saveSpecialRates = async (bookingRateRules) => {
     setForm((current) => ({ ...current, bookingRateRules }));
-    if (!isEditing || !listingId || !isLiveApi) {
+    if (!isEditing || savedDraftId || !listingId || !isLiveApi) {
       return { deferred: true };
     }
     if (meetingMaximumError) throw new Error(meetingMaximumError);
@@ -1630,33 +1641,23 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const goBack = () => setStep((s) => Math.max(1, s - 1));
 
   const saveAndExit = async () => {
-    if (!draftOwner || draftOwnerChanged || draftFinished.current || savingAndExiting || submitting) return;
+    if (!draftOwner || draftOwnerChanged || draftFinished.current || busy.current ||
+      sync.conflict || sync.missing || !isActive() || validatingCover) return;
+    busy.current = true;
     setSavingAndExiting(true);
-    setDraftSaveStatus("saving");
+    const safeOnDevice = await sync.persist("pending");
     try {
-      await saveListingDraft(draftOwner, activeDraftId, form, {
-        ...listingDraftProgress(form, guestDraftResumeStep ?? step, coverPhotoError, meetingMaximumError),
-        savedListingId: createdListingId.current,
-      });
+      if (!isActive()) return;
+      if (!auth.isAuthenticated || !isLiveApi) {
+        if (safeOnDevice) navigate(auth.isAuthenticated ? "/dashboard" : "/listings");
+        return;
+      }
+      if (await sync.sync("exit") && isActive()) navigate("/dashboard");
     } catch {
-      setDraftSaveStatus("error");
+      if (safeOnDevice && isActive()) navigate("/dashboard", { state: { listingDraftSavedOnDevice: true } });
+    } finally {
+      busy.current = false;
       setSavingAndExiting(false);
-      return;
-    }
-    setDraftSaveStatus("saved");
-
-    if (!auth.isAuthenticated) {
-      navigate("/listings");
-      return;
-    }
-
-    try {
-      // Only the explicit save uploads draft media. The browser copy is
-      // already saved and can be resumed if this request fails.
-      await persistServerDraft(form, step, { includeUploads: true });
-      navigate("/dashboard");
-    } catch {
-      navigate("/dashboard", { state: { listingDraftSavedOnDevice: true } });
     }
   };
   useEffect(() => {
@@ -1697,7 +1698,13 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     );
   }
 
-  if ((isEditing && loadingExisting) || loadingLocalDraft) {
+  if (lock === "blocked") {
+    return <div className="mx-auto max-w-lg px-4 pb-20 pt-28 text-center" role="status">
+      <h1 className="mb-4 font-heading text-2xl">This draft is open in another tab</h1>
+      <p>Save and close the other editor to continue here. This page will refresh automatically.</p>
+    </div>;
+  }
+  if ((isEditing && loadingExisting) || loadingLocalDraft || lock === "loading") {
     return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
   }
 
@@ -1850,29 +1857,18 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
               </ul>
             </section>
           )}
-          {draftOwner && draftStarted && !isEditing && !previewStep && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
-              <p role="status">{
-                draftSaveStatus === "error"
-                  ? "This browser could not save the draft. Keep this page open to finish."
-                  : serverDraftSaveStatus === "error"
-                    ? "Saved on this device, but account sync failed. Select Save & exit to retry."
-                    : auth.isAuthenticated && serverDraftSaveStatus === "saved"
-                      ? "Draft saved to your account."
-                      : auth.isAuthenticated && serverDraftSaveStatus === "saving"
-                        ? "Saving draft to your account…"
-                        : draftSaveStatus === "saved" ? "Draft saved on this device." : "Saving draft…"
-              }</p>
-              <button type="button" onClick={saveAndExit} disabled={submitting || savingAndExiting} className="inline-flex min-h-11 items-center font-semibold text-primary-800 underline underline-offset-4">Save &amp; exit</button>
-              {(form.bookingEnabled || form.sellProducts) && (
-                <p className="w-full">For privacy, re-enter unsaved payout details and private meeting details when you resume.</p>
-              )}
-            </div>
+          {draftSyncEnabled && (
+            <ListingDraftStatus sync={sync} form={form} disabled={submitting || savingAndExiting || validatingCover} onExit={saveAndExit} />
+          )}
+          {bookingOnly && (
+            <p className="mt-3 rounded-lg bg-primary-50 p-3 text-sm text-primary-900" role="status">
+              Listing details and photos already submitted. Only booking and payout setup remains.
+            </p>
           )}
         </div>
       </div>}
 
-      <div className={quickEdit ? "w-full px-4 pb-24 pt-5 sm:pt-8 md:px-8 xl:pb-10" : "w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12"}>
+      <div inert={Boolean(sync.conflict || sync.missing || submitting || savingAndExiting)} className={quickEdit ? "w-full px-4 pb-24 pt-5 sm:pt-8 md:px-8 xl:pb-10" : "w-full px-3 py-5 sm:px-4 sm:py-10 md:px-8 lg:px-12"}>
         {quickEdit && (
           <header className="mx-auto mb-5 max-w-4xl sm:mb-6">
             <Link to={quickReturnTo} aria-disabled={submitting || undefined} onClick={(event) => { if (submitting) event.preventDefault(); }} className="mb-4 inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-primary-800 hover:underline">
@@ -2133,11 +2129,11 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                 Help customers <span className="text-accent-500 italic">connect</span>
               </h1>
               <p className="mb-6 text-xs text-foreground-600 font-label sm:mb-8 sm:text-sm">
-                Add contact details, business tools, and profile images.
+                {bookingOnly ? "Review booking and payout settings." : "Add contact details, business tools, and profile images."}
               </p>
               </>}
               <div className="space-y-4 sm:space-y-5">
-                {!quickEdit && <>
+                {!quickEdit && !bookingOnly && <>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5">
                   <FormField label="Phone" htmlFor="phone">
                     <Input
@@ -2494,7 +2490,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     </div>
                   )}
                 </div>}
-                {!quickBookings && <div className={quickPhotos ? "grid min-w-0 gap-4 sm:grid-cols-2" : "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-5"}>
+                {!quickBookings && !bookingOnly && <div className={quickPhotos ? "grid min-w-0 gap-4 sm:grid-cols-2" : "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-5"}>
                   <div className={quickPhotos ? "contents" : "space-y-3"}>
                     <div className={quickPhotos ? "min-w-0 rounded-2xl border border-background-200 bg-background-50 p-4 sm:p-5" : ""}>
                       {quickPhotos && <>
@@ -2554,7 +2550,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                             )}
                             <button
                               type="button"
-                              aria-label={quickPhotos ? "Remove profile photo" : undefined}
+                              aria-label="Remove profile photo"
                               onClick={() =>
                                 setForm((current) => {
                                   if (current.logoPreview?.startsWith("blob:")) {
@@ -2700,7 +2696,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                           )}
                           <button
                             type="button"
-                            aria-label={quickPhotos ? "Remove cover photo" : undefined}
+                            aria-label="Remove cover photo"
                             onClick={() => {
                               coverRequest.current += 1;
                               setValidatingCover(false);
@@ -2751,12 +2747,12 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     start over. */}
                 <div className="border-b border-background-200/70 pb-3">
                   <span className="mb-2 block text-sm font-semibold text-foreground-800">Tier</span>
-                  <ListingTierCards
+                  {bookingOnly ? (form.tier === "classified" ? "Classified" : "Free Listing") : <ListingTierCards
                     compact
                     selectedTier={form.tier}
                     onSelect={(tier) => setForm((f) => ({ ...f, tier }))}
                     className="gap-3"
-                  />
+                  />}
                   {isEditing && savedTier === "free" && form.tier === "classified" && (
                     <p className="text-[11px] text-foreground-500 font-label mt-2">
                       You may need to complete payment to activate Classified.
@@ -2882,7 +2878,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     type="button"
                     variant="accent"
                     onClick={handleSubmit}
-                    disabled={submitting || savingAndExiting}
+                    disabled={submitting || savingAndExiting || validatingCover || Boolean(sync.conflict || sync.missing)}
                     icon="ri-check-line"
                   >
                     {submitting
@@ -2971,7 +2967,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
             <Button
               type="button"
               variant="outline"
-              disabled={step === 1}
+              disabled={step === 1 || (bookingOnly && step === 3)}
               onClick={goBack}
               icon="ri-arrow-left-line"
               iconPosition="left"

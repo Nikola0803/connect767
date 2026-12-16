@@ -9,8 +9,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-draft-sync.php';
+require_once __DIR__ . '/class-listing-draft-media.php';
+require_once __DIR__ . '/trait-listing-draft-routes.php';
+
 class C767_REST_Listings
 {
+    use C767_Listing_Draft_Routes;
     const NAMESPACE_ = 'connect767/v1';
     const MAX_APPOINTMENT_DURATION_MINUTES = 1440;
     private const SUBMISSION_SETUP_META = '_c767_listing_submission_setup';
@@ -240,6 +245,8 @@ class C767_REST_Listings
     public static function init()
     {
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
+        add_filter('rest_post_dispatch', [__CLASS__, 'private_listing_headers'], 10, 3);
+        C767_Listing_Draft_Media::init();
     }
 
     /**
@@ -344,7 +351,7 @@ class C767_REST_Listings
         if (is_wp_error($assigned)) {
             return new WP_Error('c767_category_save_failed', 'The industry and parent category could not be saved. Please try again.', ['status' => 500]);
         }
-        update_post_meta($post_id, 'category_slug', $slug);
+        C767_Draft_Sync::write_meta($post_id, 'category_slug', $slug);
         return true;
     }
 
@@ -365,6 +372,17 @@ class C767_REST_Listings
         register_rest_route(self::NAMESPACE_, '/listings/mine', [
             'methods' => 'GET',
             'callback' => [__CLASS__, 'mine'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+
+        register_rest_route(self::NAMESPACE_, '/listings/draft', [
+            'methods' => 'GET',
+            'callback' => [__CLASS__, 'lookup_draft'],
+            'permission_callback' => [__CLASS__, 'check_auth'],
+        ]);
+        register_rest_route(self::NAMESPACE_, '/listings/(?P<id>\d+)/draft', [
+            'methods' => 'DELETE',
+            'callback' => [__CLASS__, 'delete_draft'],
             'permission_callback' => [__CLASS__, 'check_auth'],
         ]);
 
@@ -447,6 +465,9 @@ class C767_REST_Listings
             if (is_wp_error($post)) {
                 return $post;
             }
+            if (self::is_incomplete_submission($post->ID) || self::listing_draft_stage($post) === 'details') {
+                return C767_Draft_Sync::unavailable();
+            }
             if (!in_array($post->post_status, ['publish', 'draft', 'pending', 'private'], true)) {
                 return new WP_Error('c767_listing_unavailable', 'This listing cannot change plans.', ['status' => 409]);
             }
@@ -462,6 +483,7 @@ class C767_REST_Listings
                         // Start this upgrade with its own payment, not a receipt for an earlier plan.
                         delete_post_meta($post_id, '_c767_stripe_payment_intent');
                         delete_post_meta($post_id, '_c767_paypal_order_id');
+                        delete_post_meta($post_id, '_c767_classified_checkout');
                         if (get_post_meta($post_id, 'payment_status', true) === 'paid'
                             && !update_post_meta($post_id, 'payment_status', 'n/a')) {
                             return new WP_Error('c767_upgrade_save_failed', 'The plan upgrade could not be started. Please try again.', ['status' => 500]);
@@ -485,6 +507,7 @@ class C767_REST_Listings
                 delete_post_meta($post_id, self::CLASSIFIED_UPGRADE_META);
                 delete_post_meta($post_id, '_c767_stripe_payment_intent');
                 delete_post_meta($post_id, '_c767_paypal_order_id');
+                delete_post_meta($post_id, '_c767_classified_checkout');
                 if (!$pending_upgrade && self::is_ready_submission($post_id)) {
                     self::publish_completed_submission($post_id);
                 }
@@ -497,9 +520,16 @@ class C767_REST_Listings
     /** Serialize checkout and plan changes for one listing, including both payment providers. */
     public static function with_listing_plan_lock($post_id, callable $callback)
     {
-        global $wpdb;
+        return self::with_submission_lease('c767_listing_plan_lock_' . $post_id, static function () use ($post_id, $callback) {
+            wp_cache_delete($post_id, 'posts');
+            wp_cache_delete($post_id, 'post_meta');
+            return $callback();
+        });
+    }
 
-        $name = 'c767_listing_plan_lock_' . $post_id;
+    private static function with_submission_lease($name, callable $callback)
+    {
+        global $wpdb;
         $lease = (time() + 120) . ':' . wp_generate_uuid4();
         $locked = $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
@@ -513,12 +543,13 @@ class C767_REST_Listings
             }
         }
         if ($locked !== 1) {
+            if (strpos($name, 'c767_listing_signup_') === 0) {
+                return new WP_Error('c767_registration_in_progress', 'This account is being created. Please wait a moment.', ['status' => 409]);
+            }
             return new WP_Error('c767_listing_plan_busy', 'This listing plan is being updated. Please try again.', ['status' => 409]);
         }
 
         try {
-            wp_cache_delete($post_id, 'posts');
-            wp_cache_delete($post_id, 'post_meta');
             return $callback();
         } finally {
             $wpdb->delete($wpdb->options, ['option_name' => $name, 'option_value' => $lease]);
@@ -548,6 +579,10 @@ class C767_REST_Listings
         }
 
         $post_id = (int) $request->get_param('id');
+        $route = $request->get_url_params();
+        if (isset($route['id']) && (int) $route['id'] !== $post_id) {
+            return self::invalid_draft();
+        }
         $post = get_post($post_id);
         if (!$post || $post->post_type !== 'listing') {
             return new WP_Error('c767_listing_not_found', 'Listing not found.', ['status' => 404]);
@@ -565,7 +600,7 @@ class C767_REST_Listings
         return is_wp_error($post) ? $post : self::listing_media_response($post->ID);
     }
 
-    private static function listing_media_gallery($post_id)
+    public static function listing_media_gallery($post_id)
     {
         $stored = get_post_meta($post_id, 'gallery', true);
         $items = is_array($stored) ? $stored : json_decode((string) $stored, true);
@@ -638,7 +673,7 @@ class C767_REST_Listings
         return array_values($selected);
     }
 
-    private static function listing_media_uploads(array $files)
+    public static function listing_media_uploads(array $files)
     {
         $uploads = [];
         $max_size = (int) wp_max_upload_size();
@@ -687,7 +722,7 @@ class C767_REST_Listings
         return $uploads;
     }
 
-    private static function save_listing_media_meta($post_id, array $meta)
+    public static function save_listing_media_meta($post_id, array $meta)
     {
         $written = [];
         foreach ($meta as $key => $value) {
@@ -725,6 +760,9 @@ class C767_REST_Listings
             return $post;
         }
         $post_id = $post->ID;
+        if (self::is_incomplete_submission($post_id) || in_array($post->post_status, ['draft', 'trash'], true)) {
+            return C767_Draft_Sync::unavailable();
+        }
         $remove_logo = rest_sanitize_boolean($request->get_param('removeLogo'));
         $remove_cover = rest_sanitize_boolean($request->get_param('removeCover'));
         $uploads = self::listing_media_uploads($request->get_file_params());
@@ -895,25 +933,52 @@ class C767_REST_Listings
         if (is_wp_error($post)) {
             return $post;
         }
-
-        $post_id = $post->ID;
+        $id = (int) $post->ID;
         $complete = rest_sanitize_boolean($request->get_param('completeDraft'));
-        if ($complete && get_post_meta($post_id, self::SUBMISSION_SETUP_META, true) === 'awaiting_listing_details') {
-            return new WP_Error('c767_listing_setup_incomplete', 'Finish the listing details before submitting.', ['status' => 409]);
+        if (!$complete) {
+            if (self::is_incomplete_submission($id) || in_array($post->post_status, ['draft', 'trash'], true)) {
+                return C767_Draft_Sync::unavailable();
+            }
+            $settings = self::store_booking_settings($id, $request);
+            return is_wp_error($settings) ? $settings : self::private_draft_response($settings + [
+                'listingStatus' => $post->post_status, 'slug' => $post->post_name,
+            ]);
         }
-        $settings = self::store_booking_settings($post_id, $request);
-        if (is_wp_error($settings)) {
+        $client = get_post_meta($id, self::CLIENT_DRAFT_ID_META, true);
+        $saved = C767_Draft_Sync::transaction(static function () use ($client, $id, $post, $request) {
+            $row = $client ? C767_Draft_Sync::lock($post->post_author, $client) : null;
+            if (is_wp_error($row)) {
+                return $row;
+            }
+            $current = C767_Draft_Sync::owned_post($post->post_author, $id);
+            if (is_wp_error($current)) {
+                return $current;
+            }
+            if (self::listing_draft_stage($current) !== 'contact') {
+                return C767_Draft_Sync::unavailable();
+            }
+            if ($row && ((int) $row->listing_id !== (int) $id || $row->state !== 'submitted' || $request->get_param('clientDraftId') !== $client
+                || self::revision($request->get_param('baseRevision')) !== (int) $row->revision)) {
+                return C767_Draft_Sync::unavailable();
+            }
+            $settings = self::store_booking_settings($id, $request);
+            if (is_wp_error($settings)) {
+                return $settings;
+            }
+            if (!self::mark_listing_ready($id)) {
+                return C767_Draft_Sync::failure();
+            }
             return $settings;
+        });
+        if (is_wp_error($saved)) {
+            return $saved;
         }
-
-        $status = get_post_status($post_id);
-        if ($complete) {
-            $status = self::finish_listing_setup($post_id);
-        }
-        return rest_ensure_response(array_merge($settings, [
+        self::sync_user_profile_photo($id, (int) $post->post_author);
+        $status = self::publish_completed_submission($id) ?? get_post_status($id);
+        return self::private_draft_response($saved + [
             'listingStatus' => $status,
-            'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
-        ]));
+            'slug' => $status === 'publish' ? get_post_field('post_name', $id) : '',
+        ]);
     }
 
     private static function store_booking_settings($post_id, WP_REST_Request $request)
@@ -986,20 +1051,20 @@ class C767_REST_Listings
             }
         }
 
-        update_post_meta($post_id, 'booking_enabled', $enabled ? '1' : '0');
-        update_post_meta($post_id, 'hide_contact_info', $hide_contact_info ? '1' : '0');
-        update_post_meta($post_id, 'booking_type', $booking_type);
-        update_post_meta($post_id, 'booking_price_cents', $price_cents);
-        update_post_meta($post_id, 'booking_rate_unit', $rate_unit);
-        update_post_meta($post_id, 'booking_rate_rules', wp_json_encode($rate_rules));
-        update_post_meta($post_id, 'booking_duration_minutes', $duration);
-        update_post_meta($post_id, 'booking_max_duration_minutes', $max_duration);
-        update_post_meta($post_id, 'booking_price_unit', $price_unit);
-        update_post_meta($post_id, 'booking_meeting_url', $meeting_url);
-        update_post_meta($post_id, 'booking_meeting_instructions', $meeting_instructions);
+        C767_Draft_Sync::write_meta($post_id, 'booking_enabled', $enabled ? '1' : '0');
+        C767_Draft_Sync::write_meta($post_id, 'hide_contact_info', $hide_contact_info ? '1' : '0');
+        C767_Draft_Sync::write_meta($post_id, 'booking_type', $booking_type);
+        C767_Draft_Sync::write_meta($post_id, 'booking_price_cents', $price_cents);
+        C767_Draft_Sync::write_meta($post_id, 'booking_rate_unit', $rate_unit);
+        C767_Draft_Sync::write_meta($post_id, 'booking_rate_rules', wp_json_encode($rate_rules));
+        C767_Draft_Sync::write_meta($post_id, 'booking_duration_minutes', $duration);
+        C767_Draft_Sync::write_meta($post_id, 'booking_max_duration_minutes', $max_duration);
+        C767_Draft_Sync::write_meta($post_id, 'booking_price_unit', $price_unit);
+        C767_Draft_Sync::write_meta($post_id, 'booking_meeting_url', $meeting_url);
+        C767_Draft_Sync::write_meta($post_id, 'booking_meeting_instructions', $meeting_instructions);
         if ($payout !== null) {
-            update_post_meta($post_id, '_booking_payout_method', $payout['method']);
-            update_post_meta($post_id, '_booking_payout_details', $encrypted_payout);
+            C767_Draft_Sync::write_meta($post_id, '_booking_payout_method', $payout['method']);
+            C767_Draft_Sync::write_meta($post_id, '_booking_payout_details', $encrypted_payout);
         }
         $payout_method = $payout['method'] ?? (string) get_post_meta($post_id, '_booking_payout_method', true);
 
@@ -1038,18 +1103,11 @@ class C767_REST_Listings
         if ($setup === 'ready') {
             delete_post_meta($post_id, self::DRAFT_FORM_META);
             delete_post_meta($post_id, self::DRAFT_STEP_META);
-            delete_post_meta($post_id, self::CLIENT_DRAFT_ID_META);
+            // The immutable draft key survives completion and prevents delayed creation retries.
         }
         return $setup === 'ready';
     }
 
-    private static function finish_listing_setup($post_id)
-    {
-        if (!self::mark_listing_ready($post_id)) {
-            return get_post_status($post_id);
-        }
-        return self::publish_completed_submission($post_id) ?? get_post_status($post_id);
-    }
 
     /**
      * Powers the account dashboard (src/pages/DashboardPage.jsx) — every
@@ -1103,6 +1161,7 @@ class C767_REST_Listings
                 'slug' => $post->post_name,
                 'title' => $post->post_title,
                 'status' => $post->post_status,
+                'clientDraftId' => get_post_meta($post->ID, self::CLIENT_DRAFT_ID_META, true) ?: null,
                 'draftStage' => self::listing_draft_stage($post),
                 'draftStep' => max(1, min(4, (int) get_post_meta($post->ID, self::DRAFT_STEP_META, true))),
                 'bookingProfileShareable' => $post->post_status === 'publish'
@@ -1146,7 +1205,7 @@ class C767_REST_Listings
             ];
         }, $posts);
 
-        return rest_ensure_response($results);
+        return self::private_draft_response($results);
     }
 
     private static function listing_draft_stage($post)
@@ -1155,6 +1214,9 @@ class C767_REST_Listings
             return '';
         }
         $setup = get_post_meta($post->ID, self::SUBMISSION_SETUP_META, true);
+        if ($setup === 'finished') {
+            return '';
+        }
         if ($setup === 'awaiting_listing_details') {
             return 'details';
         }
@@ -1168,203 +1230,27 @@ class C767_REST_Listings
             && get_post_meta($post->ID, 'payment_status', true) !== 'paid') {
             return 'payment';
         }
-        return 'details';
-    }
-
-    public static function resume_draft(WP_REST_Request $request)
-    {
-        $post = self::owned_listing($request);
-        if (is_wp_error($post)) {
-            return $post;
-        }
-        $stage = self::listing_draft_stage($post);
-        if ($stage === '') {
-            return new WP_Error('c767_listing_not_draft', 'This listing no longer has unfinished steps.', ['status' => 409]);
-        }
-
-        $fields = [
-            'category' => 'category_slug', 'priceTier' => 'price_tier', 'location' => 'location_display',
-            'education' => 'education', 'degreeType' => 'degree_type', 'experienceLevel' => 'experience_level',
-            'yearsExperience' => 'years_experience', 'logoPosition' => 'logo_position', 'logoZoom' => 'logo_zoom',
-            'coverPosition' => 'cover_position', 'coverZoom' => 'cover_zoom', 'coverFit' => 'cover_fit',
-        ];
-        $stored_form = json_decode((string) get_post_meta($post->ID, self::DRAFT_FORM_META, true), true);
-        $form = is_array($stored_form) ? $stored_form : [];
-        foreach ($fields as $key => $meta_key) {
-            $value = get_post_meta($post->ID, $meta_key, true);
-            if ($value !== '') {
-                $form[$key] = (string) $value;
-            }
-        }
-        foreach (['tags', 'amenities'] as $key) {
-            $stored = get_post_meta($post->ID, $key, true);
-            $values = is_array($stored) ? $stored : json_decode((string) $stored, true);
-            $form[$key] = is_array($values) ? implode(', ', array_filter($values, 'is_string')) : (string) $stored;
-        }
-        $stored_gallery = get_post_meta($post->ID, 'gallery', true);
-        $gallery = is_array($stored_gallery) ? $stored_gallery : json_decode((string) $stored_gallery, true);
-        $form['galleryPreviews'] = [];
-        $form['galleryAltByUrl'] = [];
-        foreach ((array) $gallery as $item) {
-            $url = esc_url_raw((string) ($item['url'] ?? $item['src'] ?? ''));
-            if ($url !== '') {
-                $form['galleryPreviews'][] = $url;
-                $form['galleryAltByUrl'][$url] = sanitize_text_field((string) ($item['alt'] ?? ''));
-            }
-        }
-        $form['businessName'] = $post->post_title;
-        $form['description'] = $post->post_content;
-        $form['tier'] = get_post_meta($post->ID, 'tier', true) === 'Classified' ? 'classified' : 'free';
-        $form['sellProducts'] = get_post_meta($post->ID, 'sell_products', true) === '1';
-        $form['logoPreview'] = esc_url_raw((string) get_post_meta($post->ID, 'logo', true));
-        $form['photoPreview'] = esc_url_raw((string) get_the_post_thumbnail_url($post->ID, 'large'));
-
-        do_action('c767_listing_draft_resumed', $post->ID);
-        $response = rest_ensure_response([
-            'id' => $post->ID,
-            'status' => $post->post_status,
-            'stage' => $stage,
-            'step' => max(1, min(4, (int) get_post_meta($post->ID, self::DRAFT_STEP_META, true))),
-            'form' => $form,
-        ]);
-        $response->header('Cache-Control', 'private, no-store');
-        return $response;
-    }
-
-    /**
-     * Upsert an authenticated user's incomplete listing before final submit.
-     *
-     * The browser still keeps its immediate local recovery copy, but this
-     * server record makes the draft available from another browser or device.
-     * Only ordinary listing fields and optional listing media are accepted
-     * here. Passwords, payout/bank details and private meeting information
-     * are deliberately excluded.
-     */
-    public static function save_server_draft(WP_REST_Request $request)
-    {
-        $user = C767_REST_Auth::user_from_request($request);
-        if (is_wp_error($user)) {
-            return $user;
-        }
-
-        $client_id = strtolower(trim((string) $request->get_param('clientDraftId')));
-        if (!preg_match('/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/', $client_id)) {
-            return new WP_Error('c767_invalid_draft_id', 'The listing draft identifier is invalid.', ['status' => 400]);
-        }
-
-        $post = null;
-        $requested_id = (int) $request->get_param('listingId');
-        if ($requested_id > 0) {
-            $candidate = get_post($requested_id);
-            if (!$candidate || $candidate->post_type !== 'listing') {
-                return new WP_Error('c767_listing_not_found', 'Listing draft not found.', ['status' => 404]);
-            }
-            if ((int) $candidate->post_author !== (int) $user->ID) {
-                return new WP_Error('c767_not_owner', 'This listing draft does not belong to you.', ['status' => 403]);
-            }
-            if ($candidate->post_status !== 'draft') {
-                return new WP_Error('c767_listing_not_draft', 'This listing is no longer an editable draft.', ['status' => 409]);
-            }
-            $post = $candidate;
-        }
-        if (!$post) {
-            $matches = get_posts([
-                'post_type' => 'listing',
-                'post_status' => 'draft',
-                'author' => $user->ID,
-                'numberposts' => 1,
-                'meta_key' => self::CLIENT_DRAFT_ID_META,
-                'meta_value' => $client_id,
-            ]);
-            $post = $matches ? $matches[0] : null;
-        }
-
-        $raw_form = $request->get_param('form');
-        if (is_string($raw_form)) {
-            $raw_form = json_decode($raw_form, true);
-        }
-        $raw_form = is_array($raw_form) ? $raw_form : [];
-        $form = self::sanitize_server_draft_form($raw_form);
-        $title = trim((string) ($form['businessName'] ?? '')) ?: 'Untitled listing';
-
-        if (!$post) {
-            $post_id = wp_insert_post([
-                'post_type' => 'listing',
-                'post_status' => 'draft',
-                'post_title' => $title,
-                'post_content' => (string) ($form['description'] ?? ''),
-                'post_author' => $user->ID,
-                'meta_input' => [
-                    self::SUBMISSION_SETUP_META => 'awaiting_listing_details',
-                    self::CLIENT_DRAFT_ID_META => $client_id,
-                ],
-            ], true);
-            if (is_wp_error($post_id)) {
-                return new WP_Error('c767_draft_save_failed', 'The listing draft could not be created.', ['status' => 500]);
-            }
-            $post = get_post($post_id);
-        } else {
-            $post_id = $post->ID;
-            $updated = wp_update_post([
-                'ID' => $post_id,
-                'post_title' => $title,
-                'post_content' => (string) ($form['description'] ?? ''),
-            ], true);
-            if (is_wp_error($updated) || !$updated) {
-                return new WP_Error('c767_draft_save_failed', 'The listing draft could not be updated.', ['status' => 500]);
-            }
-        }
-
-        update_post_meta($post_id, self::DRAFT_FORM_META, wp_json_encode($form));
-        update_post_meta($post_id, self::DRAFT_STEP_META, max(1, min(4, (int) $request->get_param('step'))));
-        update_post_meta($post_id, self::CLIENT_DRAFT_ID_META, $client_id);
-        update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_listing_details');
-
-        $tier = ($form['tier'] ?? '') === 'classified' ? 'Classified' : 'Free';
-        update_post_meta($post_id, 'tier', $tier);
-        update_post_meta($post_id, 'payment_status', $tier === 'Classified' ? 'unpaid' : 'n/a');
-        update_post_meta($post_id, 'sell_products', !empty($form['sellProducts']) ? '1' : '0');
-        if (!empty($form['category']) && self::resolve_category_term($form['category'])) {
-            self::assign_category($post_id, $form['category']);
-        }
-
-        $upload_result = self::handle_uploads($post_id, $request, false);
-        if (is_wp_error($upload_result)) {
-            return $upload_result;
-        }
-
-        $response = rest_ensure_response([
-            'id' => $post_id,
-            'status' => 'draft',
-            'stage' => 'details',
-            'step' => (int) get_post_meta($post_id, self::DRAFT_STEP_META, true),
-            'updatedAt' => current_time('mysql', true),
-        ]);
-        $response->header('Cache-Control', 'private, no-store');
-        return $response;
+        return $setup === '' ? 'details' : '';
     }
 
     private static function sanitize_server_draft_form($raw)
     {
         $text_fields = [
-            'businessName', 'category', 'priceTier', 'tags', 'amenities', 'location',
+            'businessName', 'category', 'priceTier', 'tags', 'amenities', 'location', 'locationArea', 'locationCountry',
             'phone', 'whatsapp', 'education', 'degreeType', 'experienceLevel',
             'yearsExperience', 'logoPosition', 'coverPosition', 'coverFit',
             'instagram', 'facebook', 'youtube', 'twitter',
             'bookingType', 'bookingRentalRateUnit', 'bookingPriceUnit',
             'bookingDurationMinutes', 'bookingMaxDurationMinutes', 'bookingPrice',
         ];
-        $url_fields = ['website'];
+        // Preserve partial email and URL input here. The submission path handles completed values.
+        $text_fields[] = 'website';
+        $text_fields[] = 'email';
         $boolean_fields = ['sellProducts', 'bookingEnabled'];
         $clean = [];
         foreach ($text_fields as $key) {
             if (array_key_exists($key, $raw)) {
                 $clean[$key] = sanitize_text_field((string) $raw[$key]);
-            }
-        }
-        foreach ($url_fields as $key) {
-            if (array_key_exists($key, $raw)) {
-                $clean[$key] = esc_url_raw((string) $raw[$key]);
             }
         }
         foreach ($boolean_fields as $key) {
@@ -1375,11 +1261,8 @@ class C767_REST_Listings
         if (array_key_exists('description', $raw)) {
             $clean['description'] = sanitize_textarea_field((string) $raw['description']);
         }
-        if (array_key_exists('email', $raw)) {
-            $clean['email'] = sanitize_email((string) $raw['email']);
-        }
         if (array_key_exists('tier', $raw)) {
-            $clean['tier'] = $raw['tier'] === 'classified' ? 'classified' : 'free';
+            $clean['tier'] = in_array($raw['tier'], ['free', 'classified'], true) ? $raw['tier'] : '';
         }
         foreach (['logoZoom', 'coverZoom'] as $key) {
             if (array_key_exists($key, $raw)) {
@@ -1417,7 +1300,7 @@ class C767_REST_Listings
      * Percentages are clamped to 0-100 rather than merely pattern-matched, so
      * a hand-crafted API call can't push an image entirely out of its frame.
      */
-    private static function sanitize_position($value)
+    public static function sanitize_position($value)
     {
         $raw = trim((string) $value);
 
@@ -1433,7 +1316,7 @@ class C767_REST_Listings
     }
 
     /** Clamped to ZOOM_MIN/ZOOM_MAX in src/lib/imagePosition.js — mirrored here so a direct API call can't save an unreasonable value. */
-    private static function sanitize_zoom($value)
+    public static function sanitize_zoom($value)
     {
         $zoom = (float) $value;
         if ($zoom < 1) {
@@ -1445,7 +1328,7 @@ class C767_REST_Listings
     }
 
     /** Preserve Smart/Fit and distinguish new manual crops from legacy cover values. */
-    private static function sanitize_cover_fit($value)
+    public static function sanitize_cover_fit($value)
     {
         $fit = sanitize_key((string) $value);
         return in_array($fit, ['smart', 'contain', 'manual-cover'], true) ? $fit : 'smart';
@@ -1657,15 +1540,41 @@ class C767_REST_Listings
             return $user;
         }
 
-        $post_id = self::create_listing_draft($request, $user->ID);
-        if (is_wp_error($post_id)) {
-            return $post_id;
+        // A client that reached the legacy create URL after losing connectivity
+        // must acquire the same identity as /draft, never create a second listing.
+        if ($request->has_param('clientDraftId')) {
+            $key = self::draft_key($request->get_param('clientDraftId'));
+            if (!$key || self::revision($request->get_param('baseRevision')) !== 0) {
+                return self::invalid_draft();
+            }
+            $result = C767_Draft_Sync::transaction(static function () use ($user, $key, $request) {
+                $row = C767_Draft_Sync::lock($user->ID, $key);
+                if (is_wp_error($row)) {
+                    return $row;
+                }
+                if ($row->listing_id || $row->state !== 'open') {
+                    return C767_Draft_Sync::unavailable();
+                }
+                $id = self::create_listing_draft($request, $user->ID);
+                if (is_wp_error($id)) {
+                    return $id;
+                }
+                C767_Draft_Sync::forget_cache($id);
+                C767_Draft_Sync::put_meta($id, self::CLIENT_DRAFT_ID_META, $key);
+                $booking = self::inline_booking($id, $request);
+                if (is_wp_error($booking)) {
+                    return $booking;
+                }
+                $saved = C767_Draft_Sync::advance($row, $id, 'submitted');
+                return is_wp_error($saved) ? $saved : [
+                    'id' => $id, 'revision' => $row->revision, 'clientDraftId' => $key, 'bookingSaved' => true,
+                ];
+            });
+            return self::after_submission($result);
         }
-        return rest_ensure_response([
-            'id' => $post_id,
-            'status' => 'draft',
-            'message' => 'Your listing was saved as a draft while setup is completed.',
-        ]);
+        // Older clients catch any /draft error and call this route. Without a
+        // key there is no safe way to distinguish a retry from another listing.
+        return new WP_Error('c767_draft_key_required', 'Refresh the listing editor and resume your draft before submitting.', ['status' => 428]);
     }
 
     public static function submit_and_register(WP_REST_Request $request)
@@ -1680,6 +1589,19 @@ class C767_REST_Listings
         if (!in_array($request->get_param('tier'), ['free', 'classified'], true)) {
             return new WP_Error('c767_listing_plan_required', 'Choose a listing plan before submitting.', ['status' => 400]);
         }
+        $email = $request->get_param('registrationEmail');
+        if (!is_string($email) || ($request->has_param('clientDraftId') && !self::draft_key($request->get_param('clientDraftId')))) {
+            return self::invalid_draft();
+        }
+        // Serialize competing submissions before checking for an existing user and staging uploads.
+        $lease = 'c767_listing_signup_' . hash_hmac('sha256', strtolower(sanitize_email(trim($email))), wp_salt('auth'));
+        return self::with_submission_lease($lease, static function () use ($request) {
+            return self::register_listing($request);
+        });
+    }
+
+    private static function register_listing($request)
+    {
         $account = C767_REST_Auth::validate_registration(
             $request->get_param('registrationName'),
             $request->get_param('registrationEmail'),
@@ -1694,14 +1616,16 @@ class C767_REST_Listings
         }
         $booking_request = new WP_REST_Request('POST');
         $booking_request->set_body_params($booking);
-        $post_id = self::create_listing_draft($request, 0);
-        if (is_wp_error($post_id)) {
-            return $post_id;
-        }
-
-        $user_id = 0;
-        $accepted = false;
-        try {
+        $client = self::draft_key($request->get_param('clientDraftId'));
+        $created_user = null;
+        // Keep registration deferred until details, uploads and booking settings
+        // validate. Commit the user, bound post and terminal key together. WordPress
+        // still takes its existing registration lease shared with /auth/register.
+        $created = C767_Draft_Sync::transaction(static function () use ($request, $account, $booking_request, $client, &$created_user) {
+            $post_id = self::create_listing_draft($request, 0);
+            if (is_wp_error($post_id)) {
+                return $post_id;
+            }
             $settings = self::store_booking_settings($post_id, $booking_request);
             if (is_wp_error($settings)) {
                 return $settings;
@@ -1710,46 +1634,41 @@ class C767_REST_Listings
             if (is_wp_error($user_id)) {
                 return $user_id;
             }
+            $created_user = get_userdata($user_id);
             $attached = wp_update_post(['ID' => $post_id, 'post_author' => $user_id], true);
             if (is_wp_error($attached) || !$attached || !self::mark_listing_ready($post_id)) {
-                return new WP_Error('c767_submit_failed', 'Your listing could not be submitted. Please try again.', ['status' => 500]);
+                return C767_Draft_Sync::failure();
             }
-            $accepted = true;
-            self::sync_user_profile_photo($post_id, $user_id);
-            $status = self::publish_completed_submission($post_id) ?? get_post_status($post_id);
-            $response = rest_ensure_response(array_merge([
-                'id' => $post_id,
-                'status' => $status,
-                'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
-            ], C767_REST_Auth::registration_session($user_id, 'business')));
-            $response->header('Cache-Control', 'private, no-store');
-            return $response;
-        } finally {
-            if (!$accepted) {
-                self::discard_listing_draft($post_id);
-                if (is_int($user_id) && $user_id > 0) {
-                    require_once ABSPATH . 'wp-admin/includes/user.php';
-                    wp_delete_user($user_id);
+            if ($client) {
+                $row = C767_Draft_Sync::lock($user_id, $client);
+                if (is_wp_error($row) || $row->listing_id || $row->state !== 'open') {
+                    return C767_Draft_Sync::unavailable();
+                }
+                C767_Draft_Sync::put_meta($post_id, self::CLIENT_DRAFT_ID_META, $client);
+                $result = C767_Draft_Sync::advance($row, $post_id, 'submitted');
+                if (is_wp_error($result)) {
+                    return $result;
                 }
             }
+            return [$user_id, $post_id];
+        });
+        if ($created_user) {
+            clean_user_cache($created_user);
         }
+        if (is_wp_error($created)) {
+            return $created;
+        }
+        [$user_id, $post_id] = $created;
+        self::sync_user_profile_photo($post_id, $user_id);
+        $status = self::publish_completed_submission($post_id) ?? get_post_status($post_id);
+        return self::private_draft_response(array_merge([
+            'id' => $post_id,
+            'status' => $status,
+            'slug' => $status === 'publish' ? get_post_field('post_name', $post_id) : '',
+        ], C767_REST_Auth::registration_session($user_id, 'business')));
     }
 
-    private static function discard_listing_draft($post_id)
-    {
-        $attachments = get_posts([
-            'post_parent' => $post_id,
-            'post_type' => 'attachment',
-            'post_status' => 'inherit',
-            'fields' => 'ids',
-            'numberposts' => -1,
-        ]);
-        foreach ($attachments as $attachment_id) {
-            wp_delete_attachment($attachment_id, true);
-        }
-        wp_delete_post($post_id, true);
-    }
-
+    // Called only inside a transaction, including for deferred guest signup.
     private static function create_listing_draft(WP_REST_Request $request, $author_id)
     {
         $cover_validation = self::validate_cover_upload();
@@ -1767,22 +1686,22 @@ class C767_REST_Listings
         $years_experience = $required['years_experience'];
 
         $tier = $request->get_param('tier') === 'classified' ? 'Classified' : 'Free';
-        $post_id = wp_insert_post([
+        $post_id = wp_insert_post(wp_slash([
             'post_type' => 'listing',
             'post_status' => 'draft',
             'post_title' => $business_name,
             'post_content' => $required['description'],
             'post_author' => $author_id,
             'meta_input' => [self::SUBMISSION_SETUP_META => 'awaiting_listing_details'],
-        ], true);
+        ]), true);
 
-        if (is_wp_error($post_id)) {
-            return new WP_Error('c767_submit_failed', $post_id->get_error_message(), ['status' => 400]);
+        if (is_wp_error($post_id) || !$post_id) {
+            return new WP_Error('c767_submit_failed', 'Could not create this listing.', ['status' => 400]);
         }
+        C767_Draft_Sync::forget_cache($post_id);
 
         $category_result = self::assign_category($post_id, $category);
         if (is_wp_error($category_result)) {
-            wp_delete_post($post_id, true);
             return $category_result;
         }
 
@@ -1832,31 +1751,23 @@ class C767_REST_Listings
             'review_count' => '0',
         ];
         foreach ($meta as $key => $value) {
-            update_post_meta($post_id, $key, $value);
+            C767_Draft_Sync::write_meta($post_id, $key, $value);
         }
 
         $tags = array_filter(array_map('trim', explode(',', (string) $request->get_param('tags'))));
         if ($tags) {
-            update_post_meta($post_id, 'tags', wp_json_encode(array_values($tags)));
+            C767_Draft_Sync::write_meta($post_id, 'tags', wp_json_encode(array_values($tags)));
         }
 
         $amenities = array_filter(array_map('trim', explode(',', (string) $request->get_param('amenities'))));
-        update_post_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
+        C767_Draft_Sync::write_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
 
-        $upload_result = self::handle_uploads($post_id, $request, true);
+        $upload_result = C767_Listing_Draft_Media::save($post_id, $request);
         if (is_wp_error($upload_result)) {
-            if ($author_id) {
-                $upload_result->add_data(array_merge((array) $upload_result->get_error_data(), ['listingId' => $post_id]));
-            } else {
-                self::discard_listing_draft($post_id);
-            }
             return $upload_result;
         }
-        if ($author_id) {
-            self::sync_user_profile_photo($post_id, $author_id);
-        }
 
-        update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
+        C767_Draft_Sync::write_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
 
         return $post_id;
     }
@@ -1927,6 +1838,91 @@ class C767_REST_Listings
      */
     public static function update(WP_REST_Request $request)
     {
+        $post = self::owned_listing($request);
+        if (is_wp_error($post)) {
+            return $post;
+        }
+        $id = (int) $post->ID;
+        if (!rest_sanitize_boolean($request->get_param('completeDraft'))) {
+            if (self::is_incomplete_submission($id) || $post->post_status === 'trash'
+                || ($post->post_status === 'draft' && self::listing_draft_stage($post))) {
+                return C767_Draft_Sync::unavailable();
+            }
+            return self::write_listing($request);
+        }
+
+        // An old submission interrupted between details and booking has no key.
+        // It may continue to booking, but cannot write the details a second time.
+        if (self::listing_draft_stage($post) === 'contact' && !get_post_meta($id, self::CLIENT_DRAFT_ID_META, true)) {
+            return self::private_draft_response(['id' => $id, 'status' => $post->post_status, 'stage' => 'contact']);
+        }
+        $result = self::locked_details($request, static function ($current, $row) use ($request, $id) {
+            $tier = $request->get_param('tier');
+            if (!$tier) {
+                $tier = self::snapshot($current, $row)['form']['tier'];
+            }
+            if (!in_array($tier, ['free', 'classified'], true)) {
+                return self::invalid_draft();
+            }
+            $updated = self::write_listing($request, true);
+            if (is_wp_error($updated)) {
+                return $updated;
+            }
+            C767_Draft_Sync::put_meta($id, 'tier', $tier === 'classified' ? 'Classified' : 'Free');
+            C767_Draft_Sync::put_meta($id, 'payment_status', $tier === 'classified' ? 'unpaid' : 'n/a');
+            C767_Draft_Sync::put_meta($id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
+            $inline = $request->has_param('bookingSettings');
+            if ($inline) {
+                $booking = self::inline_booking($id, $request);
+                if (is_wp_error($booking)) {
+                    return $booking;
+                }
+            }
+            $saved = C767_Draft_Sync::advance($row, $id, 'submitted');
+            if (is_wp_error($saved)) {
+                return $saved;
+            }
+            return ['id' => $id, 'status' => $current->post_status, 'revision' => $row->revision,
+                'clientDraftId' => $row->client_id, 'bookingSaved' => $inline];
+        });
+        return self::after_submission($result);
+    }
+
+    private static function inline_booking($id, $request)
+    {
+        $settings = $request->get_param('bookingSettings');
+        if (is_string($settings)) {
+            $settings = json_decode($settings, true);
+        }
+        if (!is_array($settings) || !isset($settings['enabled']) || !rest_is_boolean($settings['enabled'])) {
+            return self::invalid_draft();
+        }
+        $booking = new WP_REST_Request('POST');
+        $booking->set_body_params($settings);
+        $result = self::store_booking_settings($id, $booking);
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        return self::mark_listing_ready($id) ? true : C767_Draft_Sync::failure();
+    }
+
+    // Payment providers, publication and notification hooks must only see committed details.
+    private static function after_submission($result)
+    {
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        if ($result['bookingSaved']) {
+            $id = $result['id'];
+            self::sync_user_profile_photo($id, (int) get_post_field('post_author', $id));
+            $result['status'] = self::publish_completed_submission($id) ?? get_post_status($id);
+            $result['slug'] = $result['status'] === 'publish' ? get_post_field('post_name', $id) : '';
+        }
+        return self::private_draft_response($result);
+    }
+
+    private static function write_listing(WP_REST_Request $request, $finalizing = false)
+    {
         $user = C767_REST_Auth::user_from_request($request);
         if (is_wp_error($user)) {
             return $user;
@@ -1955,11 +1951,11 @@ class C767_REST_Listings
         $location = $required['location'];
         $years_experience = $required['years_experience'];
 
-        $updated = wp_update_post([
+        $updated = wp_update_post(wp_slash([
             'ID' => $post_id,
             'post_title' => $business_name,
             'post_content' => $required['description'],
-        ], true);
+        ]), true);
         if (is_wp_error($updated) || !$updated) {
             return new WP_Error('c767_listing_update_failed', 'The listing details could not be saved. Please try again.', ['status' => 500]);
         }
@@ -1984,37 +1980,43 @@ class C767_REST_Listings
             'youtube' => esc_url_raw((string) $request->get_param('youtube')),
             'twitter' => esc_url_raw((string) $request->get_param('twitter')),
             'whatsapp' => sanitize_text_field((string) $request->get_param('whatsapp')),
-            'logo_position' => self::sanitize_position($request->get_param('logoPosition')),
-            'logo_zoom' => self::sanitize_zoom($request->get_param('logoZoom') ?: 1),
-            'cover_position' => self::sanitize_position($request->get_param('coverPosition')),
-            'cover_zoom' => self::sanitize_zoom($request->get_param('coverZoom') ?: 1),
-            'cover_fit' => self::sanitize_cover_fit($request->get_param('coverFit')),
             'education' => self::sanitize_education($request->get_param('education')),
             'degree_type' => sanitize_text_field((string) $request->get_param('degreeType')),
             'experience_level' => self::sanitize_experience_level($request->get_param('experienceLevel')),
             'years_experience' => $years_experience,
             'years_experience_as_of_year' => $years_experience === '' ? '' : (int) gmdate('Y'),
         ];
+        if (!$finalizing) {
+            $meta += [
+                'logo_position' => self::sanitize_position($request->get_param('logoPosition')),
+                'logo_zoom' => self::sanitize_zoom($request->get_param('logoZoom') ?: 1),
+                'cover_position' => self::sanitize_position($request->get_param('coverPosition')),
+                'cover_zoom' => self::sanitize_zoom($request->get_param('coverZoom') ?: 1),
+                'cover_fit' => self::sanitize_cover_fit($request->get_param('coverFit')),
+            ];
+        }
         foreach ($meta as $key => $value) {
-            update_post_meta($post_id, $key, $value);
+            if ($finalizing) {
+                C767_Draft_Sync::put_meta($post_id, $key, $value);
+            } else {
+                update_post_meta($post_id, $key, $value);
+            }
         }
 
         $tags = array_filter(array_map('trim', explode(',', (string) $request->get_param('tags'))));
-        update_post_meta($post_id, 'tags', wp_json_encode(array_values($tags)));
+        C767_Draft_Sync::write_meta($post_id, 'tags', wp_json_encode(array_values($tags)));
 
         $amenities = array_filter(array_map('trim', explode(',', (string) $request->get_param('amenities'))));
-        update_post_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
+        C767_Draft_Sync::write_meta($post_id, 'amenities', wp_json_encode(array_values($amenities)));
 
-        $upload_result = self::handle_uploads($post_id, $request, rest_sanitize_boolean($request->get_param('completeDraft')));
+        $upload_result = $finalizing
+            ? C767_Listing_Draft_Media::save($post_id, $request)
+            : self::handle_uploads($post_id, $request);
         if (is_wp_error($upload_result)) {
             return $upload_result;
         }
-        self::sync_user_profile_photo($post_id, $user->ID);
-
-        $setup = get_post_meta($post_id, self::SUBMISSION_SETUP_META, true);
-        if (rest_sanitize_boolean($request->get_param('completeDraft'))
-            && ($setup === 'awaiting_listing_details' || ($setup === '' && self::listing_draft_stage($post) === 'details'))) {
-            update_post_meta($post_id, self::SUBMISSION_SETUP_META, 'awaiting_booking_settings');
+        if (!$finalizing) {
+            self::sync_user_profile_photo($post_id, $user->ID);
         }
 
         return rest_ensure_response([

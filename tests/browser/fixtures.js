@@ -9,24 +9,7 @@ const staticMockRoot = process.env.C767_MOCK_CMS_STATIC_DIR ? resolve(process.en
 
 export const test = base.extend({
   context: async ({ context }, run) => {
-    await context.route("**/*", async (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.hostname === "127.0.0.1" && !url.pathname.startsWith("/wp-json/") && ["GET", "HEAD"].includes(request.method())) {
-        if (staticMockRoot && url.origin === mockCmsUrl) {
-          const file = resolve(staticMockRoot, extname(url.pathname) ? `.${url.pathname}` : "index.html");
-          const path = relative(staticMockRoot, file);
-          if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return route.abort("blockedbyclient");
-          const fileStat = await stat(file).catch(() => null);
-          return fileStat?.isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
-        }
-        return route.continue();
-      }
-      if (request.resourceType() === "image") {
-        return route.fulfill({ contentType: "image/svg+xml", body: transparentImage });
-      }
-      return route.abort("blockedbyclient");
-    });
+    await context.route("**/*", isolatedRoute);
     await run(context);
   },
   page: async ({ page }, run) => {
@@ -36,6 +19,25 @@ export const test = base.extend({
     expect(errors, "uncaught page errors").toEqual([]);
   },
 });
+
+export async function isolatedRoute(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (url.hostname === "127.0.0.1" && !url.pathname.startsWith("/wp-json/") && ["GET", "HEAD"].includes(request.method())) {
+    if (staticMockRoot && url.origin === mockCmsUrl) {
+      const file = resolve(staticMockRoot, extname(url.pathname) ? `.${url.pathname}` : "index.html");
+      const path = relative(staticMockRoot, file);
+      if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) return route.abort("blockedbyclient");
+      const fileStat = await stat(file).catch(() => null);
+      return fileStat?.isFile() ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+    }
+    return route.continue();
+  }
+  if (request.resourceType() === "image") {
+    return route.fulfill({ contentType: "image/svg+xml", body: transparentImage });
+  }
+  return route.abort("blockedbyclient");
+}
 
 export { expect };
 

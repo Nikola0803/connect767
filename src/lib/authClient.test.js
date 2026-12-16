@@ -58,6 +58,20 @@ describe("password recovery API", () => {
     expect(setStoredUser).toHaveBeenCalledWith(null);
   });
 
+  it("does not coalesce refreshes across sessions or restore an old identity", async () => {
+    let finish;
+    getStoredToken.mockReturnValue("first");
+    customClient.get.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const first = refreshCurrentUser();
+    getStoredToken.mockReturnValue("second");
+    customClient.get.mockResolvedValueOnce({ user: { id: 2 } });
+    await expect(refreshCurrentUser()).resolves.toEqual({ id: 2 });
+    finish({ user: { id: 1 } });
+    await expect(first).resolves.toBeNull();
+    expect(setStoredUser).toHaveBeenCalledTimes(1);
+    expect(setStoredUser).toHaveBeenCalledWith({ id: 2 });
+  });
+
   it("refreshes and caches the signed-in user's profile photo", async () => {
     getStoredToken.mockReturnValue("active-token");
     const user = {

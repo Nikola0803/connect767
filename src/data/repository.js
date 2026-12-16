@@ -1,5 +1,6 @@
+import { safeDraftFields, draftGallery, createListingDraftId, isListingDraftId } from "../lib/listingDrafts";
 import { isLiveApi } from "../lib/config";
-import { wpClient, customClient, wcStoreClient, getStoredUser } from "../lib/apiClient";
+import { wpClient, customClient, wcStoreClient, getStoredUser, getStoredToken } from "../lib/apiClient";
 import {
   mapWcProduct,
   mapWcCategory,
@@ -737,7 +738,14 @@ const LISTING_UPLOAD_TIMEOUT_MS = 180000;
  * server as binary uploads — class-rest-listings.php stores them in the
  * WordPress Media Library via media_handle_upload()/media_handle_sideload().
  */
-export async function submitListing(form, { onCreated, account } = {}) {
+function submissionGuard(signal) {
+  const token = getStoredToken();
+  return () => {
+    if (signal?.aborted || token !== getStoredToken()) throw new DOMException("Account changed.", "AbortError");
+  };
+}
+
+export async function submitListing(form, { onCreated, account, clientDraftId, signal } = {}) {
   if (!isLiveApi) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     if (account) await register({ ...account, accountType: "business" });
@@ -786,6 +794,13 @@ export async function submitListing(form, { onCreated, account } = {}) {
   if (form.photoFile) payload.append("coverPhoto", form.photoFile);
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
+  const guard = submissionGuard(signal);
+  guard();
+  if (clientDraftId) {
+    payload.append("clientDraftId", clientDraftId);
+    payload.append("baseRevision", "0");
+    appendMediaManifest(payload, form);
+  }
   if (account) {
     payload.append("registrationName", account.name.trim());
     payload.append("registrationEmail", account.email.trim());
@@ -793,22 +808,31 @@ export async function submitListing(form, { onCreated, account } = {}) {
     payload.append("registrationAgreed", account.agree ? "1" : "0");
     payload.append("bookingSettings", JSON.stringify(listingBookingPayload(form)));
     const result = await customClient.post("/listings/register", payload, {
-      anonymous: true,
+      anonymous: true, signal,
       timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
     });
+    guard();
     applyAuthResponse(result);
     return result;
   }
 
+  if (clientDraftId) payload.append("bookingSettings", JSON.stringify(listingBookingPayload(form)));
   const created = await customClient.post("/listings", payload, {
+    signal,
     timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
-  }).catch((error) => {
-    const id = error.payload?.data?.listingId;
-    if (id) onCreated?.({ id });
-    throw error;
   });
-  onCreated?.(created);
-  const settings = await saveBookingSettings(created?.id, form, { completeDraft: true });
+  guard();
+  // Only a successful creation can advance an older CMS to booking.
+  // A partial upload error can also carry an ID, but it is not a receipt.
+  if (!Number.isSafeInteger(created?.id) || created.id < 1) throw new Error("Listing creation could not be confirmed.");
+  if (created.bookingSaved) {
+    if (created.clientDraftId !== clientDraftId || created.revision !== 1) throw new Error("Check your dashboard before retrying.");
+    return created;
+  }
+  await onCreated?.(created);
+  guard();
+  const settings = await saveBookingSettings(created.id, form, { completeDraft: true, signal });
+  guard();
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
     ? { ...created, status: settings.listingStatus, slug: settings.slug || created?.slug }
@@ -931,11 +955,12 @@ function listingBookingPayload(form) {
   };
 }
 
-export async function saveBookingSettings(listingId, form, { completeDraft = false } = {}) {
+export async function saveBookingSettings(listingId, form, { completeDraft = false, baseRevision, clientDraftId, signal } = {}) {
   if (!listingId) return;
   const payload = listingBookingPayload(form);
   if (completeDraft) payload.completeDraft = true;
-  return customClient.post(`/listings/${listingId}/booking`, payload);
+  if (clientDraftId) Object.assign(payload, { baseRevision, clientDraftId });
+  return customClient.post(`/listings/${listingId}/booking`, payload, { signal });
 }
 
 export async function getBookingSettings(listingId) {
@@ -1025,7 +1050,7 @@ export async function saveListingMedia(listingId, form, initialMedia) {
  * see class-rest-listings.php's update() docblock for why: PHP only
  * populates $_FILES for POST, so a replaced logo/cover photo needs it).
  */
-export async function updateListing(id, form, { completeDraft = false } = {}) {
+export async function updateListing(id, form, { completeDraft = false, baseRevision, clientDraftId, baseForm, signal } = {}) {
   if (!isLiveApi) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     return { id, status: "pending" };
@@ -1065,8 +1090,16 @@ export async function updateListing(id, form, { completeDraft = false } = {}) {
 
   // Persist the storefront choice on edits as well as new submissions.
   payload.append("sellProducts", form.sellProducts ? "1" : "0");
+  const guard = submissionGuard(signal);
+  guard();
   if (completeDraft) payload.append("completeDraft", "1");
-  if (Array.isArray(form.galleryPreviews)) {
+  if (completeDraft && clientDraftId) {
+    payload.append("clientDraftId", clientDraftId);
+    payload.append("baseRevision", String(baseRevision));
+    payload.append("tier", form.tier);
+    payload.append("bookingSettings", JSON.stringify(listingBookingPayload(form)));
+    appendMediaManifest(payload, form, baseForm);
+  } else if (Array.isArray(form.galleryPreviews)) {
     const existing = form.galleryPreviews.filter((url) => /^https?:\/\//i.test(url)).map((url) => ({
       url,
       alt: form.galleryAltByUrl?.[url] || "",
@@ -1080,67 +1113,79 @@ export async function updateListing(id, form, { completeDraft = false } = {}) {
   (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
 
   const updated = await customClient.post(`/listings/${id}`, payload, {
+    signal,
     timeoutMs: LISTING_UPLOAD_TIMEOUT_MS,
   });
-  const settings = await saveBookingSettings(id, form, { completeDraft });
+  guard();
+  if (completeDraft && clientDraftId) {
+    if (!updated?.bookingSaved || updated.revision !== baseRevision + 1 ||
+      updated.clientDraftId !== clientDraftId || Number(updated.id) !== Number(id)) {
+      throw new Error("Your submission could not be confirmed. Check your dashboard before retrying.");
+    }
+    await refreshCurrentUser().catch(() => null);
+    return updated;
+  }
+  const settings = await saveBookingSettings(id, form, { completeDraft, signal });
+  guard();
   await refreshCurrentUser().catch(() => null);
   return settings?.listingStatus
     ? { ...updated, status: settings.listingStatus, slug: settings.slug || updated.slug }
     : updated;
 }
 
-export function resumeSavedListingDraft(id) {
-  return customClient.post(`/listings/${encodeURIComponent(id)}/resume`, {});
+export function resumeSavedListingDraft(id, { signal } = {}) {
+  return customClient.post(`/listings/${encodeURIComponent(id)}/resume`, {}, { signal, cache: "no-store" });
 }
 
-const serverDraftTextFields = [
-  "businessName", "category", "priceTier", "description", "tags", "amenities", "location",
-  "phone", "email", "website", "instagram", "facebook", "youtube", "twitter", "whatsapp",
-  "education", "degreeType", "experienceLevel", "yearsExperience", "tier", "logoPosition",
-  "logoZoom", "coverPosition", "coverZoom", "coverFit", "bookingType", "bookingRentalRateUnit",
-  "bookingPriceUnit", "bookingDurationMinutes", "bookingMaxDurationMinutes", "bookingPrice",
-];
+export async function lookupServerListingDraft(clientDraftId, { signal } = {}) {
+  const result = await customClient.get("/listings/draft", { clientDraftId }, { signal, cache: "no-store", retry: false });
+  if (result?.draft === undefined) throw new Error("The account draft could not be verified.");
+  return result.draft;
+}
 
-/**
- * Keep an authenticated user's unfinished wizard in WordPress as a private
- * listing draft. The device draft remains the fast/offline recovery layer;
- * this safe subset makes the same work resumable on another device.
- * Passwords, payout/bank fields and meeting credentials are intentionally
- * never included. Routine autosaves omit upload bytes; an explicit
- * "Save & exit" may opt in to sending the current listing media once.
- */
-export async function saveServerListingDraft({ clientDraftId, listingId, form, step, includeUploads = false }) {
-  if (!isLiveApi || !clientDraftId) return listingId ? { id: listingId, status: "draft", step } : null;
-  const safeForm = {};
-  serverDraftTextFields.forEach((key) => {
-    const value = form?.[key];
-    if (value !== undefined && value !== null) safeForm[key] = value;
+export function deleteServerListingDraft(id, clientDraftId, baseRevision, { signal } = {}) {
+  return customClient.del(`/listings/${encodeURIComponent(id)}/draft`, {
+    body: JSON.stringify({ clientDraftId, baseRevision }), cache: "no-store", signal,
   });
-  safeForm.sellProducts = Boolean(form?.sellProducts);
-  safeForm.bookingEnabled = Boolean(form?.bookingEnabled);
-  if (Array.isArray(form?.bookingRateRules)) safeForm.bookingRateRules = form.bookingRateRules;
-  const draft = {
-    clientDraftId,
-    listingId: listingId || undefined,
-    step,
-    form: safeForm,
-  };
-  if (!includeUploads) return customClient.post("/listings/draft", draft);
+}
 
+function appendMediaManifest(payload, form, base) {
+  const media = {
+    logo: form.logoFile ? "replace" : base?.logoPreview && form.logoPreview === "" ? "remove" : "keep",
+    coverPhoto: form.photoFile ? "replace" : base?.photoPreview && form.photoPreview === "" ? "remove" : "keep",
+  };
+  if (Array.isArray(form.galleryPreviews)) {
+    const gallery = draftGallery(form);
+    if (gallery.length || base?.galleryPreviews?.length) media.gallery = gallery;
+  }
+  payload.append("media", JSON.stringify(media));
+}
+
+export async function saveServerListingDraft({
+  clientDraftId, listingId, form, step, includeUploads = false, baseRevision = 0,
+  operationId = createListingDraftId(), baseForm, signal,
+}) {
+  if (!isLiveApi) return null;
+  if (!isListingDraftId(clientDraftId) || !Number.isSafeInteger(baseRevision) || (listingId && !baseRevision)) {
+    throw new Error("Reload the account draft before saving.");
+  }
+  const safeForm = safeDraftFields(form);
+  if (!includeUploads) {
+    if (form.logoFile) for (const key of ["logoPosition", "logoZoom"]) delete safeForm[key];
+    if (form.photoFile) for (const key of ["coverPosition", "coverZoom", "coverFit"]) delete safeForm[key];
+  }
+  const draft = { clientDraftId, listingId: listingId || undefined, step, form: safeForm, baseRevision, operationId };
+  const options = { cache: "no-store", invalidatesCache: false, signal };
+  if (!includeUploads) return customClient.post("/listings/draft", draft, options);
   const payload = new FormData();
-  payload.append("clientDraftId", clientDraftId);
-  if (listingId) payload.append("listingId", String(listingId));
-  payload.append("step", String(step));
-  payload.append("form", JSON.stringify(safeForm));
-  if (form?.logoFile) payload.append("logo", form.logoFile);
-  if (form?.photoFile) payload.append("coverPhoto", form.photoFile);
-  (form?.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
-  const existingGallery = (form?.galleryPreviews || []).filter((url) => /^https?:\/\//i.test(url)).map((url) => ({
-    url,
-    alt: form?.galleryAltByUrl?.[url] || "",
-  }));
-  payload.append("existingGallery", JSON.stringify(existingGallery));
-  return customClient.post("/listings/draft", payload, { timeoutMs: LISTING_UPLOAD_TIMEOUT_MS });
+  for (const [key, value] of Object.entries(draft)) {
+    if (value !== undefined) payload.append(key, key === "form" ? JSON.stringify(value) : String(value));
+  }
+  if (form.logoFile) payload.append("logo", form.logoFile);
+  if (form.photoFile) payload.append("coverPhoto", form.photoFile);
+  (form.galleryFiles || []).forEach((file) => payload.append("gallery[]", file));
+  appendMediaManifest(payload, form, baseForm);
+  return customClient.post("/listings/draft", payload, { ...options, timeoutMs: LISTING_UPLOAD_TIMEOUT_MS });
 }
 
 /**
@@ -1154,7 +1199,7 @@ export async function getMyListings() {
     await new Promise((resolve) => setTimeout(resolve, 300));
     return [];
   }
-  return customClient.get("/listings/mine");
+  return customClient.get("/listings/mine", {}, { cache: "no-store" });
 }
 
 export async function getMyBookings() {

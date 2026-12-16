@@ -153,18 +153,22 @@ class C767_Stripe_Checkout
      * Stripe through the exact same request/error-handling code instead of
      * a second, potentially-drifting copy of it.
      */
-    public static function stripe_request($endpoint, $args = [])
+    public static function stripe_request($endpoint, $args = [], $idempotency_key = '')
     {
         $secret = self::secret_key();
         if (!$secret) {
             return new WP_Error('c767_stripe_not_configured', 'Stripe isn\'t configured on this site yet.', ['status' => 400]);
         }
 
+        $headers = [
+            'Authorization' => 'Basic ' . base64_encode($secret . ':'),
+            'Content-Type' => 'application/x-www-form-urlencoded',
+        ];
+        if ($idempotency_key !== '') {
+            $headers['Idempotency-Key'] = $idempotency_key;
+        }
         $response = wp_remote_post(self::STRIPE_API . $endpoint, [
-            'headers' => [
-                'Authorization' => 'Basic ' . base64_encode($secret . ':'),
-                'Content-Type' => 'application/x-www-form-urlencoded',
-            ],
+            'headers' => $headers,
             'body' => $args,
             'timeout' => 20,
         ]);

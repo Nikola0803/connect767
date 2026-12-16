@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getListingDraft,
+  reconcileListingDraft,
+  mergeListingDrafts,
+  restoreListingDraftForm,
   getListingDrafts,
   getListingAccountRecovery,
   getListingEditRecovery,
@@ -106,5 +109,67 @@ describe("mobile-safe listing persistence", () => {
       total: 4,
       remaining: ["Review & publish"],
     })]);
+  });
+  it("isolates two accounts sharing a local identifier including deletion", async () => {
+    for (const owner of ["1", "2"]) await saveListingDraft(owner, draftId, { businessName: owner }, {});
+    await removeListingDraft(draftId, "1");
+    expect(await getListingDraft("1", draftId)).toBeNull();
+    expect((await getListingDraft("2", draftId)).form.businessName).toBe("2");
+    expect(await getListingDraft("guest", draftId)).toBeNull();
+  });
+  it("preserves the base and URL media without persisting secrets, reports missing bytes", async () => {
+    const form = { businessName: "latest", galleryPreviews: ["https://a/1", "blob:test"], galleryAltByUrl: { "https://a/1": "First" },
+      photoFile: new File(["data"], "cover.jpg"), galleryFiles: [new File(["x"], "a.png")], bookingPayoutBankCountry: "private",
+      bookingMeetingUrl: "private", password: "private", bookingRateRules: [{ label: "test", secret: "private" }] };
+    const result = await saveListingDraft("1", draftId, form, { baseForm: form, revision: 3, clientDraftId: draftId, token: "private" });
+    expect(result.filesSaved).toBe(false);
+    const record = await getListingDraft("1", draftId);
+    expect(record.missingFiles).toEqual({ logo: false, cover: true, gallery: 1 });
+    expect(record.progress.revision).toBe(3);
+    expect(JSON.stringify(record)).not.toContain("private");
+    expect(restoreListingDraftForm(record.form)).toMatchObject({ galleryPreviews: ["https://a/1"], galleryAltByUrl: { "https://a/1": "First" } });
+  });
+  it("reports quota failure when neither browser store works", async () => {
+    const stub = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try {
+      await expect(saveListingDraft("1", draftId, { description: "new" }, {})).rejects.toThrow();
+    } finally { stub.mockRestore(); }
+  });
+  it("merges independent changes while retaining ambiguous deletes and competing media", () => {
+    const base = { businessName: "A", description: "old", website: "a", photoPreview: "https://a/old" };
+    const local = { ...base, description: "local", website: "", photoPreview: "" };
+    const remote = { ...base, businessName: "B", website: "b", photoPreview: "https://a/new" };
+    const merged = reconcileListingDraft(base, local, remote);
+    expect(merged.form).toMatchObject({ businessName: "B", description: "local", photoPreview: "" });
+    expect(merged.conflicts.sort()).toEqual(["media", "website"]);
+    const resolved = reconcileListingDraft(base, local, remote, { media: "remote", website: "local" });
+    expect(resolved.form).toMatchObject({ photoPreview: "https://a/new", website: "" });
+    expect(resolved.conflicts).toEqual([]);
+    expect(reconcileListingDraft(null, local, remote).conflicts).toContain("businessName");
+  });
+  it("deduplicates by canonical key or numeric ID, never title, and prefers payment over stale recovery", () => {
+    const local = { id: draftId, title: "Same", syncStatus: "pending" };
+    const listings = [{ id: 2, title: "Same", clientDraftId: draftId, draftStage: "details" },
+      { id: 3, title: "Same", draftStage: "payment" }];
+    expect(mergeListingDrafts([local, { ...local, id: "abc", savedListingId: 3 }], listings)).toMatchObject([
+      { id: draftId, listingId: 2 }, { listingId: 3, stage: "payment" },
+    ]);
+  });
+  it("retains a mobile edit after migration even when the clock has moved backwards", async () => {
+    const owner = "12";
+    localStorage.setItem("c767-listing-draft:" + draftId, JSON.stringify({
+      id: draftId, owner, updatedAt: Date.now() + 600000, form: { businessName: "Old" }, progress: { savedListingId: 2 },
+    }));
+    const previous = await getListingDraft(owner, draftId);
+    await saveListingDraft(owner, draftId, { businessName: "Edited" }, previous.progress);
+    expect((await getListingDraft(owner, draftId)).form.businessName).toBe("Edited");
+    expect(await getListingDrafts(owner)).toHaveLength(1);
+  });
+  it("takes the latest location as one field without silently combining cities and countries", () => {
+    const base = { location: "Roseau, Dominica", locationArea: "Roseau", locationCountry: "Dominica" };
+    const local = { ...base, locationArea: "Newtown", location: "Newtown, Dominica" };
+    const remote = { ...base, locationCountry: "USA", location: "Roseau, USA" };
+    expect(reconcileListingDraft(base, local, remote).conflicts).toEqual(["location"]);
+    expect(reconcileListingDraft(base, local, remote, { location: "remote" }).form).toEqual(remote);
   });
 });
