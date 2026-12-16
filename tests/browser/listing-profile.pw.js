@@ -35,6 +35,19 @@ test("directory previews show the whole image without changing the profile crop"
     const [width, height, photoWidth, photoHeight] = dimensions;
     expect(Math.abs(height - width * 0.75)).toBeLessThanOrEqual(1);
     expect([photoWidth, photoHeight]).toEqual([width, height]);
+    const edges = frame.locator(".listing-cover-edges");
+    await expect(edges).toHaveAttribute("data-axis", "y");
+    await expect(edges).toHaveCSS("flex-direction", "column");
+    const strips = await edges.locator("span").evaluateAll((nodes) => nodes.map((node) => ({
+      height: node.getBoundingClientRect().height,
+      blur: getComputedStyle(node, "::before").filter,
+    })));
+    expect(strips).toHaveLength(2);
+    for (const strip of strips) {
+      expect(Math.abs(strip.height - height / 8)).toBeLessThan(1.5);
+      expect(strip.blur).toContain("blur(");
+    }
+    await expect(image).toHaveCSS("filter", "none");
   }
 
   // The profile still uses the owner's position and zoom, independently of the card.

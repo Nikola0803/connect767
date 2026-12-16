@@ -119,6 +119,55 @@ img, video, canvas {
   height: 100%;
 }
 
+/* Mirror a narrow strip of each edge into the empty space. Clip the blur
+   to the gutters so even transparent artwork stays sharp and unobscured. */
+.listing-cover-edges {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.listing-cover-edges > span {
+  position: relative;
+  /* Tuck one pixel under the photo to cover subpixel rounding. */
+  flex: 0 0 calc(var(--edge-size) + 1px);
+  overflow: hidden;
+  background: var(--edge-photo) left top / 1000% 100% no-repeat;
+  transform: scaleX(-1);
+  --outward: to right;
+}
+
+.listing-cover-edges > span:last-child {
+  background-position: right bottom;
+  --outward: to left;
+}
+
+.listing-cover-edges[data-axis="y"] {
+  flex-direction: column;
+}
+
+.listing-cover-edges[data-axis="y"] > span {
+  background-size: 100% 1000%;
+  transform: scaleY(-1);
+  --outward: to bottom;
+}
+
+.listing-cover-edges[data-axis="y"] > span:last-child {
+  --outward: to top;
+}
+
+/* Start at the exact edge color, then feather into the blurred extension. */
+.listing-cover-edges > span::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  background: inherit;
+  filter: blur(7px);
+  mask-image: linear-gradient(var(--outward), transparent 16px, black 23px);
+}
+
 /* Keep nested flex/grid children and long user content from widening the
    viewport. Individual horizontal scrollers can still opt into overflow. */
 main, section, article, aside, nav, form,

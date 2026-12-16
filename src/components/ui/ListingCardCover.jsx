@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DIRECTORY_COVER_RATIO } from "../../lib/imagePosition";
 import DefaultListingCover from "./DefaultListingCover";
 
 export function ListingCoverBackdrop({ src, srcSet, sizes }) {
@@ -27,20 +28,49 @@ export default function ListingCardCover({ listing, alt = listing.title, sizes, 
 function CardPhoto({ src, listing, alt, sizes, withBackdrop }) {
   const [failed, setFailed] = useState(false);
   const [useOriginal, setUseOriginal] = useState(false);
+  const [edges, setEdges] = useState(null);
   if (failed) return <DefaultListingCover title={listing.title} compact />;
 
   // Keep the whole upload visible on cards. Cropping and zoom belong to the profile.
   const srcSet = useOriginal ? undefined : listing.coverPhotoSrcSet || undefined;
-  function checkRendition({ currentTarget: { naturalWidth, naturalHeight } }) {
-    if (!srcSet || !listing.coverPhotoWidth || !listing.coverPhotoHeight) return;
-    const ratio = listing.coverPhotoWidth / listing.coverPhotoHeight;
-    // Allow for rounding when the browser reports density-adjusted dimensions.
-    if (Math.abs(naturalWidth - naturalHeight * ratio) > 1 + ratio) setUseOriginal(true);
+  function checkRendition({ currentTarget: photo }) {
+    const { naturalWidth, naturalHeight } = photo;
+    if (!naturalWidth || !naturalHeight) return;
+    if (srcSet && listing.coverPhotoWidth && listing.coverPhotoHeight) {
+      const ratio = listing.coverPhotoWidth / listing.coverPhotoHeight;
+      // Allow for rounding when the browser reports density-adjusted dimensions.
+      if (Math.abs(naturalWidth - naturalHeight * ratio) > 1 + ratio) {
+        setUseOriginal(true);
+        setEdges(null);
+        return;
+      }
+    }
+    if (withBackdrop) return;
+
+    // Match object-contain, using the loaded rendition even for legacy uploads.
+    const scale = naturalWidth / naturalHeight / DIRECTORY_COVER_RATIO;
+    const gap = (1 - Math.min(scale, 1 / scale)) * 50;
+    setEdges(gap < 0.1 ? null : {
+      axis: scale < 1 ? "x" : "y",
+      gap: `${gap}%`,
+      src: photo.currentSrc || photo.src,
+    });
   }
 
   return (
     <>
       {withBackdrop && <ListingCoverBackdrop src={src} srcSet={srcSet} sizes={sizes} />}
+      {!withBackdrop && edges && (
+        <div
+          aria-hidden="true"
+          className="listing-cover-edges"
+          data-axis={edges.axis}
+          style={{ "--edge-size": edges.gap, "--edge-photo": `url(${JSON.stringify(edges.src)})` }}
+        >
+          <span />
+          <span />
+        </div>
+      )}
       <img
         loading="lazy"
         decoding="async"
