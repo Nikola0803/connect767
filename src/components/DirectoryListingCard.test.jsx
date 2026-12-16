@@ -247,82 +247,58 @@ describe("DirectoryListingCard parent category", () => {
     expect(document.querySelector('img[src=""]')).not.toBeInTheDocument();
   });
 
-  it("shows the complete uploaded image over a soft edge-to-edge backdrop", () => {
-    const coverPhotoSrcSet = "/bookkeeper.jpg 800w";
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, coverFit: "contain", coverPhotoSrcSet }} />
-      </MemoryRouter>,
-    );
+  it.each([
+    ["grid", "smart", 1600, 1200],
+    ["grid", "contain", 1672, 941],
+    ["grid", "cover", 900, 1200],
+    ["list", "smart", 900, 1200],
+    ["list", "cover", 1600, 900],
+    ["list", undefined, undefined, undefined],
+  ])("centers one complete photo in the %s preview with %s fit", (view, fit, width, height) => {
+    const photo = {
+      ...listing, coverFit: fit, coverPosition: "75% 20%", coverZoom: 1.5,
+      coverPhotoWidth: width, coverPhotoHeight: height,
+    };
+    render(<DirectoryListingCard listing={photo} view={view} />, { wrapper: MemoryRouter });
 
     const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
-    const backdrop = document.querySelector('img[aria-hidden="true"]');
-    expect(cover).toHaveClass("absolute", "object-contain", "listing-cover-media");
+    expect(cover.parentElement).toHaveClass("aspect-[4/3]", "bg-white");
+    expect(cover.parentElement.querySelectorAll("img")).toHaveLength(1);
+    expect(cover).toHaveClass("listing-cover-media", "object-contain", "object-center");
     expect(cover).not.toHaveClass("object-cover");
-    expect(document.querySelectorAll('img[src="/bookkeeper.jpg"]')).toHaveLength(2);
-    expect(backdrop).toHaveClass("absolute", "blur-sm", "object-cover", "listing-cover-media");
-    expect(backdrop).toHaveAttribute("srcset", coverPhotoSrcSet);
-    expect(backdrop).toHaveAttribute("sizes", cover.getAttribute("sizes"));
-    expect(cover.parentElement.parentElement.querySelector(".bg-gradient-to-t")).toBeNull();
+    expect(cover.style.transform).toBe("");
+    expect(cover.closest("article").querySelector(".bg-gradient-to-t")).toBeNull();
   });
 
-  it("honors a new explicit owner-selected edge-to-edge crop", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, coverFit: "cover" }} />
-      </MemoryRouter>,
-    );
-
-    const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
-    expect(cover).toHaveClass("object-cover", "listing-cover-media");
-    expect(document.querySelectorAll('img[src="/bookkeeper.jpg"]')).toHaveLength(1);
-  });
-
-  it("uses Smart mode to fill a normal landscape photo", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, coverFit: "smart" }} />
-      </MemoryRouter>,
-    );
-
-    const initialCover = screen.getByRole("img", { name: /Island Bookkeeper/ });
-    Object.defineProperty(initialCover, "naturalWidth", { configurable: true, value: 1600 });
-    Object.defineProperty(initialCover, "naturalHeight", { configurable: true, value: 1200 });
-    fireEvent.load(initialCover);
-
-    expect(screen.getByRole("img", { name: /Island Bookkeeper/ })).toHaveClass("object-cover");
-    expect(document.querySelectorAll('img[src="/bookkeeper.jpg"]')).toHaveLength(1);
-  });
-
-  it("keeps the 4:3 crop when the browser rounds a responsive image but adapts to a wider file", () => {
-    const photo = { ...listing, coverPhotoWidth: 1448, coverPhotoHeight: 1086 };
+  it("uses proportional thumbnails and retries the original when a rendition is cropped", () => {
+    const photo = {
+      ...listing, coverPhotoWidth: 1448, coverPhotoHeight: 1086,
+      coverPhotoSrcSet: "/small.jpg 375w, /bookkeeper.jpg 1448w",
+    };
     render(<DirectoryListingCard listing={photo} />, { wrapper: MemoryRouter });
     const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
     Object.defineProperty(cover, "naturalWidth", { configurable: true, value: 375 });
     Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 281 });
     fireEvent.load(cover);
-    expect(cover).toHaveClass("object-cover");
+    expect(cover).toHaveAttribute("srcset", photo.coverPhotoSrcSet);
 
     Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 211 });
     fireEvent.load(cover);
-    expect(cover).toHaveClass("object-contain");
+    expect(cover).not.toHaveAttribute("srcset");
+    expect(cover).toHaveAttribute("src", listing.image);
   });
 
-  it.each(["grid", "list"])("centers an older wide cover in the %s view without a shaded gap", (view) => {
+  it("tries the original before the branded fallback if a responsive photo fails", () => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={listing} view={view} />
-      </MemoryRouter>,
+      <DirectoryListingCard listing={{ ...listing, coverPhotoSrcSet: "/small.jpg 375w" }} />,
+      { wrapper: MemoryRouter },
     );
-
     const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
-    Object.defineProperty(cover, "naturalWidth", { configurable: true, value: 1600 });
-    Object.defineProperty(cover, "naturalHeight", { configurable: true, value: 900 });
-    fireEvent.load(cover);
-
-    expect(cover).toHaveClass("object-contain", "listing-cover-media");
-    expect(cover).toHaveStyle({ objectPosition: "center" });
-    expect(cover.closest("article").querySelector(".bg-gradient-to-t")).toBeNull();
+    fireEvent.error(cover);
+    expect(cover).not.toHaveAttribute("srcset");
+    expect(cover).toHaveAttribute("src", listing.image);
+    fireEvent.error(cover);
+    expect(screen.getByRole("img", { name: /Connect767 default cover/ })).toBeVisible();
   });
 
   it("keeps promoted listing badges in front of the cover photo", () => {

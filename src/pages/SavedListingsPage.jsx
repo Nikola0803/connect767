@@ -53,7 +53,7 @@ export default function SavedListingsPage() {
                   className="group bg-background-50 rounded-2xl border border-background-200/70 overflow-hidden hover:border-primary-300 transition-colors flex flex-col cursor-pointer"
                 >
                   <div className="relative w-full h-40 bg-background-100 overflow-hidden">
-                    <ListingCardCover listing={item} fullImage />
+                    <ListingCardCover listing={item} withBackdrop />
                   </div>
                   <div className="p-4">
                     <p className="text-xs text-foreground-500 font-label mb-1">{item.category}</p>

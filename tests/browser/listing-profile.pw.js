@@ -1,6 +1,6 @@
 import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
-test("a wide cover without stored dimensions occupies the full directory card frame", async ({ page }) => {
+test("directory previews show the whole image without changing the profile crop", async ({ page }) => {
   const url = `${mockCmsUrl}/wide-cover.svg`;
   await page.route(url, (route) => route.fulfill({
     contentType: "image/svg+xml",
@@ -12,20 +12,38 @@ test("a wide cover without stored dimensions occupies the full directory card fr
       slug: "wide-logo",
       title: { rendered: "Wide Logo" },
       featured_image: { url },
+      acf: { cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
     }],
   });
   await openRoute(page, `${mockCmsUrl}/listings`);
-  const image = page.getByRole("img", { name: /Wide Logo/ });
-  await image.scrollIntoViewIfNeeded();
-  await expect(image).toHaveJSProperty("naturalWidth", 1600);
-  await expect(image).toHaveCSS("object-fit", "contain");
-  // The global img height reset can override a full-height utility in the compiled CSS.
-  await expect.poll(() => image.evaluate((photo) => {
-    const frame = photo.parentElement;
-    const backdrop = frame.querySelector('img[aria-hidden="true"]');
-    return frame.clientHeight > 0 && photo.clientHeight === frame.clientHeight &&
-      backdrop?.clientHeight === frame.clientHeight;
-  })).toBe(true);
+  for (const view of ["Grid", "List"]) {
+    if (view === "List") await page.getByRole("button", { name: "List view" }).click();
+    const image = page.getByRole("img", { name: /Wide Logo/ });
+    await image.evaluate((el) => el.closest("article").scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect(image).toHaveJSProperty("naturalWidth", 1600);
+    await expect(image).toHaveCSS("object-fit", "contain");
+    await expect(image).toHaveCSS("object-position", "50% 50%");
+    await expect(image).toHaveCSS("transform", "none");
+    const frame = image.locator("..");
+    await expect(frame.locator("img")).toHaveCount(1);
+    await expect(frame).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(image).toBeVisible();
+    const dimensions = await image.evaluate((photo) => {
+      const parent = photo.parentElement;
+      return [parent.clientWidth, parent.clientHeight, photo.clientWidth, photo.clientHeight];
+    });
+    const [width, height, photoWidth, photoHeight] = dimensions;
+    expect(Math.abs(height - width * 0.75)).toBeLessThanOrEqual(1);
+    expect([photoWidth, photoHeight]).toEqual([width, height]);
+  }
+
+  // The profile still uses the owner's position and zoom, independently of the card.
+  await page.getByRole("link", { name: "View profile for Wide Logo" }).click();
+  const profile = page.locator("#listing-gallery section img");
+  await expect(profile).toHaveAttribute("src", url);
+  await expect(profile).toHaveCSS("object-fit", "cover");
+  await expect(profile).toHaveCSS("object-position", "70% 25%");
+  await expect.poll(() => profile.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBe(1.25);
 });
 
 test("long listing names wrap in the public profile heading", async ({ page }) => {
