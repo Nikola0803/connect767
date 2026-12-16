@@ -7,12 +7,13 @@ test("directory previews show the whole image without changing the profile crop"
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%"/></svg>',
   }));
   await mockCms(page, {
+    "GET /connect767/v1/network/status": { profiles: { 211: { type: "business", canFollow: true } } },
     "GET /wp/v2/listing": [{
       id: 211,
       slug: "wide-logo",
       title: { rendered: "Wide Logo" },
       featured_image: { url },
-      acf: { cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
+      acf: { category_slug: "it-support", years_experience: "20", price_tier: "$$", cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
     }],
   });
   await openRoute(page, `${mockCmsUrl}/listings`);
@@ -48,6 +49,15 @@ test("directory previews show the whole image without changing the profile crop"
       expect(strip.blur).toContain("blur(");
     }
     await expect(image).toHaveCSS("filter", "none");
+    const card = page.getByRole("article").filter({ hasText: "Wide Logo" });
+    await expect(card.getByTestId("listing-highlights")).toHaveText(/IT Support.*20 years of experience/);
+    await expect(card).not.toContainText(/New listing|\$\$/);
+    const follow = card.getByRole("link", { name: "Sign in to follow Wide Logo" });
+    const profile = card.getByRole("link", { name: "View profile for Wide Logo" });
+    await expect(follow).toBeVisible();
+    const [left, right] = await Promise.all([follow.boundingBox(), profile.boundingBox()]);
+    expect(left.x + left.width).toBeLessThan(right.x);
+    expect(Math.abs(left.y - right.y)).toBeLessThan(2);
   }
 
   // The profile still uses the owner's position and zoom, independently of the card.

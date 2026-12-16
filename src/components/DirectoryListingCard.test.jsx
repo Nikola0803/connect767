@@ -61,7 +61,7 @@ describe("directory preview actions", () => {
   });
 });
 
-describe("DirectoryListingCard parent category", () => {
+describe("directory card details", () => {
   it("shows only Classified when the tier also includes featured placement", () => {
     render(
       <MemoryRouter>
@@ -101,79 +101,53 @@ describe("DirectoryListingCard parent category", () => {
     expect(screen.queryByText("Classified")).not.toBeInTheDocument();
   });
 
-  it("shows only the numeric experience value beneath Yrs. Exp.", () => {
+  it.each([
+    ["grid", "12", "12 years of experience"],
+    ["list", 1, "1 year of experience"],
+  ])("puts industry and experience directly after the title in %s view", (view, yearsExperience, experience) => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, yearsExperience: "12" }} />
-      </MemoryRouter>
+      <DirectoryListingCard view={view} listing={{ ...listing, yearsExperience }} />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("12")).toBeInTheDocument();
-    expect(screen.queryByText("12 years")).not.toBeInTheDocument();
-  });
-
-  it("shows the parent category once and keeps industry in its dedicated field", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={listing} />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("Services")).toBeInTheDocument();
-    expect(screen.getByTestId("listing-category-industry")).toHaveTextContent("Services");
-    expect(screen.getByTestId("listing-category-industry")).not.toHaveTextContent(
-      "Accounting & Bookkeeping",
-    );
-    expect(screen.getByText("Accounting & Bookkeeping")).toBeInTheDocument();
+    const title = screen.getByRole("heading", { name: listing.title });
+    const highlights = screen.getByTestId("listing-highlights");
+    expect(title).toAppearBefore(highlights);
+    expect(highlights).toHaveTextContent(listing.industryLabel);
+    expect(highlights).toHaveTextContent(experience);
+    expect(highlights).toAppearBefore(screen.getByText(listing.location));
+    expect(screen.queryByText("Services")).not.toBeInTheDocument();
+    expect(screen.queryByText("Industry")).not.toBeInTheDocument();
+    expect(screen.queryByText("Experience")).not.toBeInTheDocument();
     expect(screen.queryByText("Directory profile")).not.toBeInTheDocument();
   });
 
-  it("uses a known industry's parent before stale legacy category data", () => {
+  it("uses a known industry before stale legacy category data", () => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "",
-            categorySlug: "other",
-          }}
-        />
-      </MemoryRouter>,
+      <DirectoryListingCard
+        listing={{ ...listing, industryLabel: "", parentCategorySlug: "", categorySlug: "other" }}
+      />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("Services")).toBeInTheDocument();
+    expect(screen.getByTestId("listing-category-industry")).toHaveTextContent(listing.industryLabel);
+    expect(screen.queryByText("Other")).not.toBeInTheDocument();
   });
 
-  it("uses Other only when no industry can be associated with a parent", () => {
+  it.each([
+    ["services", "Services"],
+    ["other", "Other"],
+    ["", "Other"],
+  ])("falls back to the parent category %s when the industry is unknown", (parentCategorySlug, label) => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "",
-            categorySlug: "",
-            industrySlug: "unknown-industry",
-          }}
-        />
-      </MemoryRouter>,
+      <DirectoryListingCard
+        listing={{ ...listing, parentCategorySlug, industrySlug: "unknown-industry", industryLabel: "", categorySlug: "" }}
+      />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByText("Other")).toBeInTheDocument();
-  });
-
-  it("keeps Other when it is explicitly selected as the parent category", () => {
-    render(
-      <MemoryRouter>
-        <DirectoryListingCard
-          listing={{
-            ...listing,
-            parentCategorySlug: "other",
-          }}
-        />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("Other")).toBeInTheDocument();
+    expect(screen.getByTestId("listing-category-industry")).toHaveTextContent(label);
+    expect(screen.queryByText("Industry not specified")).not.toBeInTheDocument();
   });
 
   it("keeps booking details on the card and removes the cover badge", () => {
@@ -194,16 +168,34 @@ describe("DirectoryListingCard parent category", () => {
     expect(screen.getByText("Book · Free · 30 min")).toBeInTheDocument();
   });
 
-  it("reserves aligned content rows when optional card details are absent", () => {
+  it.each(["grid", "list"])("omits price levels, new badges and empty rows in %s view", (view) => {
     render(
-      <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, description: "", bookingEnabled: false }} />
-      </MemoryRouter>,
+      <DirectoryListingCard view={view} listing={{ ...listing, description: "", bookingEnabled: false }} />,
+      { wrapper: MemoryRouter },
     );
 
-    expect(screen.getByTestId("listing-description-row")).toHaveClass("h-8");
-    expect(screen.getByTestId("listing-highlights")).toHaveClass("min-h-[3.45rem]", "items-stretch");
-    expect(screen.getByTestId("listing-booking-row")).toHaveClass("min-h-7");
+    expect(screen.queryByTitle("Price level")).not.toBeInTheDocument();
+    expect(screen.getByRole("article")).not.toHaveTextContent(listing.price);
+    expect(screen.queryByText(/^New(?: listing)?$/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("listing-highlights").textContent.trim()).toBe(listing.industryLabel);
+    expect(screen.queryByTestId("listing-description-row")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("listing-booking-row")).not.toBeInTheDocument();
+  });
+
+  it.each(["grid", "list"])("keeps real ratings, verification and the summary on %s cards", (view) => {
+    const description = "Bookkeeping for growing businesses.";
+    render(
+      <DirectoryListingCard
+        view={view}
+        listing={{ ...listing, verified: true, rating: 4.8, reviews: "(3)", description }}
+      />,
+      { wrapper: MemoryRouter },
+    );
+
+    expect(screen.getByLabelText("Verified profile")).toBeVisible();
+    expect(screen.getByText(description)).toHaveClass("line-clamp-2");
+    expect(screen.getByRole("article")).toHaveTextContent("4.8");
+    expect(screen.getByRole("article")).toHaveTextContent("3 reviews");
   });
 
   it("shows a rental rate unit instead of an appointment duration", () => {
