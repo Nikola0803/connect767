@@ -93,6 +93,7 @@ import {
 } from "../lib/listingOnboarding";
 
 const GUEST_DRAFT_OWNER = "guest";
+const COVER_PHOTO_GUIDANCE = "1600 × 1200 px (4:3) recommended for directory cards. Max 2 MB. Smart fit shows wider photos in full.";
 
 const steps = [
   { n: 1, label: "Plan" },
@@ -2640,11 +2641,11 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                   <div className={quickPhotos ? "min-w-0 rounded-2xl border border-background-200 bg-background-50 p-4 sm:p-5" : ""}>
                     {quickPhotos && <>
                       <h2 className="font-heading text-xl font-semibold">Cover photo</h2>
-                      <p className="mb-4 mt-1 text-xs text-foreground-600">16:9 recommended · up to 2 MB.</p>
+                      <p className="mb-4 mt-1 text-xs text-foreground-600">{COVER_PHOTO_GUIDANCE}</p>
                     </>}
                   <FormField
                     label={quickPhotos ? undefined : "Cover photo"}
-                    hint={quickPhotos ? undefined : "Recommended exact fit: 1600 × 900 px or 1500 × 844 px (16:9), max 2 MB. Use Reposition for a full-bleed cover or Full image to avoid cropping."}
+                    hint={quickPhotos ? undefined : COVER_PHOTO_GUIDANCE}
                   >
                     {!form.photoPreview ? (
                       <div className="relative w-full group">
