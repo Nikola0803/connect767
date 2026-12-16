@@ -1,7 +1,3 @@
-export function listingCoverSource(listing) {
-  return listing.coverPhoto || listing.image || listing.gallery?.[0]?.src || "";
-}
-
 export const DEFAULT_LISTING_COVER_BASE =
   "https://admin.connect767.com/wp-content/uploads/2026/10/Dominican-Talent-C-Logo";
 

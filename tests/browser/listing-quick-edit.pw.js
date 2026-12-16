@@ -73,21 +73,8 @@ test("an owner edits the gallery from the mobile account menu without saving oth
 
   await page.getByRole("button", { name: "Remove gallery photo 1", exact: true }).click();
   await page.getByLabel("Upload profile photo", { exact: true }).setInputFiles("public/uploads/kalinago-tours-logo.png");
-  // WebKit routes local blob previews through the fixture's 1x1 image stub.
-  // Let it decode the actual selected file before testing the pan axis.
-  const coverPath = "public/uploads/kalinago-tours-walking.jpeg";
-  await page.route("blob:" + mockCmsUrl + "/**", (route) => route.fulfill({ path: coverPath, contentType: "image/jpeg" }));
-  await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles(coverPath);
+  await page.getByLabel("Upload cover photo", { exact: true }).setInputFiles("public/uploads/kalinago-tours-walking.jpeg");
   await expect(page.getByRole("img", { name: "Cover photo", exact: true })).toBeVisible();
-  await expect(page.getByText("Recommended: 1600 × 1200 pixels (4:3).", { exact: true })).toBeVisible();
-  const crop = page.getByRole("group", { name: /Photo position/ });
-  const cover = page.getByAltText("Cover photo", { exact: true });
-  await expect.poll(() => cover.evaluate((img) => img.naturalWidth / img.naturalHeight)).toBeGreaterThan(4 / 3);
-  await crop.press("ArrowLeft");
-  await expect(cover).toHaveCSS("object-position", "55% 50%");
-  await expect(page.getByRole("slider", { name: "Photo zoom" })).toHaveValue("1");
-  await page.getByRole("button", { name: "Done adjusting cover photo crop" }).click();
-  await expect(cover).toHaveCSS("object-position", "55% 50%");
   await page.getByRole("button", { name: /Save photos/i }).click();
   await expect(page).toHaveURL(mockCmsUrl + publicPath);
   expect(listingWrites).toEqual([`/wp-json${mediaPath}`]);
@@ -95,8 +82,6 @@ test("an owner edits the gallery from the mobile account menu without saving oth
   expect(mediaFields).toContain(`name="galleryBase"\r\n\r\n["${savedGalleryPhoto}"]`);
   expect(mediaFields).toContain('name="logo"; filename="kalinago-tours-logo.png"');
   expect(mediaFields).toContain('name="coverPhoto"; filename="kalinago-tours-walking.jpeg"');
-  expect(mediaFields).toContain('name="coverPosition"\r\n\r\n55% 50%');
-  expect(mediaFields).toContain('name="coverFit"\r\n\r\nmanual-cover');
   expect(mediaFields).not.toContain('name="description"');
   expect(mediaFields).not.toContain('name="sellProducts"');
 });

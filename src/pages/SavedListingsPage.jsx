@@ -1,19 +1,17 @@
 import { Link } from "react-router-dom";
 import { useSavedListings } from "../hooks/useSavedListings";
 import Button from "../components/ui/Button";
-import ListingCover from "../components/ui/ListingCover";
-import { useAsync } from "../hooks/useAsync";
-import { getListings } from "../data/repository";
+import ListingCardCover from "../components/ui/ListingCardCover";
 
+/**
+ * Where the heart/"Save" button on a listing profile (ListingProfile.jsx)
+ * actually leads — without this, saving a listing had no visible result
+ * anywhere, which made the button feel broken even once it was wired up.
+ * Purely client-side (see useSavedListings.jsx), so this works the same
+ * whether or not the visitor is logged in.
+ */
 export default function SavedListingsPage() {
   const { items } = useSavedListings();
-  // Older bookmarks only contain a URL. Prefer the current published crop
-  // and keep the saved snapshot available when offline.
-  const hasItems = items.length > 0;
-  const { data: covers } = useAsync(async () => {
-    if (!hasItems) return null;
-    return new Map((await getListings()).map((listing) => [listing.slug, listing]));
-  }, [hasItems]);
 
   return (
     <div className="pt-16 md:pt-20">
@@ -54,7 +52,9 @@ export default function SavedListingsPage() {
                   to={`/listings/${item.slug}`}
                   className="group bg-background-50 rounded-2xl border border-background-200/70 overflow-hidden hover:border-primary-300 transition-colors flex flex-col cursor-pointer"
                 >
-                  <ListingCover listing={covers?.get(item.slug) || item} sizes="(min-width: 1024px) 330px, (min-width: 640px) 50vw, 100vw" />
+                  <div className="relative w-full h-40 bg-background-100 overflow-hidden">
+                    <ListingCardCover listing={item} fullImage />
+                  </div>
                   <div className="p-4">
                     <p className="text-xs text-foreground-500 font-label mb-1">{item.category}</p>
                     <h3 className="font-heading text-base font-medium text-foreground-950 group-hover:text-primary-700 transition-colors">

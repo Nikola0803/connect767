@@ -558,10 +558,14 @@ export function mapListingCpt(wp) {
     // applied wherever these images render (cards, full profile).
     logoPosition: acf.logo_position || "center",
     logoZoom: Number(acf.logo_zoom) || 1,
-    // Match the CMS photo editor when a legacy listing has no saved position.
-    coverPosition: acf.cover_position || "center",
+    // A top-biased fallback keeps faces visible on portrait photography.
+    // Any crop selected by the listing owner still takes precedence.
+    coverPosition: acf.cover_position || "top",
     coverZoom: Number(acf.cover_zoom) || 1,
-    // Preserve the stored fit mode on edits to unrelated listing fields.
+    // The first CMS implementation forced every saved value to `cover`, so
+    // that legacy value cannot reliably mean an owner explicitly chose a
+    // crop. Treat it as Smart. New explicit crops are stored as
+    // `manual-cover`, while contain remains an explicit full-image choice.
     coverFit:
       acf.cover_fit === "manual-cover"
         ? "cover"
