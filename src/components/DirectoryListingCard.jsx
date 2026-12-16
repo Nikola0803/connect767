@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import TierBadge from "./ui/TierBadge";
 import { directoryCategories } from "../data/directory";
 import { findIndustry } from "../data/industries";
 import { isRentalBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
-import DefaultListingCover from "./ui/DefaultListingCover";
-import { imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
+import ListingCardCover from "./ui/ListingCardCover";
+import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 import { formatUsdCents } from "../lib/currency";
 import ProfileNetworkActions from "./network/ProfileNetworkActions";
 
@@ -174,78 +173,20 @@ function ListingHighlights({ listing }) {
 }
 
 function Cover({ listing, view = "grid" }) {
-  const [naturalRatio, setNaturalRatio] = useState(null);
-  const [imageFailed, setImageFailed] = useState(false);
-  const image = imageFailed ? "" : listing.image;
   const listView = view === "list";
   const recentView = view === "recent";
-  const frameSize = listView ? "h-52 sm:h-full" : recentView ? "aspect-[16/9]" : "aspect-[4/3]";
-  const requestedFit = recentView ? "contain" : normalizeImageFit(listing.coverFit, "smart");
-  const wideGridImage = view === "grid" && requestedFit === "smart" && naturalRatio > 4 / 3;
-  const showFullImage = wideGridImage || resolveSmartImageFit(requestedFit, naturalRatio) === "contain";
-  const imageAlt = `${listing.title} — ${industryLabel(listing)}`;
-
-  useEffect(() => {
-    setImageFailed(false);
-    setNaturalRatio(null);
-  }, [listing.image]);
+  const frameSize = listView ? "h-52 sm:h-full" : recentView ? "aspect-[16/9]" : DIRECTORY_COVER_FRAME;
 
   return (
     <div className={`relative flex-shrink-0 overflow-hidden rounded-[1.15rem] ${listView ? "m-2 sm:w-64" : "m-2 mb-0"}`}>
-      <div className={`w-full overflow-hidden bg-background-100 ${frameSize}`}>
-        {image && showFullImage ? (
-          <div className="relative h-full w-full overflow-hidden bg-background-100">
-            <img
-              aria-hidden="true"
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl"
-              src={image}
-            />
-            <div className="absolute inset-0 bg-background-50/20" aria-hidden="true" />
-            <img
-              loading="lazy"
-              decoding="async"
-              alt={`${listing.title} — ${industryLabel(listing)}`}
-              title={`${listing.title} — ${industryLabel(listing)}`}
-              className="listing-cover-media relative z-[1] h-full w-full object-contain"
-              src={image}
-              srcSet={listing.coverPhotoSrcSet || undefined}
-              sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
-              width={listing.coverPhotoWidth || undefined}
-              height={listing.coverPhotoHeight || undefined}
-              onLoad={(event) => {
-                const image = event.currentTarget;
-                setNaturalRatio(image.naturalWidth / image.naturalHeight);
-              }}
-              onError={() => setImageFailed(true)}
-            />
-          </div>
-        ) : image ? (
-          <img
-            loading="lazy"
-            decoding="async"
-            alt={imageAlt}
-            title={`${imageAlt}. Open the profile to view the original image.`}
-            className="listing-cover-media h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"
-            src={image}
-            srcSet={listing.coverPhotoSrcSet || undefined}
-            sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
-            width={listing.coverPhotoWidth || undefined}
-            height={listing.coverPhotoHeight || undefined}
-            style={imageCropStyle(listing.coverPosition || "center", listing.coverZoom, "cover")}
-            onLoad={(event) => {
-              const image = event.currentTarget;
-              setNaturalRatio(image.naturalWidth / image.naturalHeight);
-            }}
-            onError={() => setImageFailed(true)}
-          />
-        ) : (
-          <DefaultListingCover title={listing.title} compact />
-        )}
+      <div className={`relative w-full overflow-hidden bg-background-100 ${frameSize}`}>
+        <ListingCardCover
+          listing={listing}
+          alt={`${listing.title} — ${industryLabel(listing)}`}
+          sizes={listView ? "256px" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
+          fullImage={recentView}
+        />
       </div>
-      <div className="absolute inset-0 z-10 bg-gradient-to-t from-foreground-950/40 via-transparent to-foreground-950/5 pointer-events-none" />
       <TierBadge tier={listing.badge} featured={listing.isFeatured} className="absolute left-3 top-3 z-20 shadow-[0_8px_22px_rgba(0,0,0,0.18)]" />
     </div>
   );

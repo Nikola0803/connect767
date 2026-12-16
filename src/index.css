@@ -115,6 +115,10 @@ img, video, canvas {
   height: auto;
 }
 
+.listing-cover-media {
+  height: 100%;
+}
+
 /* Keep nested flex/grid children and long user content from widening the
    viewport. Individual horizontal scrollers can still opt into overflow. */
 main, section, article, aside, nav, form,

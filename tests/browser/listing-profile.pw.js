@@ -1,5 +1,33 @@
 import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
+test("a wide cover without stored dimensions occupies the full directory card frame", async ({ page }) => {
+  const url = `${mockCmsUrl}/wide-cover.svg`;
+  await page.route(url, (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%"/></svg>',
+  }));
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 211,
+      slug: "wide-logo",
+      title: { rendered: "Wide Logo" },
+      featured_image: { url },
+    }],
+  });
+  await openRoute(page, `${mockCmsUrl}/listings`);
+  const image = page.getByRole("img", { name: /Wide Logo/ });
+  await image.scrollIntoViewIfNeeded();
+  await expect(image).toHaveJSProperty("naturalWidth", 1600);
+  await expect(image).toHaveCSS("object-fit", "contain");
+  // The global img height reset can override a full-height utility in the compiled CSS.
+  await expect.poll(() => image.evaluate((photo) => {
+    const frame = photo.parentElement;
+    const backdrop = frame.querySelector('img[aria-hidden="true"]');
+    return frame.clientHeight > 0 && photo.clientHeight === frame.clientHeight &&
+      backdrop?.clientHeight === frame.clientHeight;
+  })).toBe(true);
+});
+
 test("long listing names wrap in the public profile heading", async ({ page }) => {
   const title = "Yamaha Engines: Outboard Service, Marine Repairs, Parts, and Preventive Maintenance";
   const slug = "marine-service-profile";

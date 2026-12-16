@@ -21,8 +21,28 @@ describe("PositionPicker cover controls", () => {
     expect(screen.getByRole("button", { name: "Reposition" })).toBeInTheDocument();
     expect(screen.getByText(/entire photo is visible/i)).toBeInTheDocument();
     expect(screen.getByRole("slider")).toBeDisabled();
-    expect(screen.queryByText("Drag to reposition")).not.toBeInTheDocument();
-    expect(screen.getByAltText("Position preview").parentElement).toHaveClass("touch-auto");
+    expect(screen.queryByText("Drag photo to reposition")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Position preview").parentElement).toHaveClass("touch-auto", "aspect-[4/3]");
+  });
+
+  it.each([
+    [1672, 941, "object-contain", true],
+    [1600, 1200, "object-cover", false],
+  ])("matches Smart directory framing for a %i × %i cover", (width, height, objectFit, hasBackdrop) => {
+    render(
+      <PositionPicker src="/cover.png" fit="smart" onFitChange={vi.fn()} onPositionChange={vi.fn()} onZoomChange={vi.fn()} />,
+    );
+
+    const image = screen.getByAltText("Position preview");
+    Object.defineProperties(image, {
+      naturalWidth: { value: width },
+      naturalHeight: { value: height },
+    });
+    fireEvent.load(image);
+
+    expect(image).toHaveClass(objectFit);
+    expect(Boolean(screen.queryByText(/soft background/i))).toBe(hasBackdrop);
+    expect(Boolean(image.parentElement.querySelector('img[aria-hidden="true"]'))).toBe(hasBackdrop);
   });
 
   it("lets keyboard users reposition a draggable photo and preserves the stored percentage format", () => {
@@ -126,11 +146,11 @@ describe("PositionPicker cover controls", () => {
     fireEvent.load(image);
     image.parentElement.getBoundingClientRect = () => ({
       width: 400,
-      height: 225,
+      height: 300,
       left: 0,
       top: 0,
       right: 400,
-      bottom: 225,
+      bottom: 300,
       x: 0,
       y: 0,
       toJSON: () => ({}),
@@ -143,7 +163,7 @@ describe("PositionPicker cover controls", () => {
     fireEvent.mouseMove(window, { clientX: 100, clientY: 140 });
     fireEvent.mouseUp(window);
 
-    expect(onPositionChange).toHaveBeenLastCalledWith("50% 31%");
+    expect(onPositionChange).toHaveBeenLastCalledWith("50% 21%");
   });
 
   it("shows the same working reposition and zoom toolbar on profile photos", () => {
