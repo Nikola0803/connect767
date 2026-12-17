@@ -32,7 +32,7 @@ vi.mock("../components/PaypalButton", () => ({
   default: ({ disabled, createOrder }) => <button disabled={disabled} onClick={createOrder}>PayPal test checkout</button>,
 }));
 
-const totals = { subtotal: 770, shipping: 60, tax: 0, designerFee: 50, total: 880 };
+const totals = { subtotal: 770, shipping: 60, tax: 0, total: 830 };
 const baseShipping = { firstName: "Avery", lastName: "Miller", email: "test@example.com", phone: "7675550100", company: "", address1: "10 Stadium Road", address2: "", city: "Roseau", state: "Saint George", postcode: "", country: "DM", fulfillmentMethod: "shipping" };
 const reviewPath = "/uniforms?sport=soccer&template=blank-canvas&step=review";
 const renderOrder = ({ kitQuantity = 22, supporterJerseys = [] } = {}) => {
@@ -68,7 +68,7 @@ describe("custom uniform payment consent", () => {
   });
   const calculate = async () => {
     expect(screen.queryByRole("button", { name: /Calculate tax, shipping/ })).not.toBeInTheDocument();
-    await screen.findByRole("button", { name: "Pay $880.00 by card" });
+    await screen.findByRole("button", { name: "Pay $830.00 by card" });
     expect(screen.getByText("Tax, shipping and the final total are up to date.")).toBeVisible();
   };
   const consent = () => screen.getByRole("checkbox", { name: /I agree to the Terms & Conditions/ });
@@ -90,15 +90,15 @@ describe("custom uniform payment consent", () => {
     act(() => setStoredToken("test-uniform-order-account"));
     expect(screen.queryByText("Account required to place your order")).not.toBeInTheDocument();
     fireEvent.click(consent());
-    fireEvent.click(screen.getByRole("button", { name: "Pay $880.00 by card" }));
-    expect(await screen.findByRole("button", { name: "Pay $880.00 securely" }, { timeout: 5_000 })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Pay $830.00 by card" }));
+    expect(await screen.findByRole("button", { name: "Pay $830.00 securely" }, { timeout: 5_000 })).toBeEnabled();
 
     act(() => setStoredToken(null));
-    expect(screen.queryByRole("button", { name: "Pay $880.00 securely" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pay $830.00 securely" })).not.toBeInTheDocument();
     expect(screen.getByText("Account required to place your order")).toBeVisible();
     act(() => setStoredToken("second-uniform-order-account"));
     expect(consent()).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Pay $880.00 by card" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pay $830.00 by card" })).toBeDisabled();
   });
 
   it("requires an explicit agreement for card, PayPal and local orders", async () => {
@@ -107,7 +107,7 @@ describe("custom uniform payment consent", () => {
     expect(consent()).not.toBeChecked();
     expect(consent()).toBeRequired();
     expect(screen.getByRole("link", { name: "Terms & Conditions" })).toHaveAttribute("href", "/terms#custom-uniforms");
-    const card = screen.getByRole("button", { name: "Pay $880.00 by card" });
+    const card = screen.getByRole("button", { name: "Pay $830.00 by card" });
     const paypal = screen.getByRole("button", { name: "PayPal test checkout" });
     const local = screen.getByRole("button", { name: "Place order — pay locally in Dominica" });
     for (const button of [card, paypal, local]) { expect(button).toBeDisabled(); fireEvent.click(button); }
@@ -128,10 +128,10 @@ describe("custom uniform payment consent", () => {
     renderOrder();
     await calculate();
     fireEvent.click(consent());
-    fireEvent.click(screen.getByRole("button", { name: "Pay $880.00 by card" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay $830.00 by card" }));
     const pay = await screen.findByRole(
       "button",
-      { name: "Pay $880.00 securely" },
+      { name: "Pay $830.00 securely" },
       { timeout: 5_000 },
     );
     expect(mocks.intent.mock.calls[0][0]).toMatchObject({ customOrderTermsAccepted: true, customOrderTermsVersion: UNIFORM_ORDER_TERMS_VERSION });
@@ -160,7 +160,8 @@ describe("custom uniform payment consent", () => {
     expect(dialog).toHaveTextContent("Avery Miller");
     expect(dialog).toHaveTextContent("10 Stadium Road");
     expect(dialog).toHaveTextContent("Soccer full kits (Shirt, Shorts & Socks)");
-    expect(dialog).toHaveTextContent("$880.00");
+    expect(dialog).toHaveTextContent("$830.00");
+    expect(dialog).not.toHaveTextContent(/design fee/i);
 
     fireEvent.click(screen.getByRole("button", { name: "Email Official Quote" }));
     await waitFor(() => expect(mocks.emailQuote).toHaveBeenCalledOnce());

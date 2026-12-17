@@ -131,13 +131,12 @@ export default function PrintableUniformQuote({
               <div className="flex justify-between"><span className="text-[#5d6862]">Subtotal</span><span>{money(totals.subtotal)}</span></div>
               <div className="flex justify-between"><span className="text-[#5d6862]">Tax</span><span>{money(totals.tax)}</span></div>
               <div className="flex justify-between"><span className="text-[#5d6862]">{totals.shippingLabel || "Shipping"}</span><span>{money(totals.shipping)}</span></div>
-              {totals.designerFee > 0 && <div className="flex justify-between"><span className="text-[#5d6862]">{totals.designerFeeLabel || "Connect767 Design Fee"}</span><span>{money(totals.designerFee)}</span></div>}
               <div className="flex justify-between border-t-2 border-[#082b1b] pt-3 text-lg font-bold text-[#082b1b]"><span>Total</span><span>{money(totals.total)} USD</span></div>
             </div>
           </section>
 
           {contact.notes && <section className="mb-5 rounded-xl border border-[#dce5df] bg-[#f8faf9] p-4"><h2 className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#087743]">Order Notes</h2><p className="mt-1.5 whitespace-pre-wrap text-xs leading-5 text-[#5d6862]">{contact.notes}</p></section>}
-          <footer className="rounded-xl border border-[#f0d8ce] bg-[#fff7f3] p-4 text-[10px] leading-5 text-[#6a4b3e]"><p className="font-bold text-[#9d3e2c]">Official Quote Terms</p><p>This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees shown above are based on the supplied delivery details. Government customs duties, taxes or assessments charged to release an international shipment remain the customer’s responsibility. Custom and predesigned uniforms are non-refundable.</p></footer>
+          <footer className="rounded-xl border border-[#f0d8ce] bg-[#fff7f3] p-4 text-[10px] leading-5 text-[#6a4b3e]"><p className="font-bold text-[#9d3e2c]">Official Quote Terms</p><p>This quote is valid for 14 days and is subject to final artwork approval, availability and payment confirmation. Shipping and taxes shown above are based on the supplied delivery details. Government customs duties, taxes or assessments charged to release an international shipment remain the customer’s responsibility. Custom and predesigned uniforms are non-refundable.</p></footer>
         </div>
       </article>
     </div>,

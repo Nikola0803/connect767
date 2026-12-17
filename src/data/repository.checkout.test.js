@@ -184,24 +184,20 @@ describe("shop checkout payloads", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(quote);
   });
 
-  it("adds the Connect767 Design Fee to legacy quote responses below the threshold", async () => {
-    fetch.mockResolvedValueOnce({
-      ok: true,
-      text: async () => JSON.stringify({ subtotal: 929, shipping: 300, tax: 0, total: 1229, currency: "USD" }),
-    });
+  it.each([
+    ["quote", quoteUniformCheckout],
+    ["Stripe", createUniformPaymentIntent],
+    ["PayPal", createUniformPaypalOrder],
+    ["local payment", createUniformLocalDominicaOrder],
+  ])("accepts fee-free %s totals and rejects a stale fee-bearing response", async (_flow, requestTotals) => {
+    const order = { roster: [{ name: "Team", quantity: 22 }] };
+    const totals = { subtotal: 929, shipping: 300, tax: 12, total: 1241, currency: "USD" };
+    fetch.mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify(totals) });
+    await expect(requestTotals(order, "coach@example.com", shipping)).resolves.toEqual(totals);
 
-    const totals = await quoteUniformCheckout({ roster: [{ name: "Team", quantity: 22 }] }, "coach@example.com", shipping);
-    expect(totals).toMatchObject({ designerFee: 50, total: 1279 });
-  });
-
-  it("blocks payment when the checkout server has not enforced the required fee", async () => {
-    fetch.mockResolvedValueOnce({
-      ok: true,
-      text: async () => JSON.stringify({ subtotal: 929, shipping: 300, tax: 0, total: 1229, clientSecret: "secret" }),
-    });
-
-    await expect(createUniformPaymentIntent({ roster: [{ name: "Team", quantity: 22 }] }, "coach@example.com", shipping))
-      .rejects.toThrow("Checkout is updating the Connect767 Design Fee");
+    fetch.mockResolvedValueOnce({ ok: true, text: async () => JSON.stringify({ ...totals, designerFee: 50, total: 1291 }) });
+    await expect(requestTotals(order, "coach@example.com", shipping))
+      .rejects.toThrow("Uniform checkout pricing is being updated.");
   });
 
   it("uses the same server-authoritative uniform payload for Stripe and PayPal", async () => {

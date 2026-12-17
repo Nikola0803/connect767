@@ -221,14 +221,13 @@ class C767_REST_Uniform_Quotes
         $document_title = trim((string) ($quote['documentTitle'] ?? 'Uniform Quote')) ?: 'Uniform Quote';
         $document_label = trim((string) ($quote['documentLabel'] ?? 'Official-Quote')) ?: 'Official-Quote';
         $terms_title = trim((string) ($quote['termsTitle'] ?? 'OFFICIAL QUOTE TERMS')) ?: 'OFFICIAL QUOTE TERMS';
-        $terms = trim((string) ($quote['terms'] ?? 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping, taxes and design fees use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.'));
+        $terms = trim((string) ($quote['terms'] ?? 'Valid for 14 days, subject to final artwork approval, availability and payment confirmation. Shipping and taxes use the supplied delivery details. Customs duties remain the customer responsibility. Custom and predesigned uniforms are non-refundable.'));
         $terms_lines = $wrap($terms, 112);
         $terms_height = 25 + 10 * count($terms_lines);
         $totals = (array) ($quote['totals'] ?? []);
-        $has_designer_fee = (float) ($totals['designerFee'] ?? 0) > 0;
         $last_table_top = $last_pricing_page === 0 ? 344 : 662;
         $summary_y = min($last_table_top - 41 - 30 * count($pages[$last_pricing_page]['rows']), 269);
-        $terms_top = $summary_y - ($has_designer_fee ? 100 : 82);
+        $terms_top = $summary_y - 82;
         $notes_height = 24 + 11 * count($notes_lines);
         $inline_notes = $notes_lines && $terms_top - $terms_height - $notes_height >= 58;
         if ($notes_lines && !$inline_notes) {
@@ -370,11 +369,6 @@ class C767_REST_Uniform_Quotes
                     $stream .= $text($value_x, $total_y, $money($total_row[1]), 8.5, 'F1');
                     $total_y -= 18;
                 }
-                if ($has_designer_fee) {
-                    $stream .= $text($label_x, $total_y, $totals['designerFeeLabel'] ?? 'Connect767 Design Fee', 8.5, 'F1', '0.36 0.41 0.38');
-                    $stream .= $text($value_x, $total_y, $money($totals['designerFee']), 8.5, 'F1');
-                    $total_y -= 18;
-                }
                 $stream .= $line($label_x, $total_y + 6, 553, $total_y + 6, '0.03 0.17 0.11', 1.2);
                 $stream .= $text($label_x, $total_y - 18, 'Total', 13, 'F2', '0.03 0.17 0.11');
                 $stream .= $text(455, $total_y - 18, $money($totals['total'] ?? 0) . ' USD', 13, 'F2', '0.03 0.17 0.11');
@@ -486,8 +480,7 @@ class C767_REST_Uniform_Quotes
         $subtotal = round(max(0, (float) ($totals_in['subtotal'] ?? 0)), 2);
         $tax = round(max(0, (float) ($totals_in['tax'] ?? 0)), 2);
         $shipping_total = round(max(0, (float) ($totals_in['shipping'] ?? 0)), 2);
-        $designer_fee = round(max(0, (float) ($totals_in['designerFee'] ?? 0)), 2);
-        $total = round(max(0, (float) ($totals_in['total'] ?? 0)), 2);
+        $total = round($subtotal + $tax + $shipping_total, 2);
         if ($total <= 0) return new WP_Error('c767_quote_total_required', 'Calculate the quote total before emailing it.', ['status' => 400]);
 
         $delivery_method = $shipping['fulfillmentMethod'] === 'local-pickup' ? 'Local Pickup in Dominica' : sanitize_text_field((string) ($totals_in['shippingLabel'] ?? 'Shipping'));
@@ -523,8 +516,6 @@ class C767_REST_Uniform_Quotes
                 'tax' => $tax,
                 'shipping' => $shipping_total,
                 'shippingLabel' => $delivery_method,
-                'designerFee' => $designer_fee,
-                'designerFeeLabel' => 'Connect767 Design Fee',
                 'total' => $total,
             ],
         ]);
@@ -782,7 +773,6 @@ class C767_REST_Uniform_Quotes
                 'tax' => 0,
                 'shipping' => 0,
                 'shippingLabel' => 'Shipping to be confirmed',
-                'designerFee' => 0,
                 'total' => $request_total,
             ],
         ]);
