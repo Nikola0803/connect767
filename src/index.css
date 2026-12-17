@@ -264,6 +264,49 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-body);
 }
 
+/* The contact sidebar changes the space available beside the profile name.
+   Collapse labels by header width while keeping each action on the title row. */
+.profile-action {
+  flex: none;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: clamp(2rem, 11cqw, 2.75rem);
+  height: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.profile-action > i {
+  font-size: 0.9375rem;
+}
+
+@container (width < 48rem) {
+  .profile-story > span {
+    display: none;
+  }
+}
+
+@container (width < 37.5rem) {
+  .profile-action:not(.profile-follow) > span {
+    display: none;
+  }
+}
+
+@container (width < 30rem) {
+  .profile-action {
+    padding: 0;
+  }
+  /* Leave space for the signed-in profile options button. */
+  .profile-actions:has(details) .profile-action {
+    min-width: clamp(2rem, 10cqw, 2.75rem);
+  }
+  .profile-action > span {
+    display: none;
+  }
+}
+
 .marquee-track {
   animation: marquee 40s linear infinite;
 }

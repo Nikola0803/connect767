@@ -77,6 +77,49 @@ test("directory previews show the whole image without changing the profile crop"
   await expect.poll(() => profile.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBe(1.25);
 });
 
+test("the verified listing name and featured profile actions share a row", async ({ page }) => {
+  const title = "Kelson’s Auto Sales";
+  const slug = "kelsons-auto-sales";
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 212, slug, title: { rendered: title },
+      acf: { tier: "Classified", verified: true, category_slug: "automotive", years_experience: "23" },
+    }],
+    "GET /wp/v2/posts": [{
+      id: 97, slug: "featured-story", title: { rendered: title }, acf: { related_listing_slug: slug },
+    }],
+    "GET /connect767/v1/network/status": { profiles: { 212: { type: "business", canFollow: true } } },
+  });
+  await openRoute(page, `${mockCmsUrl}/listings/${slug}`, /Kelson/);
+  const heading = page.getByRole("heading", { level: 1 });
+  const actions = page.getByRole("group", { name: "Profile actions" });
+  const buttons = [
+    actions.getByRole("link", { name: "Read Featured Story" }),
+    actions.getByRole("button", { name: "Save" }),
+    actions.getByRole("button", { name: "Share" }),
+    actions.getByRole("link", { name: `Sign in to follow ${title}` }),
+  ];
+  for (const button of buttons) await expect(button).toBeVisible();
+
+  // The contact sidebar appears at 1024px, narrowing the header again.
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectReflow(page, `featured profile at ${width}px`);
+    await expect(async () => {
+      const name = await heading.getByText(title, { exact: true }).boundingBox();
+      const badge = await heading.getByRole("img", { name: "Verified business" }).boundingBox();
+      expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
+      let right = badge.x + badge.width;
+      for (const button of buttons) {
+        const box = await button.boundingBox();
+        expect(box.x).toBeGreaterThan(right);
+        expect(Math.abs(box.y + box.height / 2 - name.y - name.height / 2)).toBeLessThan(4);
+        right = box.x + box.width;
+      }
+    }).toPass({ timeout: 2000 });
+  }
+});
+
 test("long listing names wrap in the public profile heading", async ({ page }) => {
   const title = "Yamaha Engines: Outboard Service, Marine Repairs, Parts, and Preventive Maintenance";
   const slug = "marine-service-profile";
@@ -102,8 +145,13 @@ test("long listing names wrap in the public profile heading", async ({ page }) =
 
   for (const width of [320, 884, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => name.evaluate((element) => element.scrollWidth - element.clientWidth))
-      .toBeLessThanOrEqual(1);
+    // Inline names have no clientWidth. Check every rendered line against the heading.
+    await expect.poll(() => name.evaluate((element) => {
+      const bounds = element.closest("h1").getBoundingClientRect();
+      return Array.from(element.getClientRects()).every((line) =>
+        line.left >= bounds.left - 1 && line.right <= bounds.right + 1,
+      );
+    })).toBe(true);
     await expectReflow(page, `listing profile at ${width}px`);
   }
 });

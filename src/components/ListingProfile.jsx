@@ -310,97 +310,95 @@ export default function ListingProfile({ data, isPreview = false }) {
             )}
           </div>
 
-          <section className="relative z-10 mt-5 lg:col-span-2 lg:col-start-1">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <div className="mb-2">
-                  <TierBadge tier={data.badge} featured={data.isFeatured} />
+          <section className="@container relative z-10 mt-5 lg:col-span-2 lg:col-start-1">
+            <TierBadge tier={data.badge} featured={data.isFeatured} className="mb-1.5" />
+            <div className="relative flex flex-wrap items-center gap-x-0.5 gap-y-2 @[22rem]:gap-x-1 @[32rem]:gap-x-2">
+              {data.logo && (
+                <div className="size-8 shrink-0 overflow-hidden rounded-full border border-background-200 bg-white shadow-sm @[32rem]:size-11">
+                  <img
+                    src={data.logo}
+                    alt={`${data.title} logo`}
+                    className="h-full w-full object-cover"
+                    style={imageCropStyle(data.logoPosition, data.logoZoom)}
+                  />
                 </div>
-                <div className="flex min-w-0 items-center gap-3">
-                  {data.logo && (
-                    <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full border border-background-200 bg-white shadow-sm">
-                      <img
-                        src={data.logo}
-                        alt={`${data.title} logo`}
-                        className="h-full w-full object-cover"
-                        style={imageCropStyle(data.logoPosition, data.logoZoom)}
-                      />
-                    </div>
+              )}
+              <div className="@container min-w-0 flex-1">
+                <h1 className="font-heading text-[clamp(0.9375rem,9.7cqw,1.875rem)] font-medium leading-tight text-foreground-950 has-[i]:pr-[1em]">
+                  <span>{data.title}</span>
+                  {data.verified && (
+                    <i
+                      className="ri-verified-badge-fill -mr-[1.25em] ml-[0.25em] inline-block align-[-0.06em] text-[0.75em] text-primary-600"
+                      title="Verified business"
+                      aria-label="Verified business"
+                      role="img"
+                    />
                   )}
-                  <div className="min-w-0">
-                    <h1 className="flex min-w-0 items-center gap-2 font-heading text-3xl font-medium leading-tight text-foreground-950 sm:text-4xl">
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{data.title}</span>
-                      {data.verified && (
-                        <i
-                          className="ri-verified-badge-fill shrink-0 text-xl text-primary-600 sm:text-2xl"
-                          title="Verified business"
-                          aria-label="Verified business"
-                          role="img"
-                        />
-                      )}
-                    </h1>
-                    <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-foreground-600">
-                      {[
-                        (data.parentCategoryLabel || data.categoryLabel) && {
-                          icon: "ri-folder-line",
-                          text: data.parentCategoryLabel || data.categoryLabel,
-                        },
-                        data.industryLabel && {
-                          icon: "ri-building-line",
-                          text: data.industryLabel,
-                        },
-                        {
-                          icon: "ri-time-line",
-                          text: `${
-                            data.yearsExperience !== "" && data.yearsExperience != null
-                              ? data.yearsExperience
-                              : "—"
-                          } Yrs. Exp.`,
-                        },
-                        ...educationDetails,
-                      ]
-                        .filter(Boolean)
-                        .map((part) => (
-                          <span
-                            key={`${part.icon}-${part.text}`}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                            title={part.title || undefined}
-                          >
-                            <i className={`${part.icon} text-foreground-400`} />
-                            {part.text}
-                          </span>
-                        ))}
-                    </p>
-                  </div>
-                </div>
+                </h1>
               </div>
-
-              <div role="group" aria-label="Profile actions" className="relative flex max-w-full shrink-0 flex-wrap items-center gap-2 sm:max-w-1/2 sm:self-center sm:justify-end">
+              <div role="group" aria-label="Profile actions" className="profile-actions contents">
                 {isClassified && relatedBlogPost && !isPreview && (
                   <Link
                     to={`/blog/${relatedBlogPost.slug}`}
-                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-4 text-sm font-semibold text-primary-800 transition hover:-translate-y-0.5 hover:bg-primary-100"
+                    aria-label="Read Featured Story"
+                    title="Read Featured Story"
+                    className="profile-action profile-story inline-flex items-center border border-primary-200 bg-primary-50 font-semibold text-primary-800 transition hover:-translate-y-0.5 hover:bg-primary-100"
                   >
-                    <i className="ri-article-line" /> Read Featured Story
+                    <i className="ri-article-line" aria-hidden="true" />
+                    <span>Read Featured Story</span>
                   </Link>
                 )}
                 <button
                   type="button"
                   onClick={handleSave}
                   aria-pressed={saved}
-                  className={`inline-flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold transition hover:-translate-y-0.5 ${
+                  aria-label={saved ? "Saved" : "Save"}
+                  title={saved ? "Saved" : "Save"}
+                  className={`profile-action inline-flex items-center border font-semibold transition hover:-translate-y-0.5 ${
                     saved
                       ? "border-accent-300 bg-accent-50 text-accent-700"
                       : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"
                   }`}
                 >
-                  <i className={saved ? "ri-heart-fill" : "ri-heart-line"} />
-                  {saved ? "Saved" : "Save"}
+                  <i className={saved ? "ri-heart-fill" : "ri-heart-line"} aria-hidden="true" />
+                  <span>{saved ? "Saved" : "Save"}</span>
                 </button>
-                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} buttonClassName="min-h-11" />}
+                {!isPreview && <ShareMenu title={data.title} url={shareUrl} whatsAppUrl={whatsAppUrl} imageUrl={data.coverPhoto} buttonClassName="profile-action" showLabelOnMobile />}
                 {!isPreview && <ProfileNetworkActions profile={data} />}
               </div>
             </div>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs @[32rem]:gap-x-4 @[32rem]:text-sm text-foreground-600">
+              {[
+                (data.parentCategoryLabel || data.categoryLabel) && {
+                  icon: "ri-folder-line",
+                  text: data.parentCategoryLabel || data.categoryLabel,
+                },
+                data.industryLabel && {
+                  icon: "ri-building-line",
+                  text: data.industryLabel,
+                },
+                {
+                  icon: "ri-time-line",
+                  text: `${
+                    data.yearsExperience !== "" && data.yearsExperience != null
+                      ? data.yearsExperience
+                      : "—"
+                  } Yrs. Exp.`,
+                },
+                ...educationDetails,
+              ]
+                .filter(Boolean)
+                .map((part) => (
+                  <span
+                    key={`${part.icon}-${part.text}`}
+                    className="inline-flex min-w-0 items-center gap-1.5"
+                    title={part.title || undefined}
+                  >
+                    <i className={`${part.icon} text-foreground-400`} />
+                    {part.text}
+                  </span>
+                ))}
+            </p>
           </section>
 
           <nav className="mt-7 flex min-w-0 flex-wrap border-b border-background-200 lg:col-span-2 lg:col-start-1" aria-label="Profile sections">
