@@ -109,7 +109,7 @@ it("offers listing switching in both signed-in account menus", () => {
   }
 });
 
-it("shows quick edits for the selected owned listing in the desktop and mobile account menus", () => {
+it("shows one bookings entry and a photo link for the selected listing in both account menus", () => {
   localStorage.setItem("c767_auth_token", "test-token");
   localStorage.setItem("c767_auth_user", JSON.stringify({ email: "owner@example.test" }));
   const network = {
@@ -134,21 +134,30 @@ it("shows quick edits for the selected owned listing in the desktop and mobile a
   try {
     const { rerender } = render(renderHeader(0));
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    expect(screen.queryByRole("link", { name: "Edit photos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Edit photos/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "My Bookings" })).toHaveAttribute("href", "/my-bookings");
 
     rerender(renderHeader(42));
-    const desktop = screen.getByRole("group", { name: "Quick edits for Roseau Studio" });
-    expect(within(desktop).getByRole("link", { name: "Edit photos" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
-    expect(within(desktop).getByRole("link", { name: "Booking settings" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=bookings&from=seller");
-    fireEvent.keyDown(desktop, { key: "Escape" });
+    const desktopPhotos = screen.getByRole("link", { name: "Edit photos for Roseau Studio" });
+    expect(desktopPhotos).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
+    expect(within(desktopPhotos).getByText("Roseau Studio")).toBeVisible();
+    expect(screen.getByRole("link", { name: "My Bookings" })).toHaveAttribute("href", "/my-bookings");
+    expect(screen.queryByRole("link", { name: "Booking settings" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quick edits/)).not.toBeInTheDocument();
+    fireEvent.keyDown(desktopPhotos, { key: "Escape" });
 
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     const mobile = within(screen.getByRole("navigation", { name: "Mobile menu" }));
-    expect(mobile.getByRole("link", { name: "Edit photos" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
-    expect(mobile.getByRole("link", { name: "Booking settings" })).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=bookings&from=seller");
-    rerender(renderHeader(0, []));
-    expect(mobile.queryByRole("link", { name: "Edit photos" })).not.toBeInTheDocument();
+    const mobilePhotos = mobile.getByRole("link", { name: "Edit photos for Roseau Studio" });
+    expect(mobilePhotos).toHaveAttribute("href", "/listings/roseau-studio/edit?quickEdit=photos&from=seller");
+    expect(within(mobilePhotos).getByText("Roseau Studio")).toBeVisible();
+    expect(mobile.getByRole("link", { name: "My Bookings" })).toHaveAttribute("href", "/my-bookings");
     expect(mobile.queryByRole("link", { name: "Booking settings" })).not.toBeInTheDocument();
+    expect(mobile.queryByText(/Quick edits/)).not.toBeInTheDocument();
+
+    rerender(renderHeader(0, []));
+    expect(mobile.queryByRole("link", { name: /Edit photos/ })).not.toBeInTheDocument();
+    expect(mobile.getByRole("link", { name: "My Bookings" })).toBeInTheDocument();
   } finally {
     localStorage.clear();
   }

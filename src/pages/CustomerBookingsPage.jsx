@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ListingQuickEditNotice, listingQuickEditPath } from "../components/ListingQuickEditLinks";
 import BookingAlertsInbox from "../components/booking/BookingAlertsInbox";
 import BookingCalendarActions from "../components/booking/BookingCalendarActions";
 import BookingNotificationHistory from "../components/booking/BookingNotificationHistory";
 import BookingReminderPreferences from "../components/booking/BookingReminderPreferences";
+import { useNetwork } from "../components/network/useNetwork";
 import Button from "../components/ui/Button";
 import {
   bookingNotificationConfigForAccount,
@@ -287,6 +289,42 @@ function CustomerBookingList({ config }) {
   );
 }
 
+function ListingBookingSettings() {
+  const { available, authenticated, ready, profiles, actorId, identityError, refreshIdentities } = useNetwork();
+  if (!available || !authenticated) return null;
+  if (!ready) return <p role="status" className="mb-4 text-sm text-foreground-600">Loading your listings…</p>;
+  if (identityError) {
+    return <p role="alert" className="mb-4 text-sm text-foreground-700">
+      {identityError} <button type="button" onClick={refreshIdentities} className="min-h-11 font-semibold underline">Retry</button>
+    </p>;
+  }
+
+  const listings = profiles.filter(({ slug }) => slug);
+  if (!listings.length) return null;
+  const active = listings.find(({ id }) => Number(id) === actorId);
+  const ordered = active ? [active, ...listings.filter((listing) => listing !== active)] : listings;
+
+  return (
+    <section aria-labelledby="my-bookings-settings" className="mb-5 rounded-xl border border-background-200 bg-background-50 p-4 sm:p-5">
+      <h2 id="my-bookings-settings" className="font-heading text-xl text-foreground-950">Booking settings</h2>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {ordered.map(({ id, slug, title }) => (
+          <li key={id}>
+            <Link
+              to={listingQuickEditPath(slug, "bookings", "bookings")}
+              aria-label={`Edit booking settings for ${title}`}
+              className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-background-200 px-3 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+              <i className="ri-arrow-right-s-line shrink-0" aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function CustomerBookingsPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -315,11 +353,15 @@ export default function CustomerBookingsPage() {
 
   return (
     <div className="mx-auto min-h-[62vh] max-w-4xl px-4 pb-10 pt-20 sm:px-6 md:pt-24">
-      {id && signedIn && <Link to={MANAGE_PATH} className="mb-3 inline-flex text-sm font-semibold text-primary-800">Back to my bookings</Link>}
-      <h1 className="mb-5 font-heading text-3xl text-foreground-950">{guest ? "Manage booking" : "My bookings"}</h1>
+      {id && signedIn && <Link to={MANAGE_PATH} className="mb-3 inline-flex text-sm font-semibold text-primary-800">Back to My Bookings</Link>}
+      <h1 className="mb-5 font-heading text-3xl text-foreground-950">{guest ? "Manage booking" : "My Bookings"}</h1>
       {!isLiveApi ? <p>Booking management is available when Connect767 is connected to the directory.</p> : (
         id && (guest || signedIn) ? <CustomerBookingDetail key={guest ? id + ":guest:" + guest.revision : id + ":account:" + (email || "")} id={id} token={guest?.token} config={availableNotificationConfig} /> :
-        signedIn ? <CustomerBookingList key={email} config={availableNotificationConfig} /> :
+        signedIn ? <>
+          <ListingQuickEditNotice className="mb-4" />
+          <ListingBookingSettings />
+          <CustomerBookingList key={email} config={availableNotificationConfig} />
+        </> :
         <div className="space-y-3">
           <p>Sign in to see your bookings. If you booked as a guest, open the secure link in your booking email.</p>
           <Button to={login}>Sign in</Button>

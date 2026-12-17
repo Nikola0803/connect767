@@ -7,7 +7,7 @@ import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
 import { prefetchNavigation, prefetchNavigationChunks } from "../lib/navigationPrefetch";
 import StoreCountrySelector from "./StoreCountrySelector";
-import ListingQuickEditLinks from "./ListingQuickEditLinks";
+import ListingPhotoEditLink from "./ListingQuickEditLinks";
 import { NetworkIdentityPicker } from "./network/NetworkProvider";
 import { NetworkContext } from "./network/useNetwork";
 
@@ -81,9 +81,10 @@ export default function Header({ showQuickNavigation = true }) {
   const network = useContext(NetworkContext);
   const ownedProfiles = network?.authenticated && network.ready ? network.profiles : [];
   const viewedSlug = matchPath("/listings/:slug", pathname)?.params.slug;
-  const quickEditListing = ownedProfiles.find(({ id }) => Number(id) === Number(network?.actorId))
+  const photoEditListing = ownedProfiles.find(({ id }) => Number(id) === Number(network?.actorId))
     || ownedProfiles.find(({ slug }) => slug === viewedSlug)
     || (ownedProfiles.length === 1 ? ownedProfiles[0] : null);
+  const photoEditSource = pathname === "/dashboard" ? "seller" : "";
   const { count: cartCount, setIsOpen: setCartOpen } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -347,15 +348,15 @@ export default function Header({ showQuickNavigation = true }) {
                     <i className="ri-dashboard-line" />
                     Dashboard
                   </Link>
-                  {accountExpanded && quickEditListing?.slug && (
-                    <ListingQuickEditLinks listing={quickEditListing} fromSeller={pathname === "/dashboard"} />
+                  {accountExpanded && photoEditListing?.slug && (
+                    <ListingPhotoEditLink listing={photoEditListing} source={photoEditSource} />
                   )}
                   <Link
                     to="/my-bookings"
                     className="flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100"
                   >
-                    <i className="ri-calendar-check-line" />
-                    My bookings
+                    <i className="ri-calendar-check-line" aria-hidden="true" />
+                    My Bookings
                   </Link>
                   <Link
                     to="/saved"
@@ -503,15 +504,15 @@ export default function Header({ showQuickNavigation = true }) {
                   <i className="ri-dashboard-line" />
                   Dashboard
                 </Link>
-                {quickEditListing?.slug && (
-                  <ListingQuickEditLinks listing={quickEditListing} fromSeller={pathname === "/dashboard"} mobile />
+                {photoEditListing?.slug && (
+                  <ListingPhotoEditLink listing={photoEditListing} source={photoEditSource} mobile />
                 )}
                 <Link
                   to="/my-bookings"
                   className="flex items-center gap-2 px-4 py-3 text-sm font-medium rounded-md text-foreground-800 hover:bg-background-100 cursor-pointer"
                 >
-                  <i className="ri-calendar-check-line" />
-                  My bookings
+                  <i className="ri-calendar-check-line" aria-hidden="true" />
+                  My Bookings
                 </Link>
                 <Link
                   to="/messages"
