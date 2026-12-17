@@ -61,7 +61,7 @@ function ListingDetails({ listing, description, matchScore }) {
   return (
     <div className="mb-3">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="flex min-w-0 items-center gap-1.5 font-heading text-[clamp(1.3rem,7cqw,1.7rem)] font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
+        <h3 className="flex min-w-0 items-center gap-1.5 font-heading text-[clamp(1.0625rem,5.5cqw,1.375rem)] font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
           <span className="line-clamp-2 [overflow-wrap:anywhere]">{listing.title}</span>
           {listing.verified && (
             <i className="ri-verified-badge-fill shrink-0 text-base text-primary-600" role="img" aria-label="Verified profile" title="Verified profile" />
