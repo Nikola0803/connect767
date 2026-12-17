@@ -168,6 +168,17 @@ img, video, canvas {
   mask-image: linear-gradient(var(--outward), transparent 16px, black 23px);
 }
 
+/* Sample farther into recent covers so a plain outer margin still blends
+   with the photo. Only the blurred part of each gutter changes. */
+.recent-listing-card .listing-cover-edges > span::before {
+  background-size: 225% 100%;
+  filter: blur(11px);
+}
+
+.recent-listing-card .listing-cover-edges[data-axis="y"] > span::before {
+  background-size: 100% 225%;
+}
+
 /* Keep nested flex/grid children and long user content from widening the
    viewport. Individual horizontal scrollers can still opt into overflow. */
 main, section, article, aside, nav, form,
