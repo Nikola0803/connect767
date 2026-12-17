@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOMINICA_PICKUP_FEE_USD, uniformAiDesignerFee, uniformShippingRate } from "./uniformShipping";
+import { DOMINICA_PICKUP_FEE_USD, uniformShippingRate } from "./uniformShipping";
 
 describe("Custom Uniform Studio shipping zones", () => {
   it.each(["US", "CA", "MX"])("charges North America rates for %s", (country) => {
@@ -45,13 +45,6 @@ describe("Custom Uniform Studio shipping zones", () => {
     });
     expect(DOMINICA_PICKUP_FEE_USD).toBe(60);
     expect(uniformShippingRate("US", 22, "local-pickup")).toBeNull();
-  });
-
-  it("adds the fixed Connect767 Design Fee only below $1,500 after shipping", () => {
-    expect(uniformAiDesignerFee(1177, 300)).toBe(50);
-    expect(uniformAiDesignerFee(899, 600)).toBe(50);
-    expect(uniformAiDesignerFee(1200, 300)).toBe(0);
-    expect(uniformAiDesignerFee(1177, 600)).toBe(0);
   });
 });
 

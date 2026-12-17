@@ -17,7 +17,7 @@ import { normalizeBookingRateRules } from "../lib/bookingRates";
 import { applyAuthResponse, refreshCurrentUser, register } from "../lib/authClient";
 import { allIndustries } from "./industries";
 import { createListingSearchText } from "../lib/listingSearch";
-import { AI_DESIGNER_FEE, uniformAiDesignerFee, uniformShippingRate } from "../lib/uniformShipping";
+import { uniformShippingRate } from "../lib/uniformShipping";
 import { getStoreCountryCode } from "../lib/currency";
 
 // Industry slugs from the canonical taxonomy. The Add Listing wizard submits
@@ -1656,30 +1656,12 @@ export async function emailUniformQuoteCopy(payload) {
   return customClient.post("/uniform-quotes/email-copy", payload);
 }
 
-/**
- * Keep quotes correct while a newly deployed frontend is waiting for the
- * matching WordPress plugin update. Payment creation remains server-gated so
- * an outdated backend can never silently undercharge the order.
- */
-function normalizeUniformCheckoutTotals(totals, requireServerFee = false) {
-  const subtotal = Number(totals?.subtotal);
-  const shipping = Number(totals?.shipping);
-  if (!Number.isFinite(subtotal) || !Number.isFinite(shipping)) return totals;
-
-  const expectedFee = uniformAiDesignerFee(subtotal, shipping);
-  const serverHasFee = Object.prototype.hasOwnProperty.call(totals || {}, "designerFee");
-  const serverFee = serverHasFee ? Number(totals.designerFee) || 0 : 0;
-  if (requireServerFee && expectedFee === AI_DESIGNER_FEE && serverFee !== AI_DESIGNER_FEE) {
-    throw new Error("Checkout is updating the Connect767 Design Fee. Please try again shortly.");
+function requireFeeFreeUniformTotals(totals) {
+  // An older CMS can still add the retired fee during a staggered deployment.
+  if (Number(totals?.designerFee) > 0) {
+    throw new Error("Uniform checkout pricing is being updated. Please try again shortly.");
   }
-  if (serverHasFee) return totals;
-
-  return {
-    ...totals,
-    designerFee: expectedFee,
-    designerFeeLabel: "Connect767 Design Fee",
-    total: (Number(totals.total) || subtotal + shipping) + expectedFee,
-  };
+  return totals;
 }
 
 /** Uniform Studio checkout totals, calculated by WooCommerce for the delivery address. */
@@ -1697,30 +1679,26 @@ export async function quoteUniformCheckout(order, email, shipping) {
     }, 0);
     const rate = uniformShippingRate(shipping?.country, shippingUnits, shipping?.fulfillmentMethod);
     if (!rate) throw new Error("Custom Uniform Studio shipping is available only in North America and the Caribbean.");
-    const designerFee = uniformAiDesignerFee(subtotal, rate.amount);
     return {
       subtotal,
       tax: 0,
       shipping: rate.amount,
       shippingLabel: rate.label,
       shippingZone: rate.zone,
-      designerFee,
-      designerFeeLabel: "Connect767 Design Fee",
-      total: subtotal + rate.amount + designerFee,
+      total: subtotal + rate.amount,
       currency: "USD",
       demo: true,
     };
   }
-  return normalizeUniformCheckoutTotals(
+  return requireFeeFreeUniformTotals(
     await customClient.post("/uniform-checkout/quote", { order, email, shipping }),
   );
 }
 
 export async function createUniformPaymentIntent(order, email, shipping) {
   if (!isLiveApi) throw new Error("Payment requires the live WooCommerce backend.");
-  return normalizeUniformCheckoutTotals(
+  return requireFeeFreeUniformTotals(
     await customClient.post("/uniform-checkout/intent", { order, email, shipping }),
-    true,
   );
 }
 
@@ -1730,9 +1708,8 @@ export async function confirmUniformPayment(orderId, accessToken) {
 
 export async function createUniformPaypalOrder(order, email, shipping) {
   if (!isLiveApi) throw new Error("Payment requires the live WooCommerce backend.");
-  return normalizeUniformCheckoutTotals(
+  return requireFeeFreeUniformTotals(
     await customClient.post("/uniform-checkout/paypal/order", { order, email, shipping }),
-    true,
   );
 }
 
@@ -1745,9 +1722,8 @@ export async function createUniformLocalDominicaOrder(order, email, shipping) {
     await new Promise((resolve) => setTimeout(resolve, 450));
     return { orderId: "local-preview", status: "on-hold" };
   }
-  return normalizeUniformCheckoutTotals(
+  return requireFeeFreeUniformTotals(
     await customClient.post("/uniform-checkout/local-dominica", { order, email, shipping }),
-    true,
   );
 }
 

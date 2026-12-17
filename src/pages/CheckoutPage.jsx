@@ -267,7 +267,6 @@ export default function CheckoutPage() {
       tax: 0,
       shipping: shippingCost,
       shippingLabel: readyMadeShippingRate?.label || "Shipping",
-      designerFee: 0,
       total: discountedOrderTotal,
     },
     quoteReference: readyMadeQuoteReference,

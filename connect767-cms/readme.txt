@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.17 =
+* Remove the Connect767 Design Fee from new custom and pre-designed uniform orders and official quotes.
+
 = 2.17.16 =
 * Retry failed publication writes for eligible, completed listings. Preserve moderation and Classified payment requirements.
 * Queue business registration, listing and payment notifications with duplicate protection and bounded retries.

@@ -83,7 +83,7 @@ describe("buildReadyMadeQuoteData", () => {
       useDifferentOrderContact: false,
       additionalDetails: "Tournament deadline",
       discount: 20,
-      totals: { subtotal: 758, tax: 0, shipping: 600, shippingLabel: "Caribbean Shipping", designerFee: 0, total: 1358 },
+      totals: { subtotal: 758, tax: 0, shipping: 600, shippingLabel: "Caribbean Shipping", total: 1358 },
       quoteReference: "C767-RM-20261203-SOCCER",
     });
 
