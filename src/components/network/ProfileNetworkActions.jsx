@@ -25,7 +25,7 @@ function ProfileOptions({ status, update, busy, message }) {
         event.currentTarget.querySelector("summary")?.focus();
       }
     }}>
-      <summary aria-label="Profile options" title="Profile options" className="flex size-11 cursor-pointer list-none items-center justify-center rounded-lg text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:outline-primary-600 [&::-webkit-details-marker]:hidden">
+      <summary aria-label="Profile options" title="Profile options" className="flex h-11 w-8 @[26rem]:w-11 cursor-pointer list-none items-center justify-center rounded-lg text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:outline-primary-600 [&::-webkit-details-marker]:hidden">
         <i className="ri-more-line text-xl" aria-hidden="true" />
       </summary>
       <div className="absolute right-0 top-full z-20 mt-1 w-72 max-w-full space-y-2 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800 shadow-lg">
@@ -102,7 +102,7 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
 
   if (!available || !id || !profile?.slug) return null;
   if (!entry) return compact ? null : <span className="sr-only" role="status">Loading profile network…</span>;
-  if (entry.error) return compact ? null : <div className={`flex flex-wrap items-center gap-2 text-sm ${className}`} role="alert">
+  if (entry.error) return compact ? null : <div className={`flex basis-full flex-wrap items-center gap-2 text-sm ${className}`} role="alert">
     Profile network could not load.
     <Button type="button" variant="outline" size="sm" className="min-h-11" onClick={() => loadStatus(id, true)}>Retry</Button>
   </div>;
@@ -162,8 +162,16 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
   }
 
   const follow = !status.owner && !status.blocked && (!authenticated || status.canFollow || following) && (
-    <Button {...followProps} size={compact ? "sm" : "md"} variant={authenticated && !following ? "primary" : "outline"} className="min-h-11">
-      {followLabel}
+    <Button
+      aria-label={followLabel}
+      {...followProps}
+      title={followProps.title || followLabel}
+      size={compact ? "sm" : "md"}
+      variant={authenticated && !following ? "primary" : "outline"}
+      className={compact ? "min-h-11" : "profile-action profile-follow"}
+    >
+      {!compact && <i className={following ? "ri-user-follow-line" : "ri-user-add-line"} aria-hidden="true" />}
+      <span>{followLabel}</span>
     </Button>
   );
 
@@ -177,8 +185,12 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
   return (
     <>
       {follow}
-      <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
       {authenticated && <ProfileOptions key={scope} status={status} update={update} busy={busy} message={message} />}
+      {status.type === "personal" && (
+        <div className="flex basis-full flex-wrap items-center gap-2 empty:hidden">
+          <ConnectionActions status={status} authenticated={authenticated} signIn={signInToConnect} update={update} busy={busy} />
+        </div>
+      )}
       {authenticated && status.type === "personal" && !status.owner && !status.blocked && status.connectionState === "none" && !status.canConnect && !hasProfessionalActor && (
         <p className="basis-full text-sm text-foreground-600">
           {profiles.some((item) => item.type === "personal") ? "Switch to a professional listing in the account menu to connect." : "You need a published professional profile to connect."}{" "}
