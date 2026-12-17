@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CustomerBookingsPage from "./CustomerBookingsPage";
+import { NetworkContext } from "../components/network/useNetwork";
 import {
   cancelCustomerBooking,
   cancelCustomerBookingReminder,
@@ -55,8 +56,13 @@ function CurrentLocation() {
   return <output aria-label="Current location">{pathname + search + hash}</output>;
 }
 
-function renderPage(url) {
-  return render(<MemoryRouter initialEntries={[url]}><CustomerBookingsPage /><CurrentLocation /></MemoryRouter>);
+function renderPage(url, network = null) {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <NetworkContext.Provider value={network}><CustomerBookingsPage /></NetworkContext.Provider>
+      <CurrentLocation />
+    </MemoryRouter>,
+  );
 }
 
 describe("Customer booking management", () => {
@@ -100,11 +106,36 @@ describe("Customer booking management", () => {
     renderPage("/my-bookings");
     expect(await screen.findByRole("heading", { name: "Upcoming bookings" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Island consulting/ })).toHaveAttribute("href", "/my-bookings?booking=23");
+    expect(screen.queryByRole("heading", { name: "Booking settings" })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("checkbox", { name: "Send optional reminders" }));
     fireEvent.click(screen.getByRole("button", { name: "Save account preferences" }));
     expect(await screen.findByText("Account preferences saved.")).toBeInTheDocument();
     expect(saveCustomerReminderDefaults).toHaveBeenCalledWith({ ...preferences, enabled: true });
     expect(saveCustomerBookingNotifications).not.toHaveBeenCalled();
+  });
+
+  it("shows listing booking settings alongside an owner's upcoming bookings", async () => {
+    vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.test" });
+    const enable = vi.fn();
+    renderPage("/my-bookings", {
+      available: true,
+      authenticated: true,
+      ready: true,
+      actorId: 42,
+      enable,
+      profiles: [
+        { id: 41, slug: "castle-studio", title: "Castle Studio" },
+        { id: 42, slug: "roseau-studio", title: "Roseau Studio" },
+      ],
+    });
+    expect(enable).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { level: 1, name: "My Bookings" })).toBeInTheDocument();
+    const settings = screen.getAllByRole("link", { name: /^Edit booking settings for / });
+    expect(settings.map((link) => link.getAttribute("href"))).toEqual([
+      "/listings/roseau-studio/edit?quickEdit=bookings&from=bookings",
+      "/listings/castle-studio/edit?quickEdit=bookings&from=bookings",
+    ]);
+    expect(await screen.findByRole("heading", { name: "Upcoming bookings" })).toBeInTheDocument();
   });
 
   it("does not request a booking when just its reference is present without authorization", async () => {

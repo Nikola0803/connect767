@@ -1,7 +1,9 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
-export function listingQuickEditPath(slug, section, fromSeller = false) {
-  return `/listings/${encodeURIComponent(slug)}/edit?quickEdit=${section}${fromSeller ? "&from=seller" : ""}`;
+export function listingQuickEditPath(slug, section, source = "") {
+  const params = new URLSearchParams({ quickEdit: section });
+  if (source) params.set("from", source);
+  return `/listings/${encodeURIComponent(slug)}/edit?${params}`;
 }
 
 export const listingQuickEditActions = [
@@ -30,22 +32,18 @@ export function ListingQuickEditNotice({ className = "" }) {
   );
 }
 
-export default function ListingQuickEditLinks({ listing, fromSeller, mobile = false }) {
+export default function ListingPhotoEditLink({ listing, source, mobile = false }) {
   return (
-    <div role="group" aria-label={`Quick edits for ${listing.title}`} className="my-1 border-y border-background-200/70 py-1">
-      <p className="truncate px-4 py-1 text-xs font-semibold text-foreground-600" title={listing.title}>
-        Quick edits · {listing.title}
-      </p>
-      {listingQuickEditActions.map(({ section, title, icon }) => (
-        <Link
-          key={section}
-          to={listingQuickEditPath(listing.slug, section, fromSeller)}
-          className={`flex items-center gap-2 px-4 text-sm text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${mobile ? "min-h-11 rounded-md font-medium" : "py-2"}`}
-        >
-          <i className={icon} aria-hidden="true" />
-          {title}
-        </Link>
-      ))}
-    </div>
+    <Link
+      to={listingQuickEditPath(listing.slug, "photos", source)}
+      aria-label={`Edit photos for ${listing.title}`}
+      className={`flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${mobile ? "min-h-11 rounded-md font-medium" : ""}`}
+    >
+      <i className="ri-image-edit-line shrink-0" aria-hidden="true" />
+      <span className="min-w-0">
+        <span className="block">Edit photos</span>
+        <span className="block truncate text-xs text-foreground-600" title={listing.title}>{listing.title}</span>
+      </span>
+    </Link>
   );
 }

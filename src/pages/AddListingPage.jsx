@@ -26,6 +26,7 @@ import {
 import { getStripe } from "../lib/stripeClient";
 import Button from "../components/ui/Button";
 import ListingIndustryPicker from "../components/ListingIndustryPicker";
+import { listingQuickEditPath } from "../components/ListingQuickEditLinks";
 import ListingSearchPicker from "../components/ListingSearchPicker";
 import { listingCountryOptions } from "../data/listingCountries";
 import ListingTierCards from "../components/ListingTierCards";
@@ -750,12 +751,14 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const navigate = useNavigate();
   const quickPhotos = quickEdit === "photos";
   const quickBookings = quickEdit === "bookings";
-  const quickFromSeller = searchParams.get("from") === "seller";
+  const quickSource = searchParams.get("from");
+  const quickFromSeller = quickSource === "seller";
+  const quickFromBookings = quickBookings && quickSource === "bookings";
   const listingPath = `/listings/${encodeURIComponent(editSlug || "")}`;
-  const quickReturnTo = quickFromSeller ? "/dashboard#my-listings" : listingPath;
-  const quickReturnLabel = quickFromSeller ? "Back to Seller Center" : "Back to listing";
+  const quickReturnTo = quickFromBookings ? "/my-bookings" : quickFromSeller ? "/dashboard#my-listings" : listingPath;
+  const quickReturnLabel = quickFromBookings ? "Back to My Bookings" : quickFromSeller ? "Back to Seller Center" : "Back to listing";
   const quickTitle = quickPhotos ? "Edit photos" : "Booking settings";
-  const quickSignInHref = `/auth/login?redirect=${encodeURIComponent(`${listingPath}/edit?quickEdit=${quickEdit}${quickFromSeller ? "&from=seller" : ""}`)}`;
+  const quickSignInHref = `/auth/login?redirect=${encodeURIComponent(listingQuickEditPath(editSlug, quickEdit, quickFromBookings ? "bookings" : quickFromSeller ? "seller" : ""))}`;
   const requestedDraft = editSlug || searchParams.has("savedDraft") ? null : searchParams.get("draft");
   const localDraftId = isListingDraftId(requestedDraft) ? requestedDraft : "";
   const savedDraftId = !editSlug && /^\d+$/.test(searchParams.get("savedDraft") || "") ? searchParams.get("savedDraft") : "";

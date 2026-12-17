@@ -394,7 +394,7 @@ export default function DashboardPage() {
                   const listingPath = `/listings/${item.slug}`;
                   const quickEdits = item.status === "publish" && item.slug
                     ? listingQuickEditActions.map(({ section, title, icon }) => ({
-                        title, icon, to: listingQuickEditPath(item.slug, section, true),
+                        title, icon, to: listingQuickEditPath(item.slug, section, "seller"),
                       }))
                     : [];
                   const actions = [
@@ -482,7 +482,7 @@ export default function DashboardPage() {
                   <Link
                     key={listing.id || listing.slug}
                     to={listing.status === "publish" && listing.slug
-                      ? listingQuickEditPath(listing.slug, "bookings", true)
+                      ? listingQuickEditPath(listing.slug, "bookings", "seller")
                       : `/listings/${listing.slug}/edit?manageBookings=1#booking-settings`}
                     className="group rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm transition duration-200 hover:-translate-y-1 hover:border-background-300 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     aria-label={`Edit appointments and bookings for ${listing.title}`}

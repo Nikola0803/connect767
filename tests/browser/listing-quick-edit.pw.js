@@ -86,7 +86,7 @@ test("an owner edits the gallery from the mobile account menu without saving oth
   expect(mediaFields).not.toContain('name="sellProducts"');
 });
 
-test("booking quick edit saves the booking only and keeps the storefront payout details", async ({ page }) => {
+test("My Bookings opens listing settings and returns there after saving", async ({ page }) => {
   const listingWrites = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -94,6 +94,8 @@ test("booking quick edit saves the booking only and keeps the storefront payout 
   });
   let payload;
   await setup(page, {
+    "GET /connect767/v1/bookings/customer": { bookings: [] },
+    "GET /connect767/v1/booking-notifications/config": { channels: [] },
     [`GET ${bookingPath}`]: {
       bookingEnabled: true,
       bookingType: "appointment",
@@ -112,16 +114,26 @@ test("booking quick edit saves the booking only and keeps the storefront payout 
       return { listingStatus: "publish" };
     },
   });
-  await openRoute(page, `${mockCmsUrl}/dashboard#my-listings`, "Your listings");
-  await page.getByRole("link", { name: "Booking settings", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openRoute(page, mockCmsUrl + publicPath);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const mobileMenu = page.getByRole("navigation", { name: "Mobile menu" });
+  await expect(mobileMenu.getByRole("link", { name: "Booking settings", exact: true })).toHaveCount(0);
+  await mobileMenu.getByRole("link", { name: "My Bookings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My Bookings", exact: true })).toBeVisible();
+  await expect(page.getByText("You don’t have any bookings yet.")).toBeVisible();
+  await expectReflow(page, "my bookings and listing settings");
+  await page.getByRole("link", { name: "Edit booking settings for Island Trail Tours" }).click();
+  await expect(page).toHaveURL(`${mockCmsUrl}${publicPath}/edit?quickEdit=bookings&from=bookings`);
   await expect(page.getByRole("heading", { name: /Booking settings/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to My Bookings", exact: true })).toHaveAttribute("href", "/my-bookings");
   await expect(page.getByRole("button", { name: /Continue/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Save booking settings/i })).toBeVisible();
   const invitation = page.getByLabel("Meeting link & attendee instructions");
   await expect(invitation).toHaveValue(/https:\/\/meet\.example\.test\/owner/);
   await invitation.fill("https://meet.example.test/new\nPlease arrive five minutes early.");
   await page.getByRole("button", { name: /Save booking settings/i }).click();
-  await expect(page).toHaveURL(/\/dashboard#my-listings$/);
+  await expect(page).toHaveURL(/\/my-bookings$/);
   await expect(page.getByRole("status").filter({ hasText: "Booking settings saved." })).toBeVisible();
   expect(listingWrites).toEqual([`/wp-json${bookingPath}`]);
   expect(payload).toMatchObject({
