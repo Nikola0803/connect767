@@ -13,7 +13,7 @@ test("directory previews show the whole image without changing the profile crop"
       slug: "wide-logo",
       title: { rendered: "Wide Logo" },
       featured_image: { url },
-      acf: { category_slug: "it-support", years_experience: "20", price_tier: "$$", cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
+      acf: { category_slug: "it-support", verified: true, years_experience: "20", price_tier: "$$", cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
     }],
   });
   await openRoute(page, `${mockCmsUrl}/listings`);
@@ -50,6 +50,14 @@ test("directory previews show the whole image without changing the profile crop"
     }
     await expect(image).toHaveCSS("filter", "none");
     const card = page.getByRole("article").filter({ hasText: "Wide Logo" });
+    // Firefox can wrap a short name when the heading shrink-wraps its verification badge.
+    const heading = card.getByRole("heading", { level: 3 });
+    await expect(heading.getByRole("img", { name: "Verified profile" })).toBeVisible();
+    expect(await heading.evaluate((el) => el.parentElement.clientWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const name = heading.getByText("Wide Logo", { exact: true });
+    expect(await name.evaluate((el) =>
+      Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+    )).toBe(1);
     await expect(card.getByTestId("listing-highlights")).toHaveText(/IT Support.*20 Yrs\. Exp/);
     await expect(card).not.toContainText(/New listing|\$\$/);
     const follow = card.getByRole("link", { name: "Sign in to follow Wide Logo" });
