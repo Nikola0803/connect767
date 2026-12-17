@@ -54,6 +54,24 @@ describe("recently viewed image frames", () => {
     expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/new-cover.jpg");
   });
 
+  it("hides price-level badges without hiding actual booking prices", () => {
+    rememberRecentlyViewed({
+      type: "listing",
+      slug: "island-tours",
+      title: "Island Tours",
+      price: "$$$",
+      bookingEnabled: true,
+      bookingPriceCents: 4000,
+      bookingDurationMinutes: 60,
+    });
+
+    render(<RecentlyViewed />, { wrapper: MemoryRouter });
+
+    expect(screen.queryByTitle("Price level")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\$+$/)).not.toBeInTheDocument();
+    expect(screen.getByText("Book · $40 USD · 60 min")).toBeVisible();
+  });
+
   it("uses a compact directory card with a full, contained cover for recently viewed listings", () => {
     rememberRecentlyViewed({
       type: "listing",

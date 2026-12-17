@@ -151,9 +151,6 @@ function RecentListingIdentity({ listing }) {
             )}
           </h3>
         </div>
-        <span className="rounded-full border border-background-200 bg-background-100 px-2.5 py-1 font-label text-xs font-bold text-foreground-800 whitespace-nowrap" title="Price level">
-          {listing.price}
-        </span>
       </div>
       <div className="mt-1.5 flex items-center gap-1.5 text-xs text-foreground-600">
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-50 text-primary-700">
@@ -196,7 +193,7 @@ export default function DirectoryListingCard({
     return (
       <article
         data-testid="recent-listing-card"
-        className={`content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
+        className={`recent-listing-card content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
       >
         <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
           <Cover listing={listing} />
