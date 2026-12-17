@@ -5,9 +5,26 @@ import { DEFAULT_LISTING_COVER } from "../lib/listingCover";
 import { rememberRecentlyViewed } from "../lib/recentlyViewed";
 import RecentlyViewed from "./RecentlyViewed";
 
-describe("recently viewed listing covers", () => {
+describe("recently viewed image frames", () => {
   beforeEach(() => localStorage.clear());
   afterEach(cleanup);
+
+  it("keeps the directory's 4:3 frame for products with and without photos", () => {
+    rememberRecentlyViewed({ type: "product", slug: "island-tote", title: "Island Tote", image: "/tote.jpg" });
+    rememberRecentlyViewed({ type: "product", slug: "beach-hat", title: "Beach Hat", image: "" });
+
+    render(<RecentlyViewed />, { wrapper: MemoryRouter });
+
+    const product = screen.getByRole("link", { name: /Island Tote/ });
+    expect(product).toHaveAttribute("href", "/shop/island-tote");
+    const photo = product.querySelector("img.object-contain");
+    expect(photo).toHaveAttribute("src", "/tote.jpg");
+    expect(photo.parentElement).toHaveClass("aspect-[4/3]");
+
+    const placeholder = screen.getByRole("link", { name: /Beach Hat/ }).querySelector('[aria-hidden="true"]');
+    expect(placeholder).toHaveClass("aspect-[4/3]");
+    expect(placeholder.querySelector("img")).toBeNull();
+  });
 
   it("shows the directory fallback for an older entry saved without a cover", () => {
     rememberRecentlyViewed({ type: "listing", slug: "techda", title: "TechdA", image: "" });
@@ -16,7 +33,9 @@ describe("recently viewed listing covers", () => {
 
     const tile = screen.getByRole("link", { name: /TechdA/ });
     expect(tile).toHaveAttribute("href", "/listings/techda");
-    expect(tile.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);
+    const fallback = screen.getByRole("img", { name: /Connect767 default cover for TechdA/ });
+    expect(fallback.parentElement).toHaveClass("aspect-[4/3]");
+    expect(fallback.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);
   });
 
   it("uses the fallback when a saved cover fails and uses a replacement cover after a revisit", () => {
@@ -25,10 +44,11 @@ describe("recently viewed listing covers", () => {
 
     render(<RecentlyViewed />, { wrapper: MemoryRouter });
 
-    const tile = screen.getByRole("link", { name: /Island Studio/ });
     expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/old-cover.jpg");
     fireEvent.error(screen.getByRole("img", { name: /Island Studio/ }));
-    expect(tile.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);
+    const fallback = screen.getByRole("img", { name: /Connect767 default cover for Island Studio/ });
+    expect(fallback.parentElement).toHaveClass("aspect-[4/3]");
+    expect(fallback.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);
 
     act(() => rememberRecentlyViewed({ ...item, image: "/new-cover.jpg" }));
     expect(screen.getByRole("img", { name: /Island Studio/ })).toHaveAttribute("src", "/new-cover.jpg");
@@ -64,7 +84,7 @@ describe("recently viewed listing covers", () => {
     fireEvent.load(initialCover);
     const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
     expect(cover).toHaveClass("listing-cover-media", "object-contain");
-    expect(cover.closest(".aspect-\\[16\\/9\\]")).toBeInTheDocument();
+    expect(cover.parentElement).toHaveClass("aspect-[4/3]");
     expect(cover.closest(".m-2")).toHaveClass("mb-0", "rounded-[1.15rem]");
     expect(screen.getByTestId("recent-listing-card")).toBeVisible();
   });

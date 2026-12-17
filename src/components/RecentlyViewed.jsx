@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
 import DirectoryListingCard from "./DirectoryListingCard";
 
@@ -42,24 +43,26 @@ export default function RecentlyViewed() {
               to={`/shop/${item.slug}`}
               className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
             >
-              <div className="relative m-2 mb-0 aspect-[16/9] overflow-hidden rounded-[1.15rem] bg-background-100" aria-hidden="true">
-                {item.image ? (
-                  <>
-                    <img
-                      src={item.image}
-                      alt=""
-                      loading="lazy"
-                      className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
-                    />
-                    <div className="absolute inset-0 bg-background-50/15" />
-                    <img
-                      src={item.image}
-                      alt=""
-                      loading="lazy"
-                      className="relative z-[1] h-full w-full object-contain transition duration-300 group-hover:scale-[1.02]"
-                    />
-                  </>
-                ) : null}
+              <div className="m-2 mb-0 shrink-0 overflow-hidden rounded-[1.15rem]">
+                <div className={`relative w-full ${DIRECTORY_COVER_FRAME} bg-background-100`} aria-hidden="true">
+                  {item.image ? (
+                    <>
+                      <img
+                        src={item.image}
+                        alt=""
+                        loading="lazy"
+                        className="listing-cover-media absolute inset-0 w-full scale-110 object-cover opacity-35 blur-xl"
+                      />
+                      <div className="absolute inset-0 bg-background-50/15" />
+                      <img
+                        src={item.image}
+                        alt=""
+                        loading="lazy"
+                        className="listing-cover-media absolute inset-0 w-full object-contain"
+                      />
+                    </>
+                  ) : null}
+                </div>
               </div>
               <div className="flex flex-1 flex-col p-3">
                 <p className="line-clamp-1 font-heading text-[1.1rem] font-semibold leading-tight text-foreground-950">{item.title}</p>
