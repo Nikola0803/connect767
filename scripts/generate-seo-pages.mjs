@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { heroImage, heroMobileImage, heroMobileMedia } from "../src/data/content.js";
+import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
 import {
   LISTING_SOCIAL_FIELDS,
@@ -125,12 +126,20 @@ function fallbackLink(route) {
 
 function crawlableFallback(route, meta) {
   const link = fallbackLink(route);
-  const heading = escapeHtml(meta.heading || meta.label || meta.title);
-  const text = escapeHtml(meta.bodyText || meta.description);
+  const studio = route === "/uniforms" ? uniformStudioContent : null;
+  const heading = escapeHtml(studio?.heading || meta.heading || meta.label || meta.title);
+  const text = escapeHtml(studio?.intro || meta.bodyText || meta.description);
+  const sections = studio
+    ? studio.sections.map(({ heading, text }) => `<section><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(text)}</p></section>`).join("")
+    : "";
+  const uniformLink = route === "/" ? '<p><a href="/uniforms">Custom team uniforms</a></p>' : "";
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
-      `<p><a href="${link.href}">${link.label}</a></p></article>` +
+      sections +
+      `<p><a href="${link.href}">${link.label}</a></p>` +
+      uniformLink +
+      `</article>` +
     `</main>`
   );
 }

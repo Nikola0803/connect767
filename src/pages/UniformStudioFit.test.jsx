@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import UniformStudioPage from "./UniformStudioPage";
 import { defaultZoneColors } from "../data/uniforms";
+import { uniformStudioContent } from "../data/uniformStudioContent";
 import { CartProvider } from "../hooks/useCart";
 
 vi.mock("../components/uniform-studio/JerseyStage", () => ({ default: () => <div>Uniform preview</div> }));
@@ -103,7 +104,16 @@ describe("required uniform fit selection", () => {
       expect(image).toHaveClass("object-contain");
     });
     const logo = screen.getByTestId("studio-entry-ai-logo");
-    const brandTitle = screen.getByText("Design Your Kit", { selector: "span" });
+    const brandTitle = screen.getByRole("heading", { level: 1, name: "Custom Team Uniforms", exact: true });
+    expect(brandTitle).toBeVisible();
+    expect(brandTitle.tagName).toBe("H1");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText(uniformStudioContent.intro)).toBeVisible();
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(3);
+    for (const { heading, text } of uniformStudioContent.sections) {
+      expect(screen.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+      expect(screen.getByText(text)).toBeVisible();
+    }
     expect(screen.queryByText("Custom Uniforms & Clothing")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     expect(within(screen.getByRole("navigation", { name: "Mobile menu" })).getByRole("link", { name: "Shop" })).toHaveAttribute("href", "/shop");

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { uniformStudioContent } from "../data/uniformStudioContent";
 import {
   sports,
   templates,
@@ -1902,7 +1903,7 @@ export default function UniformStudioPage() {
     return (
       <div data-testid="uniform-entry-page" className="min-h-[100dvh] bg-[linear-gradient(145deg,#f8f3e9_0%,#fffdf8_48%,#eef8f1_100%)] pt-16 text-foreground-950 md:pt-20">
         <Header showQuickNavigation={false} />
-        <main className="mx-auto max-w-[84rem] px-3 py-6 md:px-8 md:py-8">
+        <div className="mx-auto max-w-[84rem] px-3 py-6 md:px-8 md:py-8">
           <section className="mb-4 flex justify-end">
             <ol className="grid grid-cols-3 overflow-hidden rounded-xl border border-background-300/80 bg-background-50/80 shadow-[0_8px_24px_rgba(69,48,30,.05)] backdrop-blur-sm">
               {["Design", "Team roster", "Review & quote"].map((label, index) => (
@@ -1931,9 +1932,14 @@ export default function UniformStudioPage() {
                 <p className="font-label text-[9px] font-bold uppercase tracking-[0.2em] text-primary-700">
                   Custom Uniform Studio
                 </p>
-                <span className="block font-heading text-base font-semibold leading-snug">Design Your Kit</span>
+                <h1 className="font-heading text-2xl font-semibold leading-tight [overflow-wrap:anywhere] sm:text-3xl">
+                  {uniformStudioContent.heading}
+                </h1>
               </div>
             </div>
+            <p className="mx-auto mb-4 max-w-2xl text-center text-sm leading-relaxed text-foreground-700 sm:mb-5">
+              {uniformStudioContent.intro}
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
               <button
                 type="button"
@@ -1991,7 +1997,15 @@ export default function UniformStudioPage() {
               </Link>
             </div>
           </section>
-        </main>
+          <div className="mt-5 grid gap-3 md:grid-cols-3">
+            {uniformStudioContent.sections.map(({ heading, text }) => (
+              <section key={heading} className="rounded-2xl border border-background-200 bg-background-50 p-4 sm:p-5">
+                <h2 className="font-heading text-lg font-semibold leading-snug text-foreground-950">{heading}</h2>
+                <p className="mt-2 text-sm leading-relaxed text-foreground-700">{text}</p>
+              </section>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
