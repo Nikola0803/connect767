@@ -4,9 +4,10 @@ import { CardSkeleton, ErrorState } from "./ui/States";
 import { useAsync } from "../hooks/useAsync";
 import { getBlogPosts } from "../data/repository";
 
+const featuredPostLimit = 3;
+
 export default function Blog() {
-  const { data: blogPosts, loading, error, reload } = useAsync(() => getBlogPosts(), []);
-  const featured = (blogPosts || []).slice(0, 3);
+  const { data: featured, loading, error, reload } = useAsync(() => getBlogPosts({ limit: featuredPostLimit }), []);
 
   return (
     <section className="w-full bg-background-50 px-3 py-4 md:px-8 lg:px-12">
@@ -33,14 +34,14 @@ export default function Blog() {
         </div>
 
         {loading && (
-          <CardSkeleton count={3} className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-6" />
+          <CardSkeleton count={featuredPostLimit} className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-6" />
         )}
 
         {error && <ErrorState message="Couldn't load blog posts." onRetry={reload} />}
 
         {!loading && !error && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-6">
-            {featured.map((post) => (
+            {(featured || []).map((post) => (
               <BlogPostCard key={post.slug} post={post} />
             ))}
           </div>

@@ -12,17 +12,19 @@ const genericHours = ["Mon–Sat 9:00 AM – 6:00 PM", "Sun Closed"];
 
 export default function ListingDetailPage() {
   const { slug } = useParams();
+  return <ListingDetail key={slug} slug={slug} />;
+}
 
-  const {
-    data: full,
-    loading: loadingFull,
-    error: errorFull,
-    reload,
-  } = useAsync(() => getListingBySlug(slug), [slug]);
-  const { data: allListings, loading: loadingList } = useAsync(() => getListings(), []);
+function ListingDetail({ slug }) {
+  const { data, loading, error, reload } = useAsync(async () => {
+    const full = await getListingBySlug(slug);
+    if (full) return { full };
 
-  const loading = loadingFull || loadingList;
-  const summary = allListings?.find((l) => l.slug === slug) || null;
+    // Keep the summary fallback for listings without a full profile.
+    const listings = await getListings().catch(() => []);
+    return { summary: listings.find((listing) => listing.slug === slug) };
+  }, [slug]);
+  const { full, summary } = data || {};
 
   useEffect(() => {
     const listing = full || summary;
@@ -63,7 +65,7 @@ export default function ListingDetailPage() {
     return <Spinner className="pt-16 md:pt-20 min-h-[60vh]" />;
   }
 
-  if (errorFull) {
+  if (error) {
     return (
       <div className="pt-16 md:pt-20">
         <ErrorState message="Couldn't load this listing." onRetry={reload} />
@@ -91,7 +93,7 @@ export default function ListingDetailPage() {
 
   // Build a display model, using rich `full` data where available and
   // falling back to the directory summary otherwise.
-  const data = full || {
+  const profile = full || {
     slug: summary.slug,
     title: summary.title,
     category: summary.category,
@@ -118,7 +120,7 @@ export default function ListingDetailPage() {
   return (
     <div className="pt-16 md:pt-20">
       <ListingQuickEditNotice className="mx-4 mb-3 md:mx-8 lg:mx-12" />
-      <ListingProfile data={data} />
+      <ListingProfile data={profile} />
     </div>
   );
 }

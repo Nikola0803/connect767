@@ -41,12 +41,18 @@ export function createListingSearchText(publicProfile) {
   return [...new Set(values)].join(" ");
 }
 
-export function listingMatchesSearch(listing, query) {
+export function createListingSearchMatcher(query) {
   const terms = normalizeListingSearchValue(query).split(" ").filter(Boolean);
-  if (!terms.length) return true;
+  if (!terms.length) return () => true;
 
-  const haystack = listing.searchText || createListingSearchText(listing);
-  return terms.every((term) => haystack.includes(term));
+  return (listing) => {
+    const haystack = listing.searchText || createListingSearchText(listing);
+    return terms.every((term) => haystack.includes(term));
+  };
+}
+
+export function listingMatchesSearch(listing, query) {
+  return createListingSearchMatcher(query)(listing);
 }
 
 export function listingMatchesBookingAvailability(listing, bookingOnly) {

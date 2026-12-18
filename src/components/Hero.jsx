@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { heroImage } from "../data/content";
+import { heroImage, heroMobileImage, heroMobileMedia } from "../data/content";
 import { getListings, getProducts } from "../data/repository";
 export default function Hero() {
   const navigate = useNavigate();
@@ -103,13 +103,16 @@ export default function Hero() {
   return (
     <section className="relative flex min-h-[560px] w-full items-center overflow-hidden sm:min-h-[680px] md:min-h-[820px]">
       <div className="absolute inset-0">
-        <img
-          alt="Local town street at golden hour"
-          fetchPriority="high"
-          decoding="async"
-          className="absolute inset-0 !h-full !w-full object-cover object-top"
-          src={heroImage}
-        />
+        <picture>
+          <source media={heroMobileMedia} srcSet={heroMobileImage} />
+          <img
+            alt="Local town street at golden hour"
+            fetchPriority="high"
+            decoding="async"
+            className="absolute inset-0 !h-full !w-full object-cover object-top"
+            src={heroImage}
+          />
+        </picture>
         <div className="absolute inset-0 bg-gradient-to-b from-foreground-950/60 via-foreground-950/35 to-foreground-950/70" />
       </div>
       <div className="relative z-10 w-full translate-y-16 px-4 pb-16 pt-20 sm:translate-y-14 md:translate-y-28 md:px-8 md:pb-12 md:pt-20 lg:px-12">

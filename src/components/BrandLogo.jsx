@@ -19,8 +19,8 @@ export default function BrandLogo({
           className={markSize}
           style={{
             backgroundColor: "currentColor",
-            WebkitMaskImage: "url('/connect767-favicon.png')",
-            maskImage: "url('/connect767-favicon.png')",
+            WebkitMaskImage: "url('/uploads/connect767-mark.png')",
+            maskImage: "url('/uploads/connect767-mark.png')",
             WebkitMaskPosition: "center",
             maskPosition: "center",
             WebkitMaskRepeat: "no-repeat",

@@ -5,7 +5,7 @@ import { useCart } from "../hooks/useCart";
 import BrandLogo from "./BrandLogo";
 import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
-import { prefetchNavigation, prefetchNavigationChunks } from "../lib/navigationPrefetch";
+import { prefetchNavigation } from "../lib/navigationPrefetch";
 import StoreCountrySelector from "./StoreCountrySelector";
 import ListingPhotoEditLink from "./ListingQuickEditLinks";
 import { NetworkIdentityPicker } from "./network/NetworkProvider";
@@ -138,16 +138,6 @@ export default function Header({ showQuickNavigation = true }) {
       window.clearInterval(timer);
     };
   }, [isAuthenticated]);
-
-  useEffect(() => {
-    const warmRoutes = () => prefetchNavigationChunks(["/listings", "/shop", "/community"]);
-    if ("requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(warmRoutes, { timeout: 2500 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(warmRoutes, 1200);
-    return () => window.clearTimeout(id);
-  }, []);
 
   // Lock background scroll while the mobile menu is open.
   useEffect(() => {

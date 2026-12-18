@@ -6,7 +6,7 @@ const MEDIA_CACHE = `${CACHE_PREFIX}media-${CACHE_VERSION}`;
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
-  "/connect767-favicon.png",
+  "/uploads/connect767-mark.png",
   "/favicon.svg",
 ];
 const MAX_ASSET_ENTRIES = 80;

@@ -30,13 +30,16 @@ export function clearInvalidSession(status, payload, token = getStoredToken()) {
 const RETRYABLE_STATUS = new Set([408, 425, 429, 502, 503, 504]);
 
 async function performRequest(url, options, token, designGuestToken) {
-  const isFormData = options.body instanceof FormData;
-  const headers = {
-    ...(isFormData ? {} : { "Content-Type": "application/json" }),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(designGuestToken ? { "X-C767-Guest-Token": designGuestToken } : {}),
-    ...options.headers,
-  };
+  const headers = new Headers(options.headers);
+  if (options.body != null && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (designGuestToken && !headers.has("X-C767-Guest-Token")) {
+    headers.set("X-C767-Guest-Token", designGuestToken);
+  }
 
   const timeoutMs = Number(options.timeoutMs) || (String(options.method || "GET").toUpperCase() === "GET" ? 15000 : 30000);
   const controller = new AbortController();

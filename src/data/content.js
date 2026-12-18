@@ -80,6 +80,8 @@ export const steps = [
 
 export const partners = ["Printful", "USPS", "UPS", "FedEx", "Amazon", "Meta", "Pinterest", "Stripe"];
 
-export const heroImage = "/uploads/hero.webp";
+export const heroImage = "/uploads/hero-desktop.webp";
+export const heroMobileImage = "/uploads/hero-mobile.webp";
+export const heroMobileMedia = "(max-width: 639px)";
 
 export const uniformImage = "/uploads/uniform-studio-green-white-ai-emboss-v2.png";
