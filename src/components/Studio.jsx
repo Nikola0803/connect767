@@ -17,7 +17,7 @@ export default function Studio() {
           <div className="lg:col-span-6 order-2 lg:order-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-background-50/10 border border-background-50/20 text-background-50 text-xs font-medium mb-6">
               <i className="ri-t-shirt-line" />
-              3D Uniform Studio
+              Custom Uniform Studio
             </div>
             <h2 className="font-heading text-3xl md:text-5xl font-light leading-tight mb-6">
               Design Your <span className="italic text-accent-400">Team Kit.</span>

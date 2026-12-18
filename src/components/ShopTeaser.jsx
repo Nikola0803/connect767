@@ -86,7 +86,7 @@ export default function ShopTeaser() {
                 Custom team uniforms
               </h3>
               <p className="max-w-xl font-label text-base leading-7 text-foreground-600">
-                Design jerseys and full kits in the 3D Uniform Studio with your team colors,
+                Design jerseys and full kits in the Custom Uniform Studio with your team colors,
                 logos, player names and numbers.
               </p>
             </div>

@@ -60,7 +60,7 @@ const navItems = [
   { label: "Directory", href: "/listings" },
   { label: "Shop", href: "/shop" },
   { label: "Community", href: "/community" },
-  { label: "Uniform Studio", href: "/uniforms", opensNewWindow: true },
+  { label: "Custom Uniform Studio", href: "/uniforms", opensNewWindow: true },
   { label: "Blog", href: "/blog" },
 ];
 
