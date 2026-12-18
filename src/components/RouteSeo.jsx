@@ -9,7 +9,7 @@ const PRIMARY_NAVIGATION = [
   ["Directory", "/listings"],
   ["Shop", "/shop"],
   ["Community Feed", "/community"],
-  ["Custom Uniforms", "/uniforms"],
+  ["Custom Uniform Studio", "/uniforms"],
   ["Blog", "/blog"],
 ];
 const PRIVATE_ROUTE_META = {

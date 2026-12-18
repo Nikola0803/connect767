@@ -36,7 +36,7 @@ const services = [
   {
     icon: "ri-links-line",
     title: "Strategic Alliances",
-    text: "Build long-term collaborations focused on shared goals and growth — the same principle behind everything on Connect767, from directory listings to the Uniform Studio.",
+    text: "Build long-term collaborations focused on shared goals and growth — the same principle behind everything on Connect767, from directory listings to the Custom Uniform Studio.",
   },
 ];
 

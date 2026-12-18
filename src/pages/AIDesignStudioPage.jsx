@@ -200,7 +200,7 @@ export default function AIDesignStudioPage() {
       }));
       navigate(`/uniforms?sport=${sport}&mode=scratch&step=artwork&aiDesign=1`);
     } catch {
-      setError("This image is too large to transfer automatically. Download it, then upload it in the Uniform Studio.");
+      setError("This image is too large to transfer automatically. Download it, then upload it in the Custom Uniform Studio.");
     }
   };
 
@@ -313,7 +313,7 @@ export default function AIDesignStudioPage() {
                   <Card selected={generationMode === "artwork"} onClick={() => setGenerationMode("artwork")}>
                     <i className="ri-image-edit-line text-xl text-primary-600" />
                     <p className="font-label font-semibold text-sm text-foreground-950 mt-2">Transparent print artwork</p>
-                    <p className="text-[11px] text-foreground-500 mt-1 font-label">Isolated artwork ready to place in Uniform Studio.</p>
+                    <p className="text-[11px] text-foreground-500 mt-1 font-label">Isolated artwork ready to place in the Custom Uniform Studio.</p>
                   </Card>
                 </div>
               </div>
@@ -486,7 +486,7 @@ export default function AIDesignStudioPage() {
               </button>
               {result.mode === "artwork" ? (
                 <button type="button" onClick={openInUniformStudio} className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-primary-500 text-white text-sm font-semibold hover:bg-primary-600 transition-colors cursor-pointer">
-                  <i className="ri-shirt-line" /> Use in Uniform Studio
+                  <i className="ri-shirt-line" /> Use in Custom Uniform Studio
                 </button>
               ) : (
                 <Link to={`/uniforms?sport=${sport}`} className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-primary-500 text-white text-sm font-semibold hover:bg-primary-600 transition-colors cursor-pointer">

@@ -52,7 +52,7 @@ const primaryNavigation = [
   ["Directory", "/listings"],
   ["Shop", "/shop"],
   ["Community Feed", "/community"],
-  ["Custom Uniforms", "/uniforms"],
+  ["Custom Uniform Studio", "/uniforms"],
   ["Blog", "/blog"],
 ];
 
