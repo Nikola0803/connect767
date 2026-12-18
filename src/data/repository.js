@@ -638,12 +638,12 @@ export async function getHomeCategories() {
 
 // ---------- Blog (WordPress `post`) ----------
 
-export async function getBlogPosts() {
+export async function getBlogPosts({ limit } = {}) {
   if (isLiveApi) {
-    const wp = await wpClient.get("/posts", { per_page: 100, _embed: 1 });
+    const wp = await wpClient.get("/posts", { per_page: limit ?? 100, _embed: 1 });
     return wp.map(mapWpPost);
   }
-  return localBlogPosts;
+  return limit == null ? localBlogPosts : localBlogPosts.slice(0, limit);
 }
 
 function normalizeRelatedTitle(value) {

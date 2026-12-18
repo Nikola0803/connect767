@@ -33,10 +33,6 @@ function prefetchRouteChunk(href) {
   return pending;
 }
 
-export function prefetchNavigationChunks(routes) {
-  routes.forEach(prefetchRouteChunk);
-}
-
 export function prefetchNavigation(href) {
   const route = normalizedRoute(href);
   prefetchRouteChunk(route);

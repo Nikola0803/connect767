@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { heroImage, heroMobileImage, heroMobileMedia } from "../src/data/content.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
 import {
   LISTING_SOCIAL_FIELDS,
@@ -27,6 +28,19 @@ const retryableFetchErrors = new Set([
   "TimeoutError", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT",
   "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
 ]);
+
+// The generated home document can also serve as the client router fallback.
+// Check the actual path so deeper routes never preload the homepage photo.
+const homeHeroPreload = `    <script>
+      if (location.pathname === "/") {
+        const preload = document.createElement("link");
+        preload.rel = "preload";
+        preload.as = "image";
+        preload.fetchPriority = "high";
+        preload.href = matchMedia(${JSON.stringify(heroMobileMedia)}).matches ? ${JSON.stringify(heroMobileImage)} : ${JSON.stringify(heroImage)};
+        document.head.appendChild(preload);
+      }
+    </script>\n`;
 const privateRoutes = [
   "/auth/login", "/auth/register", "/auth/register/buyer", "/auth/register/member",
   "/auth/forgot-password", "/auth/reset-password",
@@ -172,6 +186,8 @@ function render(html, route, meta, { index = true } = {}) {
   const metaDescription = escapeHtml(meta.description);
   const robots = index ? "index, follow, max-image-preview:large" : "noindex, nofollow";
   const rendered = html
+    .replace(/<meta name="viewport"[^>]*>/, (viewport) =>
+      route === "/" ? `${viewport}\n${homeHeroPreload}` : viewport)
     .replace(/<title>.*?<\/title>/, () => `<title>${title}</title>`)
     .replace(/<meta name="description" content="[^"]*"\s*\/>/, () => `<meta name="description" content="${metaDescription}" />`)
     .replace("</head>", () =>

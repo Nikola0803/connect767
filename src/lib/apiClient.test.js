@@ -74,17 +74,18 @@ describe("wpClient/customClient request building", () => {
     await customClient.get("/vendor-products/mine");
 
     const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers.Authorization).toBe("Bearer my-token");
+    expect(options.headers.get("Authorization")).toBe("Bearer my-token");
   });
 
-  it("omits the Authorization header when no token is stored", async () => {
+  it("sends a public catalogue GET without headers that require a CORS preflight", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
 
     await customClient.get("/shop/products");
 
     const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers.Authorization).toBeUndefined();
+    expect([...options.headers]).toEqual([]);
+    expect(options.body).toBeUndefined();
   });
 
   it("never sets Content-Type for a FormData body, letting the browser set the multipart boundary", async () => {
@@ -96,7 +97,8 @@ describe("wpClient/customClient request building", () => {
     await customClient.post("/vendor-products", form);
 
     const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers["Content-Type"]).toBeUndefined();
+    expect(options.headers.has("Content-Type")).toBe(false);
+    expect(options.body).toBe(form);
   });
 
   it("sets Content-Type: application/json for a plain object body", async () => {
@@ -106,8 +108,20 @@ describe("wpClient/customClient request building", () => {
     await customClient.post("/uniform-quotes", { name: "test" });
 
     const [, options] = fetchMock.mock.calls[0];
-    expect(options.headers["Content-Type"]).toBe("application/json");
+    expect(options.headers.get("Content-Type")).toBe("application/json");
     expect(options.body).toBe(JSON.stringify({ name: "test" }));
+  });
+
+  it("preserves caller-supplied headers without adding a second value for the same name", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await customClient.post("/uniform-quotes", { name: "test" }, {
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+
+    const [, options] = fetchMock.mock.calls[0];
+    expect(options.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
   });
 
   it("throws an ApiError with the server's message on a non-ok response", async () => {

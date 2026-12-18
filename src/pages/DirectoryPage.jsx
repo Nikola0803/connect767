@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import DirectoryListingCard from "../components/DirectoryListingCard";
 import { NetworkIdentityPicker } from "../components/network/NetworkProvider";
@@ -8,7 +8,7 @@ import { getListings, getDirectoryCategories } from "../data/repository";
 import { tierOptions, priceOptions, directorySortOptions, experienceRangeOptions, matchesExperienceRange } from "../data/directory";
 import { EDUCATION_CHOICES } from "../data/profileChoices";
 import { findCategory } from "../data/industries";
-import { listingMatchesBookingAvailability, listingMatchesSearch } from "../lib/listingSearch";
+import { createListingSearchMatcher, listingMatchesBookingAvailability } from "../lib/listingSearch";
 import { sortDirectoryListings } from "../lib/listingSorting";
 import { DIRECTORY_FRESH_MS, LISTING_PUBLISHED } from "../lib/requestCache";
 
@@ -54,6 +54,7 @@ function useDirectoryRefresh() {
 export default function DirectoryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get("q") || "");
+  const deferredSearch = useDeferredValue(search);
   const [category, setCategory] = useState(normalizeCategory(searchParams.get("category") || "all"));
   const [industry, setIndustry] = useState("all");
   const [tier, setTier] = useState(searchParams.get("tier") || "all");
@@ -191,8 +192,8 @@ export default function DirectoryPage() {
 
   const filtered = useMemo(() => {
     if (!directoryListings) return [];
-    let list = directoryListings.filter((l) => {
-      const matchesSearch = listingMatchesSearch(l, search);
+    const matchesSearch = createListingSearchMatcher(deferredSearch);
+    const list = directoryListings.filter((l) => {
       const matchesCategory = category === "all" || l.categorySlug === category;
       const matchesIndustry = industry === "all" || l.industrySlug === industry;
       const matchesTier =
@@ -207,11 +208,11 @@ export default function DirectoryPage() {
         || (storefrontFilter === "products" && l.hasStorefrontProducts)
         || (storefrontFilter === "pickup" && fulfillmentOptions.includes("pickup"))
         || (storefrontFilter === "shipping" && fulfillmentOptions.some((option) => option !== "pickup"));
-      return matchesSearch && matchesCategory && matchesIndustry && matchesTier && matchesPrice && matchesEducation && matchesExperience && matchesBooking && matchesStorefront;
+      return matchesCategory && matchesIndustry && matchesTier && matchesPrice && matchesEducation && matchesExperience && matchesBooking && matchesStorefront && matchesSearch(l);
     });
 
     return sortDirectoryListings(list, sort);
-  }, [directoryListings, search, category, industry, tier, priceTier, educationFilter, experienceRange, bookingOnly, storefrontFilter, sort]);
+  }, [directoryListings, deferredSearch, category, industry, tier, priceTier, educationFilter, experienceRange, bookingOnly, storefrontFilter, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
