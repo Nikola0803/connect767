@@ -83,11 +83,11 @@ export default function ShopTeaser() {
                 </p>
               </div>
               <h3 className="mb-4 font-heading text-2xl font-medium leading-tight text-foreground-950">
-                Find something distinctive—or build something entirely your own.
+                Custom team uniforms
               </h3>
               <p className="max-w-xl font-label text-base leading-7 text-foreground-600">
-                Browse products from Dominican makers and businesses, or open the 3D Uniform
-                Studio to create a complete team kit with personalized player details.
+                Design jerseys and full kits in the 3D Uniform Studio with your team colors,
+                logos, player names and numbers.
               </p>
             </div>
 
@@ -107,7 +107,7 @@ export default function ShopTeaser() {
                 className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-primary-200 bg-background-50 px-6 py-3 text-sm font-semibold text-primary-800 transition-all hover:-translate-y-0.5 hover:border-primary-400 hover:bg-primary-50 hover:shadow-sm"
               >
                 <i className="ri-t-shirt-air-line shrink-0" aria-hidden="true" />
-                Open 3D Uniform Studio
+                Design custom team uniforms
               </span>
             </div>
 

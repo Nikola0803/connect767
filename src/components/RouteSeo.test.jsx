@@ -59,7 +59,7 @@ describe("RouteSeo", () => {
     shop.unmount();
 
     renderRoute("/uniforms");
-    await waitFor(() => expect(document.title).toBe("3D Custom Uniform Studio | Connect767"));
+    await waitFor(() => expect(document.title).toBe("Custom Team Uniforms | Connect767"));
     expect(description()).not.toBe(shopDescription);
     expect(canonical()).toBe("https://connect767.com/uniforms");
   });
