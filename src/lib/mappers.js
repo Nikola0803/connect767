@@ -421,6 +421,7 @@ export function mapListingCpt(wp) {
     wp.fieldOfStudy ||
     ""
   ).trim();
+  const coverPhoto = featuredImage(wp);
   const publicProfile = {
     title,
     slug: wp.slug,
@@ -471,7 +472,7 @@ export function mapListingCpt(wp) {
     media: {
       logo: acf.logo || "",
       fallbackImage: acf.fallback_image || "",
-      featuredImage: featuredImage(wp),
+      featuredImage: coverPhoto,
     },
   };
 
@@ -534,8 +535,8 @@ export function mapListingCpt(wp) {
     // over the gallery here: the old order put gallery first, so the moment a
     // listing had any gallery image the owner's chosen cover was silently
     // discarded everywhere — cards, profile hero, and the edit form's prefill.
-    coverPhoto: featuredImage(wp),
-    image: featuredImage(wp) || acf.gallery?.[0]?.url || acf.fallback_image || "",
+    coverPhoto,
+    image: coverPhoto || acf.gallery?.[0]?.url || acf.fallback_image || "",
     coverPhotoSrcSet: wp.featured_image?.srcset || "",
     coverPhotoSizes: wp.featured_image?.sizes || "",
     coverPhotoWidth: Number(wp.featured_image?.width) || 0,
@@ -565,10 +566,10 @@ export function mapListingCpt(wp) {
     // The first CMS implementation forced every saved value to `cover`, so
     // that legacy value cannot reliably mean an owner explicitly chose a
     // crop. Treat it as Smart. New explicit crops are stored as
-    // `manual-cover`, while contain remains an explicit full-image choice.
+    // `manual-cover`. Never carry a removed cover's crop onto a gallery fallback.
     coverFit:
       acf.cover_fit === "manual-cover"
-        ? "cover"
+        ? (coverPhoto ? "cover" : "contain")
         : acf.cover_fit === "contain"
           ? "contain"
           : "smart",

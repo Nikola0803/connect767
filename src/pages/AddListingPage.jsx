@@ -514,7 +514,7 @@ function buildPreviewData(form) {
     logoZoom: form.logoZoom || 1,
     coverPosition: form.coverPosition || "center",
     coverZoom: form.coverZoom || 1,
-    coverFit: form.coverFit || "smart",
+    coverFit: !form.photoPreview && form.coverFit === "cover" ? "contain" : form.coverFit || "smart",
     bookingEnabled: form.bookingEnabled,
     bookingType: form.bookingType,
     bookingPriceCents: freeMeeting ? 0 : Math.max(0, Math.round((Number(form.bookingPrice) || 0) * 100)),
@@ -2722,14 +2722,13 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                         ) : <PositionPicker
                           src={form.photoPreview}
                           shape="cover"
+                          title={form.businessName}
                           position={form.coverPosition}
                           zoom={form.coverZoom}
                           fit={form.coverFit}
-                          onPositionChange={(value) =>
-                            setForm((f) => ({ ...f, coverPosition: value }))
+                          onCropChange={(coverFit, { position, zoom }) =>
+                            setForm((f) => ({ ...f, coverFit, coverPosition: position, coverZoom: zoom }))
                           }
-                          onZoomChange={(value) => setForm((f) => ({ ...f, coverZoom: value }))}
-                          onFitChange={(value) => setForm((f) => ({ ...f, coverFit: value }))}
                         />}
                         <div className="mt-3 flex flex-wrap items-center gap-2">
                           <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-700 transition-colors hover:border-primary-400 hover:text-primary-800">

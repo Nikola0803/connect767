@@ -5,9 +5,7 @@ import { getStoredToken } from "../lib/apiClient";
 /**
  * "Save"/heart button on a listing profile (ListingProfile.jsx) — same
  * localStorage-persisted pattern as useCart.jsx, so a save survives a page
- * refresh instead of disappearing the moment you navigate away. There's no
- * backend concept of a saved listing (it's guest-friendly, no login
- * required), so this is entirely client-side, keyed by slug.
+ * refresh. Signed-in users also sync a compact snapshot keyed by slug.
  */
 const SavedListingsContext = createContext(null);
 const STORAGE_KEY = "c767_saved_listings";
@@ -41,7 +39,14 @@ export function SavedListingsProvider({ children }) {
         setItems((localItems) => {
           const merged = [...(state?.savedListings || [])];
           localItems.forEach((item) => {
-            if (!merged.some((candidate) => candidate.slug === item.slug)) merged.push(item);
+            const index = merged.findIndex((candidate) => candidate.slug === item.slug);
+            if (index < 0) merged.push(item);
+            // Account snapshots omit crop metadata. Only restore a local
+            // manual crop when it still belongs to this exact cover.
+            else if (item.coverFit === "cover" && !merged[index].coverFit && merged[index].image === item.image) {
+              const { coverFit, coverZoom, coverPosition } = item;
+              merged[index] = { ...merged[index], coverFit, coverZoom, coverPosition };
+            }
           });
           itemsRef.current = merged;
           return merged;
@@ -92,6 +97,11 @@ export function SavedListingsProvider({ children }) {
               title: listing.title,
               category: listing.category,
               image: listing.image || listing.gallery?.[0]?.src || "",
+              ...(listing.coverFit === "cover" && {
+                coverFit: listing.coverFit,
+                coverPosition: listing.coverPosition,
+                coverZoom: listing.coverZoom,
+              }),
             },
           ]
     );

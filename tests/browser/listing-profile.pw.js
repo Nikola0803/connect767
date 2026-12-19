@@ -1,6 +1,6 @@
 import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
-test("directory previews show the whole image without changing the profile crop", async ({ page }) => {
+test("Full image keeps the whole cover visible even after a previous crop", async ({ page }) => {
   const url = `${mockCmsUrl}/wide-cover.svg`;
   await page.route(url, (route) => route.fulfill({
     contentType: "image/svg+xml",
@@ -13,7 +13,7 @@ test("directory previews show the whole image without changing the profile crop"
       slug: "wide-logo",
       title: { rendered: "Wide Logo" },
       featured_image: { url },
-      acf: { category_slug: "it-support", verified: true, years_experience: "20", price_tier: "$$", cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25 },
+      acf: { category_slug: "it-support", verified: true, years_experience: "20", price_tier: "$$", cover_fit: "contain", cover_position: "70% 25%", cover_zoom: 1.25 },
     }],
   });
   await openRoute(page, `${mockCmsUrl}/listings`);
@@ -68,13 +68,63 @@ test("directory previews show the whole image without changing the profile crop"
     expect(Math.abs(left.y - right.y)).toBeLessThan(2);
   }
 
-  // The profile still uses the owner's position and zoom, independently of the card.
   await page.getByRole("link", { name: "View profile for Wide Logo" }).click();
   const profile = page.locator("#listing-gallery section img");
   await expect(profile).toHaveAttribute("src", url);
-  await expect(profile).toHaveCSS("object-fit", "cover");
-  await expect(profile).toHaveCSS("object-position", "70% 25%");
-  await expect.poll(() => profile.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBe(1.25);
+  await expect(profile).toHaveCSS("object-fit", "contain");
+  await expect(profile).toHaveCSS("transform", "none");
+});
+
+test("Reposition retains the same 4:3 crop on the directory, profile and saved listing", async ({ page }) => {
+  const url = `${mockCmsUrl}/manual-cover.svg`;
+  await page.route(url, (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%"/></svg>',
+  }));
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 213, slug: "studio", title: { rendered: "Island Studio" }, featured_image: { url },
+      acf: {
+        cover_fit: "manual-cover", cover_position: "70% 25%", cover_zoom: 1.25,
+        gallery: [{ url: "https://example.test/other-photo.jpg", alt: "Other photo" }],
+      },
+    }],
+  });
+  async function expectCrop(image) {
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveJSProperty("naturalWidth", 1600);
+    await expect(image).toHaveCSS("object-fit", "cover");
+    await expect(image).toHaveCSS("object-position", "70% 25%");
+    await expect(image.locator("..").locator(".listing-cover-edges")).toHaveCount(0);
+    const { width, height, scale, origin } = await image.evaluate((img) => ({
+      width: img.clientWidth, height: img.clientHeight,
+      scale: new DOMMatrix(getComputedStyle(img).transform).a,
+      origin: img.style.transformOrigin,
+    }));
+    expect(Math.abs(height - width * 0.75)).toBeLessThanOrEqual(1);
+    expect(scale).toBe(1.25);
+    // Firefox includes the default z offset in the serialized 2D origin.
+    expect(origin).toMatch(/^70% 25%(?: 0px)?$/);
+  }
+
+  await openRoute(page, `${mockCmsUrl}/listings`, "Island Studio");
+  const card = page.getByRole("img", { name: /Island Studio/ });
+  await expectCrop(card);
+  await page.getByRole("button", { name: "List view" }).click();
+  await expectCrop(card);
+  await page.getByRole("link", { name: "View profile for Island Studio" }).click();
+  const hero = page.locator("#listing-gallery section img");
+  await expectCrop(hero);
+  await page.getByRole("button", { name: "Next image" }).click();
+  await expect(hero).toHaveAttribute("alt", "Other photo");
+  await expect(hero).toHaveCSS("object-fit", "contain");
+  await expect(hero).toHaveCSS("transform", "none");
+
+  const actions = page.getByRole("group", { name: "Profile actions" });
+  await actions.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(actions.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  const saved = await openRoute(page, `${mockCmsUrl}/saved`, "Your saved listings");
+  await expectCrop(saved.getByRole("img", { name: "Island Studio" }));
 });
 
 test("the verified listing name and featured profile actions share a row", async ({ page }) => {
