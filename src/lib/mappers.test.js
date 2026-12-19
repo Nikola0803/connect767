@@ -643,8 +643,17 @@ describe("mapListingCpt", () => {
       mapListingCpt({ id: 4, slug: "legacy-crop", title: "Legacy crop", acf: { cover_fit: "cover" } }).coverFit,
     ).toBe("smart");
     expect(
-      mapListingCpt({ id: 5, slug: "cropped", title: "Cropped", acf: { cover_fit: "manual-cover" } }).coverFit,
+      mapListingCpt({ id: 5, slug: "cropped", title: "Cropped", featured_image: { url: "/cover.jpg" }, acf: { cover_fit: "manual-cover" } }).coverFit,
     ).toBe("cover");
+  });
+
+  it("does not apply the crop of a removed cover to its gallery fallback", () => {
+    const listing = mapListingDetail({
+      id: 6, slug: "gallery", title: "Gallery",
+      acf: { cover_fit: "manual-cover", cover_zoom: 2, gallery: [{ url: "/gallery.jpg" }] },
+    });
+    expect(listing.image).toBe("/gallery.jpg");
+    expect(listing.coverFit).toBe("contain");
   });
 
   it("indexes nested profile text, media attributes, and visible boolean attributes", () => {

@@ -5,6 +5,7 @@ import TierBadge from "./ui/TierBadge";
 import { geocodeLocation, staticMapUrl, embedMapUrl, MAPBOX_TOKEN } from "../lib/mapbox";
 import { useSavedListings } from "../hooks/useSavedListings";
 import {
+  DIRECTORY_COVER_FRAME,
   imageCropStyle,
   normalizeImageFit,
   resolveSmartImageFit,
@@ -138,6 +139,7 @@ export default function ListingProfile({ data, isPreview = false }) {
   const regularHours = parsedHours.filter(({ day }) => !/^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
   const weekendHours = parsedHours.filter(({ day }) => /^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
   const requestedCoverFit = normalizeImageFit(data.coverFit, "smart");
+  const manualCover = activeImage === 0 && requestedCoverFit === "cover" && Boolean(gallery[0]?.src);
   const resolvedCoverFit = resolveSmartImageFit(requestedCoverFit, coverNaturalRatio);
   const coverUsesContain = resolvedCoverFit === "contain";
 
@@ -167,6 +169,9 @@ export default function ListingProfile({ data, isPreview = false }) {
       title: data.title,
       category: data.category,
       image: gallery[0]?.src || "",
+      coverFit: data.coverFit,
+      coverPosition: data.coverPosition,
+      coverZoom: data.coverZoom,
     });
   };
 
@@ -250,11 +255,11 @@ export default function ListingProfile({ data, isPreview = false }) {
         <div className="max-w-7xl mx-auto lg:grid lg:grid-cols-3 lg:items-start lg:gap-x-8">
           <div id="listing-gallery" className="max-w-5xl scroll-mt-28 lg:col-span-2 lg:col-start-1 lg:row-start-1">
             <section className="relative w-full overflow-hidden rounded-[1.75rem] border border-background-200/80 bg-background-100 shadow-[0_24px_70px_rgba(29,42,35,0.12)]">
-            <div className="relative aspect-[16/9] w-full">
+            <div className={`relative w-full ${manualCover ? DIRECTORY_COVER_FRAME : "aspect-[16/9]"}`}>
               {gallery[activeImage]?.src ? (
                 <img
                   alt={gallery[activeImage]?.alt}
-                  className={`h-full w-full ${activeImage === 0 ? `listing-profile-cover-media ${coverUsesContain ? "object-contain bg-background-100" : "object-cover"}` : "object-contain bg-background-100"}`}
+                  className={`h-full w-full ${manualCover ? "listing-cover-media absolute inset-0" : ""} ${activeImage === 0 ? "listing-profile-cover-media" : ""} ${activeImage !== 0 || coverUsesContain ? "object-contain bg-background-100" : "object-cover"}`}
                   src={gallery[activeImage]?.src}
                   style={
                     activeImage === 0

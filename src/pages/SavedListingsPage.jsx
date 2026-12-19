@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useSavedListings } from "../hooks/useSavedListings";
 import Button from "../components/ui/Button";
 import ListingCardCover from "../components/ui/ListingCardCover";
+import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 
 /**
  * Where the heart/"Save" button on a listing profile (ListingProfile.jsx)
@@ -52,7 +53,7 @@ export default function SavedListingsPage() {
                   to={`/listings/${item.slug}`}
                   className="group bg-background-50 rounded-2xl border border-background-200/70 overflow-hidden hover:border-primary-300 transition-colors flex flex-col cursor-pointer"
                 >
-                  <div className="relative w-full h-40 bg-background-100 overflow-hidden">
+                  <div className={`relative w-full bg-background-100 overflow-hidden ${item.coverFit === "cover" ? DIRECTORY_COVER_FRAME : "h-40"}`}>
                     <ListingCardCover listing={item} withBackdrop />
                   </div>
                   <div className="p-4">

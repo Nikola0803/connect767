@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DIRECTORY_COVER_RATIO } from "../../lib/imagePosition";
+import { DIRECTORY_COVER_RATIO, imageCropStyle } from "../../lib/imagePosition";
 import DefaultListingCover from "./DefaultListingCover";
 
 export function ListingCoverBackdrop({ src, srcSet, sizes }) {
@@ -31,7 +31,11 @@ function CardPhoto({ src, listing, alt, sizes, withBackdrop }) {
   const [edges, setEdges] = useState(null);
   if (failed) return <DefaultListingCover title={listing.title} compact />;
 
-  // Keep the whole upload visible on cards. Cropping and zoom belong to the profile.
+  // Only Reposition opts into the owner's crop. Smart and Full image retain
+  // the complete photo, even if the owner previously tried a zoom.
+  const crop = listing.coverFit === "cover"
+    ? imageCropStyle(listing.coverPosition, listing.coverZoom)
+    : undefined;
   const srcSet = useOriginal ? undefined : listing.coverPhotoSrcSet || undefined;
   function checkRendition({ currentTarget: photo }) {
     const { naturalWidth, naturalHeight } = photo;
@@ -59,8 +63,8 @@ function CardPhoto({ src, listing, alt, sizes, withBackdrop }) {
 
   return (
     <>
-      {withBackdrop && <ListingCoverBackdrop src={src} srcSet={srcSet} sizes={sizes} />}
-      {!withBackdrop && edges && (
+      {!crop && withBackdrop && <ListingCoverBackdrop src={src} srcSet={srcSet} sizes={sizes} />}
+      {!crop && !withBackdrop && edges && (
         <div
           aria-hidden="true"
           className="listing-cover-edges"
@@ -76,7 +80,8 @@ function CardPhoto({ src, listing, alt, sizes, withBackdrop }) {
         decoding="async"
         alt={alt}
         title={alt}
-        className="listing-cover-media absolute inset-0 w-full object-contain object-center"
+        className={`listing-cover-media absolute inset-0 w-full ${crop ? "object-cover" : "object-contain object-center"}`}
+        style={crop}
         src={src}
         srcSet={srcSet}
         sizes={sizes}

@@ -243,9 +243,9 @@ describe("directory card details", () => {
   it.each([
     ["grid", "smart", 1600, 1200],
     ["grid", "contain", 1672, 941],
-    ["grid", "cover", 900, 1200],
+    ["grid", "contain", 900, 1200],
     ["list", "smart", 900, 1200],
-    ["list", "cover", 1600, 900],
+    ["list", "contain", 1600, 900],
     ["list", undefined, undefined, undefined],
   ])("centers one complete photo in the %s preview with %s fit", (view, fit, width, height) => {
     const photo = {
@@ -261,6 +261,29 @@ describe("directory card details", () => {
     expect(cover).not.toHaveClass("object-cover");
     expect(cover.style.transform).toBe("");
     expect(cover.closest("article").querySelector(".bg-gradient-to-t")).toBeNull();
+  });
+
+  it.each(["grid", "list"])("applies only the saved Reposition crop to the %s card", (view) => {
+    const photo = {
+      ...listing, coverFit: "cover", coverPosition: "75% 20%", coverZoom: 1.5,
+      coverPhotoWidth: 1600, coverPhotoHeight: 900, coverPhotoSrcSet: "/thumbnail.jpg 400w",
+    };
+    const { rerender } = render(<DirectoryListingCard listing={photo} view={view} />, { wrapper: MemoryRouter });
+    const cover = screen.getByRole("img", { name: /Island Bookkeeper/ });
+    Object.defineProperties(cover, {
+      naturalWidth: { value: 400 }, naturalHeight: { value: 225 },
+    });
+    fireEvent.load(cover);
+    expect(cover.parentElement).toHaveClass("aspect-[4/3]", "overflow-hidden");
+    expect(cover).toHaveClass("listing-cover-media", "object-cover");
+    expect(cover).toHaveAttribute("srcset", photo.coverPhotoSrcSet);
+    expect(cover).toHaveStyle({ objectPosition: "75% 20%", transform: "scale(1.5)", transformOrigin: "75% 20%" });
+    expect(cover.parentElement.querySelector(".listing-cover-edges")).toBeNull();
+
+    rerender(<DirectoryListingCard listing={{ ...photo, coverFit: "smart" }} view={view} />);
+    expect(cover).toHaveClass("object-contain", "object-center");
+    expect(cover.style.transform).toBe("");
+    expect(cover.parentElement.querySelector(".listing-cover-edges")).toHaveAttribute("data-axis", "y");
   });
 
   it.each([

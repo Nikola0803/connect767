@@ -119,6 +119,48 @@ img, video, canvas {
   height: 100%;
 }
 
+html:has(.cover-dialog[open]) {
+  overflow: hidden;
+}
+
+.cover-dialog {
+  width: min(54rem, 100% - 1.5rem);
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cover-dialog::backdrop {
+  background: rgb(9 24 19 / 55%);
+  backdrop-filter: blur(4px);
+}
+
+@media (max-height: 640px), (min-width: 520px) and (max-width: 767px) {
+  .cover-crop {
+    max-width: max(16rem, 60dvh);
+    margin-inline: auto;
+  }
+}
+
+.cover-crop:not(:active):not(:focus-visible) .crop-guides {
+  display: none;
+}
+
+.crop-guides::before, .crop-guides::after {
+  content: "";
+  position: absolute;
+  inset: -105% -1px;
+  border-inline: inherit;
+}
+
+.crop-guides::after {
+  inset: -1px -105%;
+  border-inline: 0;
+  border-block: inherit;
+}
+
 /* Mirror a narrow strip of each edge into the empty space. Clip the blur
    to the gutters so even transparent artwork stays sharp and unobscured. */
 .listing-cover-edges {

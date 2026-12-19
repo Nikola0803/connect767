@@ -63,6 +63,13 @@ export default defineConfig(({ mode }) => ({
             { name: 'app-shell', tags: ['$initial'] },
             { name: 'ui', test: /[\\/](Button|FormField|DemoModeNotice|States|useAsync|TierBadge|DefaultListingCover)\.jsx?$/ },
             { name: 'account', test: /((Auth|ForgotPassword|ResetPassword)Page|AuthLayout)\.jsx/ },
+            // Compress shared listing controls together without pulling their
+            // dependencies (including the standalone cover) into this chunk.
+            {
+              name: 'listing-ui',
+              test: /[\\/](DirectoryListingCard|ListingTierCards|ShareMenu|ProfileNetworkActions|NetworkList)\.jsx$/,
+              includeDependenciesRecursively: false,
+            },
           ],
         },
       },

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ListingCoverBackdrop } from "./ListingCardCover";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Button from "./Button";
+import ListingCardCover, { ListingCoverBackdrop } from "./ListingCardCover";
+import useCoverGestures from "../../hooks/useCoverGestures";
 import {
   DIRECTORY_COVER_FRAME,
   DIRECTORY_COVER_RATIO,
   ZOOM_MIN,
   ZOOM_MAX,
+  clampZoom,
   positionToPercent,
   formatPosition,
   imageCropStyle,
@@ -12,28 +15,183 @@ import {
   coverDragTravel,
 } from "../../lib/imagePosition";
 
-/**
- * Drag-to-reposition editor for the logo and cover photo.
- *
- * Replaces a 3x3 grid of arrow buttons. Nine fixed anchors meant a face
- * slightly left of centre simply could not be centred — you picked the
- * nearest of nine and lived with it. Dragging the image inside the frame it
- * will actually be cropped to is both more precise and the interaction people
- * already know from every social profile editor.
- *
- * The preview matches the round profile photo or 4:3 directory card frame.
- */
-export default function PositionPicker({
-  position,
-  zoom,
-  onPositionChange,
-  onZoomChange,
-  label,
-  src,
-  shape = "cover", // 'cover' (4:3) | 'logo' (circle)
-  fit = "cover",
-  onFitChange,
-}) {
+const centered = { position: "50% 50%", zoom: 1 };
+const modes = [
+  ["smart", "Smart", "ri-magic-line"],
+  ["contain", "Full image", "ri-aspect-ratio-line"],
+  ["cover", "Reposition", "ri-drag-move-2-line"],
+];
+
+function ZoomButton({ zoom, onZoomChange, increase, label }) {
+  return (
+    <button
+      type="button"
+      aria-label={label || (increase ? "Zoom in" : "Zoom out")}
+      disabled={increase ? zoom >= ZOOM_MAX : zoom <= ZOOM_MIN}
+      onClick={() => onZoomChange(clampZoom(Number((zoom + (increase ? 0.1 : -0.1)).toFixed(2))))}
+      className={`grid shrink-0 place-items-center rounded-lg text-foreground-700 hover:bg-primary-50 hover:text-primary-800 disabled:opacity-35 ${label ? "size-9 border border-background-200" : "size-11 sm:size-9"}`}
+    >
+      <i className={increase ? "ri-add-line" : "ri-subtract-line"} aria-hidden="true" />
+    </button>
+  );
+}
+
+function ZoomControls({ zoom, onZoomChange, logo }) {
+  return (
+    <div className="flex items-center gap-2">
+      <ZoomButton zoom={zoom} onZoomChange={onZoomChange} label={logo && "Decrease zoom"} />
+      <input
+        type="range"
+        aria-label="Photo zoom"
+        min={ZOOM_MIN}
+        max={ZOOM_MAX}
+        step={logo ? 0.05 : 0.01}
+        value={zoom}
+        onChange={(e) => onZoomChange(Number(e.target.value))}
+        className={`min-w-0 flex-1 cursor-pointer ${logo ? "accent-primary-500" : "h-10 accent-primary-500"}`}
+      />
+      <ZoomButton zoom={zoom} onZoomChange={onZoomChange} label={logo && "Increase zoom"} increase />
+      {!logo && <span className="w-12 text-right text-sm font-semibold tabular-nums">{Math.round(zoom * 100)}%</span>}
+    </div>
+  );
+}
+
+function Guides() {
+  return <div aria-hidden="true" className="crop-guides pointer-events-none absolute inset-1/3 border border-white/70" />;
+}
+
+function CoverDialog({ src, title, naturalRatio, position, zoom, onApply, onCancel }) {
+  // Keep trial changes out of the form (including its saved drafts) until Apply.
+  const [draft, setDraft] = useState({ position, zoom: clampZoom(zoom) });
+  const dialog = useRef(null);
+  const frame = useCoverGestures({ src, naturalRatio, ...draft, onChange: setDraft });
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (el.showModal) el.showModal();
+    else el.open = true;
+    return () => el.close?.();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-label="Reposition cover photo"
+      onCancel={onCancel}
+      className="cover-dialog m-auto rounded-3xl border border-background-200 bg-background-50 text-foreground-950 shadow-2xl"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-xl font-semibold sm:text-2xl">Reposition cover photo</h2>
+          <p id="cover-help" className="mt-1 text-sm text-foreground-600">
+            Drag to move. Pinch or scroll to zoom.
+            <span className="sr-only">Use arrow keys to move and plus or minus to zoom.</span>
+          </p>
+        </div>
+        <button type="button" aria-label="Close" onClick={onCancel} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-background-100">
+          <i className="ri-close-line text-xl" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="my-4 grid items-start gap-3 md:my-6 md:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] md:gap-7">
+        <div className="min-w-0">
+          <div
+            {...frame}
+            role="group"
+            aria-label="Cover photo position"
+            aria-describedby="cover-help"
+            tabIndex={0}
+            className={`cover-crop relative ${DIRECTORY_COVER_FRAME} touch-none cursor-grab select-none overflow-hidden rounded-2xl bg-background-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 active:cursor-grabbing`}
+          >
+            <img src={src} alt="" draggable={false} className="listing-cover-media pointer-events-none absolute inset-0 w-full object-cover" style={imageCropStyle(draft.position, draft.zoom)} />
+            <Guides />
+          </div>
+          <div className="mt-2">
+            <ZoomControls zoom={draft.zoom} onZoomChange={(zoom) => setDraft({ ...draft, zoom })} />
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-background-200 bg-background-50 p-2 shadow-sm md:block">
+          <div className={`relative w-24 shrink-0 overflow-hidden rounded-xl md:w-full ${DIRECTORY_COVER_FRAME}`}>
+            <ListingCardCover
+              listing={{ title, image: src, coverFit: "cover", coverPosition: draft.position, coverZoom: draft.zoom }}
+              alt="Directory cover preview"
+            />
+          </div>
+          <div className="min-w-0 md:px-2 md:py-4">
+            <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em] text-primary-700">
+              <span className="size-1.5 rounded-full bg-accent-500" />Directory preview
+            </p>
+            <p className="mt-1 line-clamp-2 font-heading text-base font-semibold [overflow-wrap:anywhere] md:text-xl">{title || "Your listing"}</p>
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 border-t border-background-200 pt-4">
+        <button type="button" onClick={() => setDraft(centered)} className="mr-auto inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-primary-700 hover:underline">
+          <i className="ri-restart-line" aria-hidden="true" />Reset
+        </button>
+        <Button variant="ghost" className="min-h-11" onClick={onCancel}>Cancel</Button>
+        <Button className="min-h-11 min-w-20 sm:min-w-28" onClick={() => onApply(draft)}>Apply</Button>
+      </div>
+    </dialog>
+  );
+}
+
+function CoverPicker({ src, title, position, zoom, fit = "smart", onCropChange }) {
+  const [editing, setEditing] = useState(false);
+  const [ratio, setRatio] = useState(null);
+  const display = resolveSmartImageFit(fit, ratio, DIRECTORY_COVER_RATIO);
+  const contained = display === "contain";
+  const backdrop = contained && ratio && Math.abs(ratio / DIRECTORY_COVER_RATIO - 1) > 0.01;
+
+  return (
+    <>
+      <p className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-foreground-600">Directory card preview</p>
+      <div className={`relative w-full ${DIRECTORY_COVER_FRAME} touch-auto overflow-hidden rounded-2xl bg-background-100 shadow-sm`}>
+        {contained && <ListingCoverBackdrop src={src} />}
+        <img
+          src={src}
+          alt="Position preview"
+          draggable={false}
+          onLoad={({ currentTarget: img }) => setRatio(img.naturalWidth / img.naturalHeight)}
+          className={`listing-cover-media pointer-events-none absolute inset-0 w-full ${contained ? "object-contain" : "object-cover"}`}
+          style={imageCropStyle(position, zoom, display)}
+        />
+      </div>
+      <div className="mt-4 grid grid-cols-3 gap-1.5" role="group" aria-label="Cover photo display">
+        {modes.map(([mode, name, icon]) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={fit === mode}
+            aria-haspopup={mode === "cover" ? "dialog" : undefined}
+            onClick={() => mode === "cover" ? setEditing(true) : onCropChange(mode, centered)}
+            className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border border-background-200 py-2 text-xs font-semibold hover:border-primary-400 aria-pressed:border-primary-500 aria-pressed:bg-primary-50 aria-pressed:text-primary-800"
+          >
+            <i className={`${icon} text-base`} aria-hidden="true" />{name}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-foreground-500">
+        {backdrop ? "The entire photo is visible with a soft background."
+          : contained ? "The entire photo is visible."
+          : fit === "smart" ? "Smart mode fills this frame and keeps your focal point."
+          : "Choose Reposition to adjust your crop."}
+      </p>
+      {editing && (
+        <CoverDialog
+          src={src} title={title} naturalRatio={ratio}
+          position={fit === "cover" ? position : centered.position}
+          zoom={fit === "cover" ? zoom : 1}
+          onCancel={() => setEditing(false)}
+          onApply={(crop) => {
+            onCropChange("cover", crop);
+            setEditing(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function LogoPicker({ src, position, zoom = 1, onZoomChange, onPositionChange }) {
   const frameRef = useRef(null);
   const dragRef = useRef(null);
   const [dragging, setDragging] = useState(false);
@@ -113,13 +271,6 @@ export default function PositionPicker({
     };
   }, [dragging, onMove]);
 
-  const isLogo = shape === "logo";
-  const canChooseFit = !isLogo && onFitChange;
-  const effectiveFit = resolveSmartImageFit(fit, naturalRatio, DIRECTORY_COVER_RATIO);
-  const isContained = canChooseFit && effectiveFit === "contain";
-  const isSmart = canChooseFit && fit === "smart";
-  const canReposition = Boolean(src && !isContained);
-  const hasBackdrop = isContained && naturalRatio && Math.abs(naturalRatio / DIRECTORY_COVER_RATIO - 1) > 0.01;
 
   const moveWithKeys = (event) => {
     if (event.target !== event.currentTarget) return;
@@ -131,270 +282,69 @@ export default function PositionPicker({
     onPositionChange(formatPosition(pct.x + offset[0], pct.y + offset[1]));
   };
 
-  const chooseSmart = () => {
-    onFitChange("smart");
-    onPositionChange(formatPosition(50, 50));
-    onZoomChange(1);
-  };
-
-  const chooseFit = () => {
-    onFitChange("contain");
-    onPositionChange(formatPosition(50, 50));
-    onZoomChange(1);
-  };
-
-  const chooseReposition = () => {
-    if (onFitChange) onFitChange("cover");
-  };
-
-  const beginRepositionFromHandle = (event) => {
-    event.stopPropagation();
-    if (!src) return;
-    if (canChooseFit && fit !== "cover") {
-      onFitChange("cover");
-    }
-    beginDrag(event);
-  };
-
-  const changeZoom = (amount) => {
-    const nextZoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z + amount));
-    onZoomChange(Number(nextZoom.toFixed(2)));
-  };
-
-  const frameSize = isLogo
-    ? "h-32 w-32 rounded-full"
-    : `w-full ${DIRECTORY_COVER_FRAME} rounded-2xl`;
-
-  const zoomDisabled = !src || isContained;
-
-  const photoToolbar = (className) => (
-    <div
-      className={className}
-      onMouseDown={(event) => event.stopPropagation()}
-      onTouchStart={(event) => event.stopPropagation()}
-    >
-      <button
-        type="button"
-        aria-label="Reposition photo"
-        title="Drag to reposition photo"
-        onMouseDown={beginRepositionFromHandle}
-        onTouchStart={beginRepositionFromHandle}
-        onClick={chooseReposition}
-        className={`flex size-11 touch-none cursor-move items-center justify-center rounded-lg transition-colors sm:size-9 ${
-          isLogo || fit === "cover"
-            ? "bg-primary-600 text-background-50"
-            : "text-foreground-600 hover:bg-primary-50 hover:text-primary-800"
-        }`}
-      >
-        <i className="ri-drag-move-2-line text-base" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Zoom out"
-        title="Zoom out"
-        disabled={zoomDisabled || z <= ZOOM_MIN}
-        onClick={() => changeZoom(-0.1)}
-        className="flex size-11 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35 sm:size-9"
-      >
-        <i className="ri-subtract-line text-base" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Zoom in"
-        title="Zoom in"
-        disabled={zoomDisabled || z >= ZOOM_MAX}
-        onClick={() => changeZoom(0.1)}
-        className="flex size-11 items-center justify-center rounded-lg text-foreground-600 transition-colors hover:bg-primary-50 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35 sm:size-9"
-      >
-        <i className="ri-add-line text-base" aria-hidden="true" />
-      </button>
-    </div>
-  );
 
   return (
-    <div className="mt-3 rounded-2xl border border-background-200/80 bg-background-50/70 p-4 sm:p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        {(label || !isLogo) && (
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-foreground-600">
-            {label || "Directory card preview"}
-          </p>
-        )}
-        {canReposition && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-label text-foreground-400">
-            <i className="ri-drag-move-2-line" aria-hidden="true" />
-            Drag photo to reposition
-          </span>
-        )}
+    <>
+      <p className="mb-4 inline-flex items-center gap-1.5 text-xs font-label text-foreground-400">
+        <i className="ri-drag-move-2-line" aria-hidden="true" />Drag photo to reposition
+      </p>
+      <div
+        ref={frameRef}
+        role="group"
+        aria-label="Photo position. Use arrow keys to reposition."
+        tabIndex={0}
+        onKeyDown={moveWithKeys}
+        onMouseDown={beginDrag}
+        onTouchStart={beginDrag}
+        className={`relative mx-auto size-32 touch-none select-none overflow-hidden rounded-full border-2 bg-background-100 shadow-sm focus-visible:outline-2 focus-visible:outline-primary-600 ${dragging ? "border-primary-500 cursor-grabbing" : "border-background-300 cursor-grab hover:border-primary-400"}`}
+      >
+        <img
+          src={src} alt="Position preview" draggable={false}
+          onLoad={({ currentTarget: img }) => setLoadedPhoto({ src, ratio: img.naturalWidth / img.naturalHeight })}
+          className="w-full h-full pointer-events-none object-cover"
+          style={imageCropStyle(position, zoom)}
+        />
+        {dragging && <Guides />}
       </div>
-
-      <div className={`flex ${isLogo ? "justify-center" : "w-full"}`}>
-        <div
-          ref={frameRef}
-          role={canReposition ? "group" : undefined}
-          aria-label={canReposition ? "Photo position. Use arrow keys to reposition." : undefined}
-          tabIndex={canReposition ? 0 : undefined}
-          onKeyDown={canReposition ? moveWithKeys : undefined}
-          onMouseDown={canReposition ? beginDrag : undefined}
-          onTouchStart={canReposition ? beginDrag : undefined}
-          className={`relative overflow-hidden bg-background-100 border-2 flex-shrink-0 select-none shadow-sm focus-visible:outline-2 focus-visible:outline-primary-600 ${
-            frameSize
-          } ${canReposition ? "touch-none" : "touch-auto"} ${
-            src && !isContained
-              ? dragging
-                ? "border-primary-500 cursor-grabbing"
-                : "border-background-300 cursor-grab hover:border-primary-400"
-              : src
-              ? "border-background-300"
-              : "border-dashed border-background-300"
-          }`}
+      <div className="mx-auto mt-3 flex w-fit items-center gap-1 rounded-xl border border-background-200 bg-background-50 p-1 shadow-sm">
+        <button
+          type="button" aria-label="Reposition photo" title="Drag to reposition photo"
+          onMouseDown={beginDrag} onTouchStart={beginDrag}
+          className="grid size-11 touch-none cursor-move place-items-center rounded-lg bg-primary-600 text-background-50 sm:size-9"
         >
-          {src ? (
-            <>
-              {isContained && <ListingCoverBackdrop src={src} />}
-              <img
-                src={src}
-                alt="Position preview"
-                draggable={false}
-                onLoad={({ currentTarget }) => setLoadedPhoto({ src, ratio: currentTarget.naturalWidth / currentTarget.naturalHeight })}
-                className={`w-full h-full pointer-events-none ${isLogo ? "" : "listing-cover-media absolute inset-0"} ${isContained ? "object-contain" : "object-cover"}`}
-                style={imageCropStyle(position, zoom, isContained ? "contain" : "cover")}
-              />
-              {/* Only while dragging — a permanent grid would read as part of
-                  the picture rather than a tool. */}
-              {dragging && (
-                <div className="absolute inset-0 pointer-events-none">
-                  <div className="absolute left-1/3 inset-y-0 w-px bg-background-50/50" />
-                  <div className="absolute left-2/3 inset-y-0 w-px bg-background-50/50" />
-                  <div className="absolute top-1/3 inset-x-0 h-px bg-background-50/50" />
-                  <div className="absolute top-2/3 inset-x-0 h-px bg-background-50/50" />
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <i className="ri-image-line text-foreground-300 text-xl" />
-            </div>
-          )}
-        </div>
+          <i className="ri-drag-move-2-line text-base" aria-hidden="true" />
+        </button>
+        <ZoomButton zoom={z} onZoomChange={onZoomChange} />
+        <ZoomButton zoom={z} onZoomChange={onZoomChange} increase />
       </div>
-
-      {src &&
-        photoToolbar(
-          `${isLogo ? "mx-auto" : ""} mt-3 flex w-fit items-center gap-1 rounded-xl border border-background-200 bg-background-50 p-1 shadow-sm`,
-        )}
-
-      <div className="mt-4 min-w-0">
-          {canChooseFit && (
-            <div className="mb-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-foreground-500">
-                Display
-              </p>
-              <div className="grid grid-cols-3 gap-2" aria-label="Cover photo display">
-                <button
-                  type="button"
-                  onClick={chooseSmart}
-                  className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    isSmart
-                      ? "border-primary-500 bg-primary-50 text-primary-800"
-                      : "border-background-200 bg-background-50 text-foreground-500 hover:border-primary-300 hover:text-foreground-800"
-                  }`}
-                >
-                  <i className="ri-magic-line text-base" aria-hidden="true" />
-                  Smart
-                </button>
-                <button
-                  type="button"
-                  aria-label="Fit full image"
-                  onClick={chooseFit}
-                  className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    fit === "contain"
-                      ? "border-primary-500 bg-primary-50 text-primary-800"
-                      : "border-background-200 bg-background-50 text-foreground-500 hover:border-primary-300 hover:text-foreground-800"
-                  }`}
-                >
-                  <i className="ri-aspect-ratio-line text-base" aria-hidden="true" />
-                  Full image
-                </button>
-                <button
-                  type="button"
-                  onClick={chooseReposition}
-                  className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    fit === "cover"
-                      ? "border-primary-500 bg-primary-50 text-primary-800"
-                      : "border-background-200 bg-background-50 text-foreground-500 hover:border-primary-300 hover:text-foreground-800"
-                  }`}
-                >
-                  <i className="ri-drag-move-2-line text-base" aria-hidden="true" />
-                  Reposition
-                </button>
-              </div>
-            </div>
-          )}
-          <p className="mb-4 text-sm leading-relaxed font-label text-foreground-500">
-            {!src ? "Upload an image to position it."
-              : hasBackdrop ? "The entire photo is visible with a soft background. Choose Reposition to crop it."
-              : isContained ? "The entire photo is visible."
-              : isSmart ? "Smart mode fills this frame and keeps your focal point."
-              : "Drag directly on the preview, then fine-tune the zoom."}
-          </p>
-
-          <div className={`mb-2 flex items-center justify-between ${isContained ? "opacity-45" : ""}`}>
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground-600">
-              <i className="ri-zoom-in-line text-base" aria-hidden="true" />
-              Zoom
-            </span>
-            <span className="rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-500">
-              {Math.round(z * 100)}%
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Decrease zoom"
-              disabled={zoomDisabled || z <= ZOOM_MIN}
-              onClick={() => changeZoom(-0.1)}
-              className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-background-200 bg-background-50 text-foreground-600 transition-colors hover:border-primary-300 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <i className="ri-subtract-line" aria-hidden="true" />
-            </button>
-            <input
-              type="range"
-              aria-label="Photo zoom"
-              min={ZOOM_MIN}
-              max={ZOOM_MAX}
-              step={0.05}
-              value={z}
-              disabled={zoomDisabled}
-              onChange={(e) => onZoomChange(Number(e.target.value))}
-              className="min-w-0 flex-1 cursor-pointer accent-primary-500 disabled:opacity-40"
-            />
-            <button
-              type="button"
-              aria-label="Increase zoom"
-              disabled={zoomDisabled || z >= ZOOM_MAX}
-              onClick={() => changeZoom(0.1)}
-              className="flex h-9 w-9 flex-none items-center justify-center rounded-lg border border-background-200 bg-background-50 text-foreground-600 transition-colors hover:border-primary-300 hover:text-primary-800 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              <i className="ri-add-line" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="mt-3 flex justify-end">
-            <button
-              type="button"
-              disabled={!src}
-              onClick={() => {
-                onPositionChange(formatPosition(50, 50));
-                onZoomChange(1);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50 hover:text-primary-800 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <i className="ri-restart-line text-sm" aria-hidden="true" />
-              Reset position
-            </button>
-          </div>
+      <p className="my-4 text-sm leading-relaxed font-label text-foreground-500">Drag directly on the preview, then fine-tune the zoom.</p>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground-600">
+          <i className="ri-zoom-in-line text-base" aria-hidden="true" />Zoom
+        </span>
+        <span className="rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-500">{Math.round(z * 100)}%</span>
       </div>
+      <ZoomControls zoom={z} onZoomChange={onZoomChange} logo />
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            onPositionChange(centered.position);
+            onZoomChange(1);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50 hover:text-primary-800 cursor-pointer"
+        >
+          <i className="ri-restart-line text-sm" aria-hidden="true" />Reset position
+        </button>
+      </div>
+    </>
+  );
+}
+
+export default function PositionPicker(props) {
+  return (
+    <div className="mt-3 rounded-2xl border border-background-200/80 bg-background-50/70 p-4 sm:p-5">
+      {props.shape === "logo" ? <LogoPicker {...props} /> : <CoverPicker key={props.src} {...props} />}
     </div>
   );
 }

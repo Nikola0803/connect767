@@ -72,6 +72,18 @@ describe("recently viewed image frames", () => {
     expect(screen.getByText("Book · $40 USD · 60 min")).toBeVisible();
   });
 
+  it("restores a manually positioned listing cover from the visit snapshot", () => {
+    rememberRecentlyViewed({
+      type: "listing", slug: "studio", title: "Island Studio", image: "/studio.jpg",
+      coverFit: "cover", coverPosition: "22% 83%", coverZoom: 1.5,
+    });
+    render(<RecentlyViewed />, { wrapper: MemoryRouter });
+    const cover = screen.getByRole("img", { name: /Island Studio/ });
+    expect(cover.parentElement).toHaveClass("aspect-[4/3]");
+    expect(cover).toHaveClass("object-cover");
+    expect(cover).toHaveStyle({ objectPosition: "22% 83%", transform: "scale(1.5)", transformOrigin: "22% 83%" });
+  });
+
   it("uses a compact directory card with a full, contained cover for recently viewed listings", () => {
     rememberRecentlyViewed({
       type: "listing",
