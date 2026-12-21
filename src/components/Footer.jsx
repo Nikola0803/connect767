@@ -17,8 +17,8 @@ const companyLinks = [
 
 const socials = [
   { label: "Twitter", icon: "ri-twitter-x-line", href: "#twitter" },
-  { label: "Instagram", icon: "ri-instagram-line", href: "#instagram" },
-  { label: "Facebook", icon: "ri-facebook-line", href: "#facebook" },
+  { label: "Instagram", icon: "ri-instagram-line", href: "https://www.instagram.com/connect767llc/" },
+  { label: "Facebook", icon: "ri-facebook-line", href: "https://www.facebook.com/connect767" },
   { label: "Pinterest", icon: "ri-pinterest-line", href: "#pinterest" },
 ];
 
