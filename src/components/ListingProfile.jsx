@@ -94,6 +94,8 @@ const profileSections = [
   ["reviews", "Reviews"],
 ];
 
+const profileHeading = "font-heading text-xl leading-tight text-foreground-950 sm:text-[1.375rem]";
+
 /** Shared presentation for the live listing profile and the listing form preview. */
 export default function ListingProfile({ data, isPreview = false }) {
   const [activeImage, setActiveImage] = useState(0);
@@ -338,8 +340,8 @@ export default function ListingProfile({ data, isPreview = false }) {
                 </div>
               )}
               <div className="@container min-w-0 flex-1">
-                <h1 className="font-heading text-[clamp(0.9375rem,9.1cqw,1.625rem)] font-medium leading-tight text-foreground-950 has-[i]:pr-[1em]">
-                  <span>{data.title}</span>
+                <h1 className={`${profileHeading} font-semibold has-[i]:pr-[1em]`}>
+                  <span className="wrap-anywhere">{data.title}</span>
                   {data.verified && (
                     <i
                       className="ri-verified-badge-fill -mr-[1.25em] ml-[0.25em] inline-block align-[-0.06em] text-[0.75em] text-primary-600"
@@ -445,7 +447,7 @@ export default function ListingProfile({ data, isPreview = false }) {
               )}
               <div className="mt-8">
                 <div id="listing-overview" className="scroll-mt-28 rounded-2xl border border-background-200/80 bg-background-50 p-6 shadow-[0_10px_30px_rgba(29,42,35,0.05)] sm:p-8">
-                  <h2 id="listing-services" className="scroll-mt-28 mb-4 font-heading text-xl font-medium text-foreground-950">About</h2>
+                  <h2 id="listing-services" className={`${profileHeading} scroll-mt-28 mb-4 font-medium`}>About</h2>
                   <p className="text-foreground-700 leading-relaxed whitespace-pre-line">
                     {data.description}
                   </p>
@@ -530,7 +532,7 @@ export default function ListingProfile({ data, isPreview = false }) {
 
                 <section id="listing-reviews" className="scroll-mt-28 mt-5 rounded-2xl border border-background-200/80 bg-background-50 p-6 shadow-[0_10px_30px_rgba(29,42,35,0.05)] sm:p-8">
                   <div className="flex items-center justify-between mb-6">
-                    <h2 className="font-heading text-2xl font-light text-foreground-950">
+                    <h2 className={`${profileHeading} font-medium`}>
                       Reviews
                       <span className="text-sm font-label text-foreground-500 font-normal ml-2">
                         ({data.reviewCount})
