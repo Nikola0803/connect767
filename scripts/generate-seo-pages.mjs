@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { heroImage, heroMobileImage, heroMobileMedia } from "../src/data/content.js";
 import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
+import { uniformShippingPolicy, uniformShippingTierLabel } from "../src/data/uniformShippingPolicy.js";
 import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
 import {
@@ -24,6 +25,18 @@ const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
 const organizationId = `${siteUrl}/#organization`;
 const returnPolicyUrl = `${siteUrl}/help#${shopReturnPolicy.anchor}`;
+const uniformShippingPolicyUrl = `${siteUrl}/help#${uniformShippingPolicy.anchor}`;
+const brandedConnect767Apparel = new Set([
+  "3d-puff-connect767-t-shirts",
+  "classic-connect767-hoodies",
+  "classic-connect767-t-shirts",
+  "lilac-embossed-connect767-sweater",
+]);
+const retailMarketCountries = new Map([
+  ["both", ["US", "DM"]],
+  ["united_states", ["US"]],
+  ["dominica", ["DM"]],
+]);
 const importedMediaUrl = `${cmsUrl}/wp-content/plugins/connect767-cms/assets/real-listings/`;
 const fixturePath = process.env.C767_SEO_CONTENT_FIXTURE;
 const maxFetchAttempts = 3;
@@ -144,6 +157,37 @@ function validGtin(value) {
   return (10 - sum % 10) % 10 === Number(digits.at(-1)) ? digits : undefined;
 }
 
+function readyMadeShippingService() {
+  return {
+    "@type": "ShippingService",
+    "@id": uniformShippingPolicyUrl,
+    name: uniformShippingPolicy.title,
+    description: uniformShippingPolicy.body,
+    fulfillmentType: "https://schema.org/FulfillmentTypeDelivery",
+    shippingConditions: uniformShippingPolicy.regions.flatMap(({ countries, tiers }) => tiers.map((tier) => ({
+      "@type": "ShippingConditions",
+      shippingDestination: countries.map(([addressCountry]) => ({
+        "@type": "DefinedRegion", addressCountry,
+      })),
+      numItems: { "@type": "QuantitativeValue", minValue: tier.minimum, maxValue: tier.maximum },
+      shippingRate: { "@type": "MonetaryAmount", currency: "USD", value: tier.amount },
+    }))),
+  };
+}
+
+function helpPolicySections() {
+  const rates = uniformShippingPolicy.regions.map(({ label, countries, tiers }) => (
+    `<h3>${escapeHtml(label)}</h3><p>${escapeHtml(countries.map(([, name]) => name).join(", "))}</p>` +
+    `<ul>${tiers.map((tier) => `<li>${escapeHtml(uniformShippingTierLabel(tier))}</li>`).join("")}</ul>`
+  )).join("");
+  return (
+    `<section id="${uniformShippingPolicy.anchor}">` +
+    `<h2>${escapeHtml(uniformShippingPolicy.title)}</h2><p>${escapeHtml(uniformShippingPolicy.body)}</p>${rates}</section>` +
+    `<section id="${shopReturnPolicy.anchor}">` +
+    `<h2>${escapeHtml(shopReturnPolicy.title)}</h2><p>${escapeHtml(shopReturnPolicy.body)}</p></section>`
+  );
+}
+
 function fallbackLink(route) {
   if (route.startsWith("/listings/")) return { href: "/listings", label: "Browse the directory" };
   if (route.startsWith("/shop/")) return { href: "/shop", label: "Browse the shop" };
@@ -159,14 +203,15 @@ function crawlableFallback(route, meta) {
   const sections = studio
     ? studio.sections.map(({ heading, text }) => `<section><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(text)}</p></section>`).join("")
     : "";
-  const returns = route === "/help"
-    ? `<section id="${shopReturnPolicy.anchor}"><h2>${escapeHtml(shopReturnPolicy.title)}</h2><p>${escapeHtml(shopReturnPolicy.body)}</p></section>`
+  const helpPolicies = route === "/help" ? helpPolicySections() : "";
+  const shippingPolicyLink = meta.product?.appliesReadyMadeShippingPolicy
+    ? `<p><a href="/help#${uniformShippingPolicy.anchor}">View pre-designed uniform shipping rates</a></p>`
     : "";
   const uniformLink = route === "/" ? '<p><a href="/uniforms">Custom team uniforms</a></p>' : "";
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
-      sections + returns +
+      sections + helpPolicies + shippingPolicyLink +
       `<p><a href="${link.href}">${link.label}</a></p>` +
       uniformLink +
       `</article>` +
@@ -210,8 +255,12 @@ function structuredData(route, meta, canonical) {
         itemCondition: "https://schema.org/NewCondition",
         seller: { "@type": "Organization", "@id": organizationId, name: "Connect767", url: `${siteUrl}/` },
       };
-      if (meta.product.appliesShopReturnPolicy) {
-        pageNode.offers.hasMerchantReturnPolicy = { "@id": returnPolicyUrl };
+      pageNode.offers.hasMerchantReturnPolicy = meta.product.returnPolicy;
+      if (meta.product.appliesReadyMadeShippingPolicy) {
+        pageNode.offers.shippingDetails = {
+          "@type": "OfferShippingDetails",
+          hasShippingService: { "@id": uniformShippingPolicyUrl },
+        };
       }
     }
     if (route === "/help") {
@@ -219,6 +268,11 @@ function structuredData(route, meta, canonical) {
         "@type": "Organization", "@id": organizationId, name: "Connect767", url: `${siteUrl}/`,
         hasMerchantReturnPolicy: {
           "@type": "MerchantReturnPolicy", "@id": returnPolicyUrl, merchantReturnLink: returnPolicyUrl,
+        },
+        department: {
+          "@type": "OnlineStore", "@id": `${siteUrl}/uniforms#store`,
+          name: "Connect767 Custom Uniform Studio", url: `${siteUrl}/uniforms`,
+          hasShippingService: readyMadeShippingService(),
         },
       });
     }
@@ -370,9 +424,25 @@ for (const post of posts) {
 for (const product of products) {
   if (!validSlug(product.slug)) continue;
   const identifiers = identifiersById.get(Number(product.id));
-  const brand = identifiers?.brands?.length === 1 ? plainText(identifiers.brands[0].name) : "";
   const name = plainText(product.name) || "Shop Product";
   const productDescription = product.short_description || product.description;
+  const brands = identifiers?.brands || [];
+  const brandedApparel = brandedConnect767Apparel.has(product.slug) && /\bconnect767\b/i.test(name);
+  const brand = brands.length === 1 ? plainText(brands[0].name) : "";
+  const prohibitsReturns = /\b(?:do|does) not accept returns\b/i.test(
+    `${plainText(product.short_description)} ${plainText(product.description)}`,
+  );
+  const returnCountries = retailMarketCountries.get(product.store_availability);
+  let returnPolicy;
+  if (product.ready_made === false && !prohibitsReturns) {
+    returnPolicy = { "@id": returnPolicyUrl };
+  } else if (product.ready_made === false && returnCountries) {
+    returnPolicy = {
+      "@type": "MerchantReturnPolicy",
+      applicableCountry: returnCountries,
+      returnPolicyCategory: "https://schema.org/MerchantReturnNotPermitted",
+    };
+  }
   const productImages = Array.isArray(product.images)
     ? product.images.map((image) => image?.src).filter(Boolean).slice(0, 10)
     : [];
@@ -403,8 +473,10 @@ for (const product of products) {
       product: hasRichProductData ? {
         sku: identifiers?.sku?.trim() || undefined,
         gtin: validGtin(identifiers?.global_unique_id),
-        brand,
-        appliesShopReturnPolicy: product.ready_made === false,
+        brand: brand || (brands.length === 0 && brandedApparel ? "Connect767" : undefined),
+        returnPolicy,
+        appliesReadyMadeShippingPolicy: product.ready_made === true && product.needs_shipping === true
+          && product.purchasable === true && product.store_availability === "both",
         price: String(product.price),
         availability,
         images: productImages,

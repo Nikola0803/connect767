@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { shopReturnPolicy } from "../data/shopReturnPolicy";
+import { uniformShippingPolicy, uniformShippingTierLabel } from "../data/uniformShippingPolicy";
 
 const faqs = [
   {
@@ -39,6 +40,10 @@ const sections = [
     icon: "ri-truck-line",
     title: "Shipping",
     body: "Orders will be shipped within three (3) to five (5) business days after payment verification. All continental US orders will be shipped via United States Postal Service (USPS) unless instructed otherwise. International orders may take up to ten (10) business days depending on the country and method of shipping chosen at checkout. If you experience delays, contact us immediately and we will help confirm the status of your order.",
+  },
+  {
+    icon: "ri-truck-line",
+    ...uniformShippingPolicy,
   },
   {
     icon: "ri-arrow-go-back-line",
@@ -102,6 +107,15 @@ export default function HelpPage() {
                 </h2>
               </div>
               <p className="text-sm text-foreground-600 leading-relaxed">{s.body}</p>
+              {s.regions?.map(({ label, countries, tiers }) => (
+                <div key={label} className="mt-4 text-sm text-foreground-600">
+                  <h3 className="font-semibold text-foreground-950">{label}</h3>
+                  <p className="my-1">{countries.map(([, name]) => name).join(", ")}</p>
+                  <ul className="list-disc space-y-1 pl-5">
+                    {tiers.map((tier) => <li key={tier.minimum}>{uniformShippingTierLabel(tier)}</li>)}
+                  </ul>
+                </div>
+              ))}
             </div>
           ))}
 
