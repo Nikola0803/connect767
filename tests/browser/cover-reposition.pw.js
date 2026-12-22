@@ -82,6 +82,10 @@ test("a diagonal drag updates the directory preview and the applied crop survive
     }],
     "GET /connect767/v1/listings/mine": [listing],
     "GET /connect767/v1/listings/316/media": () => media,
+    "GET /connect767/v1/network/identities": { profiles: [] },
+    "GET /connect767/v1/network/status": {
+      profiles: { [listing.id]: { type: "business", canFollow: false, followers: 0, following: 0 } },
+    },
     "POST /connect767/v1/listings/316/media": async (request) => {
       const fields = await new Request(request.url(), {
         method: "POST", headers: { "content-type": request.headers()["content-type"] }, body: request.postDataBuffer(),
@@ -120,11 +124,16 @@ test("a diagonal drag updates the directory preview and the applied crop survive
   await button(dialog, "Apply").click();
   await expect(button(page, "Reposition")).toHaveAttribute("aria-pressed", "true");
   expect(writes).toHaveLength(0);
+  const profileStatus = page.waitForResponse((response) =>
+    response.url().startsWith(mockCmsUrl + "/wp-json/connect767/v1/network/status?"));
   await button(page, "Save photos").click();
   await expect(page).toHaveURL(profile);
   expect(writes).toEqual([{ coverFit: "manual-cover", coverPosition: crop, coverZoom: expect.any(String) }]);
   expect(media.coverZoom).toBeCloseTo(scale, 1);
   await expect(page.locator("#listing-gallery section img")).toHaveCSS("object-position", crop);
+  const statusResponse = await profileStatus;
+  expect(statusResponse.ok()).toBe(true);
+  expect(await statusResponse.finished()).toBeNull();
   await edit();
   await expect(frame.locator("img")).toHaveCSS("object-position", crop);
   expect(Number(await zoom.inputValue())).toBe(scale);
