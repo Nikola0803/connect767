@@ -97,7 +97,7 @@ const profileSections = [
 /** Shared presentation for the live listing profile and the listing form preview. */
 export default function ListingProfile({ data, isPreview = false }) {
   const [activeImage, setActiveImage] = useState(0);
-  const [coverNaturalRatio, setCoverNaturalRatio] = useState(null);
+  const [loadedCover, setLoadedCover] = useState(null);
   const [sectionRequest, setSectionRequest] = useState(null);
   const [mapCoords, setMapCoords] = useState(null);
   const [hasProducts, setHasProducts] = useState(false);
@@ -138,19 +138,21 @@ export default function ListingProfile({ data, isPreview = false }) {
   const parsedHours = data.hours.map(parseBusinessHours);
   const regularHours = parsedHours.filter(({ day }) => !/^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
   const weekendHours = parsedHours.filter(({ day }) => /^(sat(?:urday)?|sun(?:day)?)\b/i.test(day));
+  const coverSrc = gallery[0].src;
+  // A cached photo can load before effects run. Keep its measurement keyed
+  // to the source instead of resetting it after the first paint.
+  const coverNaturalRatio = loadedCover?.src === coverSrc ? loadedCover?.ratio : null;
   const requestedCoverFit = normalizeImageFit(data.coverFit, "smart");
-  const manualCover = activeImage === 0 && requestedCoverFit === "cover" && Boolean(gallery[0]?.src);
+  const manualCover = activeImage === 0 && requestedCoverFit === "cover" && Boolean(coverSrc);
   const resolvedCoverFit = resolveSmartImageFit(requestedCoverFit, coverNaturalRatio);
   const coverUsesContain = resolvedCoverFit === "contain";
-
-  useEffect(() => {
-    setCoverNaturalRatio(null);
-  }, [gallery[0]?.src]);
+  const fillCoverCorners = activeImage === 0 && requestedCoverFit === "smart" && !coverUsesContain
+    && /^(?:blob:|data:image\/(?:png|webp))|\.(?:png|webp)(?:[?#]|$)/i.test(coverSrc);
 
   const captureCoverRatio = (event) => {
     const image = event.currentTarget;
     if (image.naturalWidth && image.naturalHeight) {
-      setCoverNaturalRatio(image.naturalWidth / image.naturalHeight);
+      setLoadedCover({ src: coverSrc, ratio: image.naturalWidth / image.naturalHeight });
     }
   };
 
@@ -255,7 +257,14 @@ export default function ListingProfile({ data, isPreview = false }) {
         <div className="max-w-7xl mx-auto lg:grid lg:grid-cols-3 lg:items-start lg:gap-x-8">
           <div id="listing-gallery" className="max-w-5xl scroll-mt-28 lg:col-span-2 lg:col-start-1 lg:row-start-1">
             <section className="relative w-full overflow-hidden rounded-[1.75rem] border border-background-200/80 bg-background-100 shadow-[0_24px_70px_rgba(29,42,35,0.12)]">
-            <div className={`relative w-full ${manualCover ? DIRECTORY_COVER_FRAME : "aspect-[16/9]"}`}>
+            <div className={`relative isolate w-full ${manualCover ? DIRECTORY_COVER_FRAME : "aspect-[16/9]"}`}>
+              {fillCoverCorners && (
+                <span
+                  aria-hidden="true"
+                  className="listing-cover-corners"
+                  style={{ "--edge-photo": `url(${JSON.stringify(coverSrc)})` }}
+                />
+              )}
               {gallery[activeImage]?.src ? (
                 <img
                   alt={gallery[activeImage]?.alt}
