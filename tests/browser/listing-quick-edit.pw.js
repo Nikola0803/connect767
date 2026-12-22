@@ -1,4 +1,4 @@
-import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
+import { capture, expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
 const owner = { id: 42, name: "Listing Owner", email: "quick-edit-owner@example.test", accountType: "business" };
 const listing = {
@@ -35,6 +35,44 @@ async function setup(page, routes, { signedIn = true, ownsListing = true } = {})
     ...routes,
   });
 }
+
+test("Edit Listing opens the owner's prefilled Listing Details step and keeps Plan accessible", async ({ page }, testInfo) => {
+  await setup(page, { [`GET ${bookingPath}`]: {}, "GET /wp/v2/listing_category": [] });
+  await openRoute(page, mockCmsUrl + publicPath, ownedListing.title);
+  const openMenu = async () => {
+    const mobile = page.getByRole("button", { name: "Open menu" });
+    if (await mobile.isVisible()) await mobile.click();
+    else await page.getByRole("button", { name: "Account menu" }).click();
+  };
+  await openMenu();
+
+  const edit = page.getByRole("link", { name: `Edit Listing for ${ownedListing.title}`, exact: true });
+  await expect(edit).toBeVisible();
+  await expect(edit).toContainText("Edit Listing");
+  await expect(page.getByRole("link", { name: `Edit photos for ${ownedListing.title}` })).toBeVisible();
+  await edit.evaluate((link) => link.scrollIntoView({ block: "center", behavior: "instant" }));
+  await capture(page, testInfo, "edit-listing-menu");
+  await edit.click();
+
+  await expect(page).toHaveURL(`${mockCmsUrl}${publicPath}/edit?step=2`);
+  const progress = page.getByRole("navigation", { name: "Listing registration progress" });
+  await expect(progress.locator('[aria-current="step"]')).toContainText("Listing Details");
+  const name = page.getByRole("textbox", { name: /Listing Name/i });
+  await expect(name).toHaveValue(ownedListing.title);
+  await expectReflow(page, "Listing Details");
+  await capture(page, testInfo, "edit-listing-details");
+
+  await name.fill("Island Trail Adventures");
+  await page.getByRole("button", { name: /Back$/ }).click();
+  await expect(progress.locator('[aria-current="step"]')).toContainText("Plan");
+  await expect(page.getByRole("heading", { name: /Choose your listing plan/i })).toBeVisible();
+
+  await openMenu();
+  await edit.click();
+  await expect(edit).toBeHidden();
+  await expect(name).toHaveValue("Island Trail Adventures");
+  await expect(name).toBeInViewport();
+});
 
 test("an owner edits the gallery from the mobile account menu without saving other listing fields", async ({ page }) => {
   const media = {
@@ -164,7 +202,7 @@ test("a signed-in non-owner never gets the shortcuts or private settings from a 
   const mobileMenu = page.getByRole("navigation", { name: "Mobile menu" });
   await expect(mobileMenu).toBeVisible();
   await expect(mobileMenu.getByText("Loading your profiles…")).toHaveCount(0);
-  await expect(mobileMenu.getByRole("link", { name: /Edit photos|Booking settings/i })).toHaveCount(0);
+  await expect(mobileMenu.getByRole("link", { name: /Edit Listing|Edit photos|Booking settings/i })).toHaveCount(0);
   await openRoute(page, `${mockCmsUrl}${publicPath}/edit?quickEdit=photos`);
   await expect(page.getByRole("button", { name: /Save photos/i })).toHaveCount(0);
   await expect(page.getByText(/(only|must be).*(owner|own)|do not own|don.t own|not.*your listing|permission/i).first()).toBeVisible();

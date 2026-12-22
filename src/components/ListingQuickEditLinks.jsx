@@ -32,18 +32,29 @@ export function ListingQuickEditNotice({ className = "" }) {
   );
 }
 
-export default function ListingPhotoEditLink({ listing, source, mobile = false }) {
+export default function ListingEditLinks({ listing, source, mobile = false }) {
+  const linkClass = `flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${mobile ? "min-h-11 rounded-md font-medium" : ""}`;
   return (
-    <Link
-      to={listingQuickEditPath(listing.slug, "photos", source)}
-      aria-label={`Edit photos for ${listing.title}`}
-      className={`flex items-center gap-2 px-4 py-2 text-sm text-foreground-700 hover:bg-background-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-600 ${mobile ? "min-h-11 rounded-md font-medium" : ""}`}
-    >
-      <i className="ri-image-edit-line shrink-0" aria-hidden="true" />
-      <span className="min-w-0">
-        <span className="block">Edit photos</span>
-        <span className="block truncate text-xs text-foreground-600" title={listing.title}>{listing.title}</span>
-      </span>
-    </Link>
+    <>
+      <Link
+        to={`/listings/${encodeURIComponent(listing.slug)}/edit?step=2`}
+        aria-label={`Edit Listing for ${listing.title}`}
+        className={linkClass}
+      >
+        <i className="ri-edit-line shrink-0" aria-hidden="true" />
+        Edit Listing
+      </Link>
+      <Link
+        to={listingQuickEditPath(listing.slug, "photos", source)}
+        aria-label={`Edit photos for ${listing.title}`}
+        className={linkClass}
+      >
+        <i className="ri-image-edit-line shrink-0" aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block">Edit photos</span>
+          <span className="block truncate text-xs text-foreground-600" title={listing.title}>{listing.title}</span>
+        </span>
+      </Link>
+    </>
   );
 }
