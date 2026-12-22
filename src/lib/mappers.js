@@ -265,6 +265,7 @@ export function mapWcProduct(wc) {
     dateCreated: wc.date_created || "",
     rating: wc.average_rating || "0",
     reviews: `(${wc.rating_count ?? 0})`,
+    reviewData: wc.review_data,
     tags: (wc.tags || []).map((t) => decodeEntities(t.name)),
     image: gallery[0]?.src || "",
     gallery,

@@ -103,6 +103,7 @@ function c767_require_includes()
         'includes/class-us-shipping-address.php',
         'includes/class-us-address-admin.php',
         'includes/class-delivery-address.php',
+        'includes/class-shop-reviews.php',
         'includes/class-woocommerce.php',
         'includes/class-checkout-branding.php',
         'includes/class-stripe-checkout.php',

@@ -8,6 +8,7 @@ import { primaryNavigation, seoPages as pages } from "../src/data/siteNavigation
 import { uniformShippingPolicy, uniformShippingTierLabel } from "../src/data/uniformShippingPolicy.js";
 import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
+import { shopReviewPage, shopReviewSchema } from "../src/lib/shopReviews.js";
 import {
   LISTING_SOCIAL_FIELDS,
   description,
@@ -131,7 +132,7 @@ async function loadPublicContent() {
   const [listings, posts, products, productIdentifiers] = await Promise.all([
     loadListings(),
     fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&status=publish&_embed=wp:featuredmedia&_fields=id,slug,modified,title,excerpt,content,featured_image,featured_media,acf.fallback_image,meta.fallback_image,_links,_embedded`),
-    fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100`),
+    fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100&include_reviews=1`),
     loadProductIdentifiers().catch((error) => {
       console.warn(`Product identifiers unavailable. Continuing without them. ${error.message}`);
       return [];
@@ -188,6 +189,14 @@ function fallbackLink(route) {
   return { href: "/", label: "Visit Connect767" };
 }
 
+function productReviewsHtml(page) {
+  if (!page?.ratingCount) return "";
+  const entries = page.reviews.map(({ author, rating, text }) =>
+    `<article><h3>${escapeHtml(author)}</h3><p>${rating} out of 5</p><p>${escapeHtml(text)}</p></article>`
+  ).join("");
+  return `<section><h2>Customer reviews</h2><p>${page.averageRating} out of 5 · ${page.ratingCount} ${page.ratingCount === 1 ? "rating" : "ratings"}</p>${entries}</section>`;
+}
+
 function crawlableFallback(route, meta) {
   const link = fallbackLink(route);
   const studio = route === "/uniforms" ? uniformStudioContent : null;
@@ -207,7 +216,7 @@ function crawlableFallback(route, meta) {
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
-      sections + helpPolicies + shippingPolicyLink +
+      sections + helpPolicies + shippingPolicyLink + productReviewsHtml(meta.product?.reviewPage) +
       navigation +
       `</article>` +
     `</main>`
@@ -241,6 +250,7 @@ function structuredData(route, meta, canonical) {
       if (meta.product.brand) {
         pageNode.brand = { "@type": "Brand", name: meta.product.brand };
       }
+      Object.assign(pageNode, shopReviewSchema(meta.product.reviewPage));
       pageNode.offers = {
         "@type": "Offer",
         url: canonical,
@@ -472,6 +482,7 @@ for (const product of products) {
         returnPolicy,
         appliesReadyMadeShippingPolicy: product.ready_made === true && product.needs_shipping === true
           && product.purchasable === true && product.store_availability === "both",
+        reviewPage: shopReviewPage(product.review_data),
         price: String(product.price),
         availability,
         images: productImages,
