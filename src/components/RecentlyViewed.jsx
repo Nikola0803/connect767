@@ -29,7 +29,7 @@ export default function RecentlyViewed() {
           </div>
           <Link to="/listings" className="text-xs font-bold text-primary-800 hover:text-primary-600">Explore more</Link>
         </div>
-        <div className="directory-card-grid">
+        <div className="directory-card-grid" data-nosnippet="">
           {items.map((item) => item.type === "listing" ? (
             <DirectoryListingCard
               key={`${item.type}:${item.slug}`}

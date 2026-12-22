@@ -6,7 +6,7 @@ import { NetworkContext } from "./network/useNetwork";
 
 vi.mock("../data/repository", () => ({
   getFeaturedListings: async () => [
-    { id: 55, slug: "island-tours", title: "Island Tours", badge: "Classified" },
+    { id: 55, slug: "island-tours", title: "Island Tours", badge: "Classified", description: "Guided day trips." },
   ],
 }));
 
@@ -24,6 +24,16 @@ function renderTrending(authenticated) {
 }
 
 describe("homepage Trending Listings", () => {
+  it("keeps listing copy visible but out of the homepage search snippet", async () => {
+    renderTrending(false);
+    const excerpt = await screen.findByText("Guided day trips.");
+    expect(excerpt).toBeVisible();
+    expect(excerpt.closest("div[data-nosnippet]")).toBeInTheDocument();
+    const browse = screen.getByRole("link", { name: "Browse Directory" });
+    expect(browse).toHaveAttribute("href", "/listings");
+    expect(browse.closest("[data-nosnippet]")).toBeNull();
+  });
+
   it("offers Follow next to View profile for eligible members", async () => {
     const network = renderTrending(true);
     const profile = await screen.findByRole("link", { name: "View profile for Island Tours" });

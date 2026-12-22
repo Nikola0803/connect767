@@ -1,17 +1,10 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
-import seoPages from "../data/seo-pages.json";
+import { primaryNavigation, seoPages } from "../data/siteNavigation";
 
 const SITE_URL = "https://connect767.com";
 const SOCIAL_IMAGE = `${SITE_URL}/connect767-favicon.png`;
 const DEFAULT_META = seoPages["/"];
-const PRIMARY_NAVIGATION = [
-  ["Directory", "/listings"],
-  ["Shop", "/shop"],
-  ["Community Feed", "/community"],
-  ["Custom Uniform Studio", "/uniforms"],
-  ["Blog", "/blog"],
-];
 const PRIVATE_ROUTE_META = {
   "/auth/login": {
     title: "Sign In | Connect767",
@@ -211,10 +204,10 @@ function setStructuredData(pathname, meta, canonical) {
       email: "info@connect767.com",
       telephone: "+1-862-253-2076",
     });
-    graph.push(...PRIMARY_NAVIGATION.map(([name, path]) => ({
+    graph.push(...primaryNavigation.map(({ label, href }) => ({
       "@type": "SiteNavigationElement",
-      name,
-      url: `${SITE_URL}${path}`,
+      name: label,
+      url: `${SITE_URL}${href}`,
     })));
   } else {
     graph.push({
@@ -246,7 +239,8 @@ export default function RouteSeo() {
     // A direct request to a generated dynamic route already contains its
     // CMS-specific title and description. Keep those values during hydration
     // instead of replacing them with generic client-side placeholders.
-    const generatedMeta = generatedRouteMeta(canonical);
+    // The homepage WebSite and Organization names are the brand, not the page title.
+    const generatedMeta = normalizedPath === "/" ? null : generatedRouteMeta(canonical);
     const meta = generatedMeta || pageMeta(normalizedPath);
     const privateOrMissing = !meta || NOINDEX_PREFIXES.some(
       (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`),

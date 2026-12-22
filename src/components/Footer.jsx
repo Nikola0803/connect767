@@ -1,16 +1,9 @@
 import { Link } from "react-router-dom";
+import { primaryNavigation } from "../data/siteNavigation";
 import BrandLogo from "./BrandLogo";
 
-const discoverLinks = [
-  { label: "Directory", href: "/listings" },
-  { label: "Add a Listing", href: "/listings/submit" },
-  { label: "Shop", href: "/shop" },
-  { label: "Community", href: "/community" },
-  { label: "Blog", href: "/blog" },
-];
-
 const companyLinks = [
-  { label: "About", href: "/about", internal: true },
+  { label: "Blog", href: "/blog", internal: true },
   { label: "Help Center", href: "/help", internal: true },
   { label: "Partners", href: "#partners" },
 ];
@@ -56,10 +49,10 @@ export default function Footer() {
             </a>
           </div>
 
-          <div className="lg:col-span-2">
+          <nav aria-label="Explore" className="lg:col-span-2">
             <h4 className="text-sm font-semibold mb-4 text-background-50">Explore</h4>
             <ul className="space-y-3 text-sm text-background-50/75">
-              {discoverLinks.map((l) => (
+              {primaryNavigation.map((l) => (
                 <li key={l.label}>
                   <Link className="hover:text-background-50 cursor-pointer" to={l.href}>
                     {l.label}
@@ -67,7 +60,7 @@ export default function Footer() {
                 </li>
               ))}
             </ul>
-          </div>
+          </nav>
 
           <div className="lg:col-span-2">
             <h4 className="text-sm font-semibold mb-4 text-background-50">Company</h4>
