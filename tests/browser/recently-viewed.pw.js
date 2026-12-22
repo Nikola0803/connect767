@@ -1,5 +1,25 @@
 import { expect, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
+test("recently viewed names match the directory preview at the same viewport width", async ({ page }) => {
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{ id: 212, slug: "studio", title: { rendered: "Island Studio" }, acf: {} }],
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("c767_recently_viewed", JSON.stringify([
+      { type: "listing", slug: "studio", title: "Island Studio", verified: true },
+      { type: "product", slug: "tee", title: "Island Tee" },
+    ]));
+  });
+  const directory = await openRoute(page, `${mockCmsUrl}/listings`, "Island Studio");
+  const name = directory.getByRole("heading", { name: "Island Studio" });
+  const size = await name.evaluate((element) => getComputedStyle(element).fontSize);
+  const home = await openRoute(page, mockCmsUrl, "Recently viewed");
+  const recent = home.getByRole("region", { name: "Recently viewed" });
+  for (const title of ["Island Studio", "Island Tee"]) {
+    await expect(recent.getByText(title, { exact: true })).toHaveCSS("font-size", size);
+  }
+});
+
 test("recently viewed shop and directory photos fit the directory's 4:3 frame", async ({ page }) => {
   await mockCms(page, { "GET /wp/v2/listing": [] });
   const photo = (width, height) =>

@@ -5,6 +5,7 @@
   --font-heading: "Fraunces", "Georgia", serif;
   --font-body: "Manrope", "Inter", system-ui, sans-serif;
   --font-label: "Inter", system-ui, sans-serif;
+  --text-card-name: clamp(0.9375rem, 4.4cqw, 1rem);
 
   /* Background / cream scale */
   --color-background-50: oklch(.99 .008 85);

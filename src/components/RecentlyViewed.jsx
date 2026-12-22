@@ -20,7 +20,7 @@ export default function RecentlyViewed() {
   if (items.length === 0) return null;
 
   return (
-    <section className="bg-background-50 px-3 pb-4 pt-6 md:px-8 lg:px-12" aria-labelledby="recently-viewed-heading">
+    <section className="bg-background-50 px-4 pb-4 pt-6 md:px-8 lg:px-12" aria-labelledby="recently-viewed-heading">
       <div className="raised-panel mx-auto max-w-[84rem]">
         <div className="mb-5 flex items-end justify-between gap-4">
           <div>
@@ -41,7 +41,7 @@ export default function RecentlyViewed() {
             <Link
               key={`${item.type}:${item.slug}`}
               to={`/shop/${item.slug}`}
-              className="group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
+              className="@container group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
             >
               <div className="m-2 mb-0 shrink-0 overflow-hidden rounded-[1.15rem]">
                 <div className={`relative w-full ${DIRECTORY_COVER_FRAME} bg-background-100`} aria-hidden="true">
@@ -65,7 +65,7 @@ export default function RecentlyViewed() {
                 </div>
               </div>
               <div className="flex flex-1 flex-col p-3">
-                <p className="line-clamp-1 font-heading text-[1.1rem] font-semibold leading-tight text-foreground-950">{item.title}</p>
+                <p className="line-clamp-1 font-heading text-card-name font-semibold leading-tight text-foreground-950">{item.title}</p>
                 <div className="mt-auto flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary-700">Shop</p>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50">

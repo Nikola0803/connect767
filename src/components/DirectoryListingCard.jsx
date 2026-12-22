@@ -61,7 +61,7 @@ function ListingDetails({ listing, description, matchScore }) {
   return (
     <div className="mb-3">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="flex min-w-0 flex-1 items-center gap-1.5 font-heading text-[clamp(0.9375rem,4.4cqw,1rem)] font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
+        <h3 className="flex min-w-0 flex-1 items-center gap-1.5 font-heading text-card-name font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
           <span className="line-clamp-2 [overflow-wrap:anywhere]">{listing.title}</span>
           {listing.verified && (
             <i className="ri-verified-badge-fill shrink-0 text-base text-primary-600" role="img" aria-label="Verified profile" title="Verified profile" />
@@ -139,11 +139,11 @@ function RecentListingIdentity({ listing }) {
               {category}
             </p>
           </div>
-          <h3 className="text-lg mt-1 flex items-start gap-1.5 font-heading font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700">
+          <h3 className="mt-1 flex items-center gap-1.5 font-heading text-card-name font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700">
             <span className="line-clamp-1">{listing.title}</span>
             {listing.verified && (
               <i
-                className="ri-verified-badge-fill text-primary-600 text-base flex-shrink-0"
+                className="ri-verified-badge-fill text-primary-600 text-base leading-none flex-shrink-0"
                 title="Verified profile"
                 aria-label="Verified profile"
                 role="img"
@@ -193,7 +193,7 @@ export default function DirectoryListingCard({
     return (
       <article
         data-testid="recent-listing-card"
-        className={`recent-listing-card content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
+        className={`recent-listing-card @container content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
       >
         <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
           <Cover listing={listing} />
