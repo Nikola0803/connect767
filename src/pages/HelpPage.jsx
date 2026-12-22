@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { shopReturnPolicy } from "../data/shopReturnPolicy";
 
 const faqs = [
   {
@@ -41,8 +42,7 @@ const sections = [
   },
   {
     icon: "ri-arrow-go-back-line",
-    title: "Returns, Exchanges & Refunds",
-    body: "We accept returns on eligible domestic orders that are received within 15 days from the day the order was placed. All returns must be unwashed and unworn and include all original packaging. Connect767 reserves the right to deny credit for any returned goods that don't meet the requirements of our return policy — please treat our pieces with lots of TLC! Original shipping charges are non-refundable and the buyer must pay return shipping costs. Once we've received the item(s), we'll process your refund or store credit within 5–7 business days and email you to let you know.",
+    ...shopReturnPolicy,
   },
   {
     icon: "ri-star-line",
@@ -90,7 +90,8 @@ export default function HelpPage() {
           {sections.map((s) => (
             <div
               key={s.title}
-              className="rounded-2xl border border-background-200/70 bg-background-50 p-6 md:p-8"
+              id={s.anchor}
+              className="scroll-mt-24 rounded-2xl border border-background-200/70 bg-background-50 p-6 md:p-8"
             >
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 flex items-center justify-center rounded-lg bg-primary-100 text-primary-700 flex-shrink-0">

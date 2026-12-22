@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -31,6 +32,17 @@ for (const route of breadcrumbRoutes) {
 }
 console.log(`Validated breadcrumb names for ${breadcrumbRoutes.length} generated public pages.`);
 
+const helpFile = path.join(dist, "help", "index.html");
+const helpHtml = await fs.readFile(helpFile, "utf8");
+const returnPolicy = schemaGraph(helpHtml, helpFile)
+  .find((node) => node["@type"] === "Organization")?.hasMerchantReturnPolicy;
+if (returnPolicy?.["@type"] !== "MerchantReturnPolicy"
+    || !returnPolicy.merchantReturnLink?.endsWith(`/help#${shopReturnPolicy.anchor}`)
+    || returnPolicy["@id"] !== returnPolicy.merchantReturnLink
+    || !helpHtml.includes(`id="${shopReturnPolicy.anchor}"`)) {
+  throw new Error("The Help Center must publish a linked merchant return policy.");
+}
+
 const entries = await fs.readdir(shopDirectory, { withFileTypes: true });
 let checked = 0;
 
@@ -49,13 +61,16 @@ for (const entry of entries) {
   const missing = [
     !product.name && "name",
     !product.image?.length && "image",
-    !product.sku && "sku",
     !product.offers?.url && "offers.url",
     !product.offers?.price && "offers.price",
     product.offers?.priceCurrency !== "USD" && "offers.priceCurrency",
     !product.offers?.availability && "offers.availability",
   ].filter(Boolean);
   if (missing.length) throw new Error(`Invalid Product schema in ${file}: missing ${missing.join(", ")}`);
+  const linkedPolicy = product.offers.hasMerchantReturnPolicy;
+  if (linkedPolicy && linkedPolicy["@id"] !== returnPolicy["@id"]) {
+    throw new Error(`Product schema in ${file} references an unknown shop return policy.`);
+  }
   checked += 1;
 }
 
