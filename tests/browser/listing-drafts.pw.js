@@ -61,7 +61,7 @@ test("a guest can save and resume a listing without registering or submitting it
   await page.locator("#category-industries-catering").click();
   await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
   await page.locator("#yearsExperience").fill("5");
-  await page.locator("#description").fill("Listing details that must survive a draft resume.");
+  await page.locator("#description").fill("We photograph menus for local caterers. Our team also takes staff portraits.");
   await page.locator("#locationCountry").fill("Dominica");
   await page.getByRole("option", { name: "Dominica", exact: true }).click();
   await page.locator("#locationArea").fill("Roseau");
@@ -163,10 +163,17 @@ test("a guest submits listing, business account and booking settings together an
   await page.locator("#category-industries-catering").click();
   await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
   await page.locator("#yearsExperience").fill("5");
-  await page.locator("#description").fill("A complete listing used to test submission.");
+  const description = page.getByRole("textbox", { name: "Description of Goods or Services offered" });
+  await description.fill("We prepare meals for local events.");
   await page.locator("#locationCountry").fill("St.Maarten");
   await page.getByRole("option", { name: "Sint Maarten Dutch part" }).click();
   await page.locator("#locationArea").fill("Philipsburg");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Write at least two complete sentences." })).toBeVisible();
+  await expect(description).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#contactEmail")).toHaveCount(0);
+
+  await description.fill("We prepare meals for local events. Our team also caters private celebrations.");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.locator("#contactEmail").fill("contact-listing@example.test");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -247,7 +254,7 @@ test("listing uploads survive leaving the wizard and reloading the resumed draft
   await page.locator("#category-industries-catering").click();
   await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
   await page.locator("#yearsExperience").fill("5");
-  await page.locator("#description").fill("A sample listing with saved photos.");
+  await page.locator("#description").fill("We photograph local kitchens. We also take pictures of their menus.");
   await page.locator("#locationCountry").fill("Dominica");
   await page.getByRole("option", { name: "Dominica", exact: true }).click();
   await page.locator("#locationArea").fill("Roseau");
@@ -509,7 +516,7 @@ async function finishMemberDetails(page) {
   await page.locator("#category-industries-catering").click();
   await page.locator("#priceTier").getByRole("button", { name: "$", exact: true }).click();
   await page.locator("#yearsExperience").fill("5");
-  await page.locator("#description").fill("Test listing details");
+  await page.locator("#description").fill("We cater public events. We prepare menus for private parties.");
   await page.locator("#locationCountry").fill("Dominica");
   await page.getByRole("option", { name: "Dominica", exact: true }).click();
   await page.locator("#locationArea").fill("Roseau");
@@ -852,7 +859,7 @@ test("a resumed photo removal is explicit, preserves the gallery and survives th
   let server = {
     id: 316, status: "draft", stage: "details", revision: 8, step: 3, clientDraftId: "a".repeat(32),
     form: {
-      businessName: "Profile with photos", description: "Existing profile", category: "catering", tier: "free",
+      businessName: "Profile with photos", description: "We cater community events. We offer menus for groups of all sizes.", category: "catering", tier: "free",
       email: owner.email, location: "Roseau, Dominica", yearsExperience: "3", priceTier: "$",
       logoPreview: "https://media.example.test/logo.png", photoPreview: cover,
       coverPosition: "center", coverZoom: 1.2, coverFit: "contain", galleryPreviews: gallery,

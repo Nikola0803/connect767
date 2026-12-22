@@ -436,7 +436,7 @@ export default function ListingProfile({ data, isPreview = false }) {
               )}
               <div className="mt-8">
                 <div id="listing-overview" className="scroll-mt-28 rounded-2xl border border-background-200/80 bg-background-50 p-6 shadow-[0_10px_30px_rgba(29,42,35,0.05)] sm:p-8">
-                  <h2 id="listing-services" className="scroll-mt-28 mb-4 font-heading text-2xl font-medium text-foreground-950">About our Services</h2>
+                  <h2 id="listing-services" className="scroll-mt-28 mb-4 font-heading text-xl font-medium text-foreground-950">About</h2>
                   <p className="text-foreground-700 leading-relaxed whitespace-pre-line">
                     {data.description}
                   </p>

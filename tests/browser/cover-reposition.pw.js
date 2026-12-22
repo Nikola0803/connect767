@@ -35,7 +35,7 @@ test("listing signup only enables gestures in Reposition and discards unconfirme
     "POST /connect767/v1/listings/316/resume": {
       id: 316, status: "draft", stage: "details", revision: 8, step: 3, clientDraftId: "a".repeat(32),
       form: {
-        businessName: listing.title, description: "Walking tours", category: "catering", tier: "free",
+        businessName: listing.title, description: "We lead walking tours around Roseau. We can arrange private group tours.", category: "catering", tier: "free",
         email: owner.email, location: "Roseau, Dominica", yearsExperience: "3", priceTier: "$",
         photoPreview: photo, coverPosition: "center", coverZoom: 1, coverFit: "smart",
       },

@@ -219,7 +219,7 @@ test("Services scrolls to the service description when the listing has amenities
   });
   await openRoute(page, `${mockCmsUrl}/listings/${slug}`);
 
-  const about = page.getByRole("heading", { name: "About our Services" });
+  const about = page.getByRole("heading", { name: "About", exact: true });
   await expect(page.getByRole("heading", { name: "Amenities", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Profile sections" }).getByRole("button", { name: "Services", exact: true }).click();
 
