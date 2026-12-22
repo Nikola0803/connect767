@@ -1492,8 +1492,29 @@ class C767_REST_Listings
         return (string) $years;
     }
 
+    private static function has_two_description_sentences($description)
+    {
+        // Keep the boundaries and title abbreviations aligned with listingDescription.js.
+        preg_match_all('~[.!?…]+["\'”’»)\]}]*(?=[\s\p{Z}]|$)|[。！？]+[」』”’）]*~u', $description, $matches, PREG_OFFSET_CAPTURE);
+        $count = 0;
+        $start = 0;
+        foreach ($matches[0] ?? [] as [$ending, $offset]) {
+            $sentence = substr($description, $start, $offset - $start);
+            $next = $offset + strlen($ending);
+            if ($ending === '.' && $next < strlen($description)
+                && preg_match('~\b(?:mr|mrs|ms|dr|prof|sr|jr|e\.g|i\.e|[a-z])$~i', $sentence)) {
+                continue;
+            }
+            if (preg_match('~\p{L}~u', $sentence) && ++$count === 2) {
+                return true;
+            }
+            $start = $next;
+        }
+        return false;
+    }
+
     /** Validate every field marked required in AddListingPage. */
-    private static function required_listing_values(WP_REST_Request $request)
+    private static function required_listing_values(WP_REST_Request $request, $require_two_sentences = false)
     {
         $raw_years_experience = trim((string) $request->get_param('yearsExperience'));
         $values = [
@@ -1509,7 +1530,7 @@ class C767_REST_Listings
             'business_name' => 'Listing name',
             'category' => 'Industry',
             'price_tier' => 'Price tier',
-            'description' => 'Description',
+            'description' => 'Description of Goods or Services offered',
             'years_experience' => 'Years of experience',
             'location' => 'Location',
             'email' => 'Email',
@@ -1518,6 +1539,13 @@ class C767_REST_Listings
             if ($values[$key] === '') {
                 return new WP_Error('c767_missing_required_field', $label . ' is required.', ['status' => 400]);
             }
+        }
+        if ($require_two_sentences && !self::has_two_description_sentences($values['description'])) {
+            return new WP_Error(
+                'c767_description_requires_sentences',
+                'Write at least two complete sentences.',
+                ['status' => 400]
+            );
         }
         if (!preg_match('/^\d+$/', $raw_years_experience) || (int) $raw_years_experience > 80) {
             return new WP_Error('c767_invalid_years_experience', 'Years of experience must be a whole number from 0 to 80.', ['status' => 400]);
@@ -1712,7 +1740,7 @@ class C767_REST_Listings
             return $cover_validation;
         }
 
-        $required = self::required_listing_values($request);
+        $required = self::required_listing_values($request, true);
         if (is_wp_error($required)) {
             return $required;
         }
@@ -2050,7 +2078,7 @@ class C767_REST_Listings
             return new WP_Error('c767_not_owner', 'This listing does not belong to you.', ['status' => 403]);
         }
 
-        $required = self::required_listing_values($request);
+        $required = self::required_listing_values($request, $finalizing);
         if (is_wp_error($required)) {
             return $required;
         }

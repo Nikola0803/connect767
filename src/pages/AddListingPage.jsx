@@ -66,6 +66,7 @@ import {
   saveListingEditRecovery,
 } from "../lib/listingDrafts";
 import { useAuth } from "../hooks/useAuth";
+import { listingDescriptionError } from "../lib/listingDescription";
 import { DIRECTORY_COVER_FRAME, DIRECTORY_COVER_RATIO, imageCropStyle, normalizeImageFit, resolveSmartImageFit } from "../lib/imagePosition";
 import { decodeEntities } from "../lib/mappers";
 import {
@@ -96,6 +97,7 @@ import {
 } from "../lib/listingOnboarding";
 
 const GUEST_DRAFT_OWNER = "guest";
+const DESCRIPTION_LABEL = "Description of Goods or Services offered";
 const COVER_PHOTO_GUIDANCE = "Recommended for directory cards: 1600 × 1200 px (4:3). Max 2 MB.";
 
 const steps = [
@@ -229,7 +231,7 @@ function listingLocationFormFields(form) {
   };
 }
 
-export function missingBusinessRequiredFieldIds(form) {
+export function missingBusinessRequiredFieldIds(form, requireTwoSentences = true) {
   const locationFields = listingLocationFormFields(form);
   return [
     !String(form.businessName || "").trim() && "businessName",
@@ -237,7 +239,7 @@ export function missingBusinessRequiredFieldIds(form) {
     !form.priceTier && "priceTier",
     isDegreeTypeMissing(form) && "degreeType",
     !hasValidRequiredYears(form.yearsExperience) && "yearsExperience",
-    !String(form.description || "").trim() && "description",
+    listingDescriptionError(form.description, requireTwoSentences) && "description",
     !String(locationFields.area || "").trim() && "locationArea",
     !String(locationFields.country || "").trim() && "locationCountry",
   ].filter(Boolean);
@@ -388,7 +390,7 @@ const demoForm = {
   businessName: "James Local Fruits",
   category: "catering",
   priceTier: "$",
-  description: "Locally grown organic foods at affordable prices.",
+  description: "We grow fresh produce for families and restaurants in Roseau. Our market stall offers seasonal fruit and vegetables.",
   tags: "farm-to-table, organic, local produce",
   amenities: "Delivery, Pickup",
   location: "Roseau, Saint George Parish, Dominica",
@@ -880,6 +882,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     busy, finished: draftFinished,
   });
   const { restore, isActive } = sync;
+  const requireTwoDescriptionSentences = !isEditing && !sync.contactId;
   const [submissionStage, setSubmissionStage] = useState("");
   useEffect(() => {
     if (draftSyncEnabled && !auth.isAuthenticated) void prepareGallery(form.galleryFiles);
@@ -1276,7 +1279,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       [findIndustry(form.category), "Industry"],
       [form.priceTier, "Price tier"],
       [!isDegreeTypeMissing(form), "Degree Type"],
-      [form.description.trim(), "Description"],
+      [!listingDescriptionError(form.description, requireTwoDescriptionSentences), DESCRIPTION_LABEL],
       [hasValidRequiredYears(form.yearsExperience), "Years of experience (0–80)"],
       [hasCompleteListingLocation(form.location), "Location (city/state/parish and country)"],
     ]
@@ -1376,6 +1379,15 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       // acknowledged URLs and the latest revision instead of the old files.
       if (auth.isAuthenticated) listing = { ...sync.currentForm(), ...socialLinks };
       else listing.galleryFiles = preparedGallery(form.galleryFiles);
+      if (!meta.submittedContactId) {
+        const descriptionError = listingDescriptionError(listing.description);
+        if (descriptionError) {
+          setStep(2);
+          setRequiredAttentionStep(2);
+          setSubmitError(descriptionError);
+          return;
+        }
+      }
       setSubmissionStage(meta.submittedContactId ? "Saving booking settings…" :
         hasUploads(listing) ? "Uploading photos and submitting your listing…" :
         form.tier === "classified" ? "Saving your listing before payment…" : "Submitting for publication…");
@@ -1432,6 +1444,10 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       if (!isActive() || sync.captureConflict(err)) return;
       if (legacyCreation && [400, 413, 422].includes(err.status)) sync.recordLegacy(null, false);
       if (err.payload?.code === "c767_email_exists") setStep(1);
+      if (err.payload?.code === "c767_description_requires_sentences") {
+        setStep(2);
+        setRequiredAttentionStep(2);
+      }
       setSubmitError(err.message || "Something went wrong submitting your listing.");
     } finally {
       busy.current = false;
@@ -1592,8 +1608,6 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   };
 
   const canContinue = (accountValue = account) => {
-    // Description is required — it's the part of a listing that actually
-    // sells the business, and an empty one makes the profile look abandoned.
     if (step === 1) {
       const planIsSelected = form.tier === "free" || form.tier === "classified";
       const accountIsComplete =
@@ -1606,7 +1620,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
           accountValue.agree);
       return planIsSelected && accountIsComplete;
     }
-    if (step === 2) return missingBusinessRequiredFieldIds(form).length === 0;
+    if (step === 2) return missingBusinessRequiredFieldIds(form, requireTwoDescriptionSentences).length === 0;
     if (step === 3) {
       return hasValidEmail(form.email) && !invalidSocialPlatforms.length &&
         !coverPhotoError && !meetingMaximumError && hasCompletePayoutDetails(form);
@@ -1632,7 +1646,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
       ].filter(Boolean);
     }
     if (step === 2) {
-      return missingBusinessRequiredFieldIds(form);
+      return missingBusinessRequiredFieldIds(form, requireTwoDescriptionSentences);
     }
     if (step === 3) {
       return [
@@ -1706,6 +1720,9 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
 
   const showAccountRequiredErrors = requiredAttentionStep === 1;
   const showBusinessRequiredErrors = requiredAttentionStep === 2;
+  const descriptionError = showBusinessRequiredErrors
+    ? listingDescriptionError(form.description, requireTwoDescriptionSentences)
+    : "";
   const showPayoutRequiredErrors = requiredAttentionStep === 3;
   const planIsMissing = showAccountRequiredErrors && !form.tier;
   const contactEmailIsInvalid = requiredAttentionStep === 3 && !hasValidEmail(form.email);
@@ -2102,24 +2119,31 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                     />
                   </FormField>
                 </div>
-                <FormField
-                  label="Description"
-                  htmlFor="description"
-                  required
-                  hint="Drag the bottom-right corner to make this box bigger"
-                  error={showBusinessRequiredErrors && !form.description.trim() ? "Describe the products or services offered." : ""}
-                >
-                  <Textarea
-                    id="description"
-                    rows={4}
-                    placeholder="Describe goods or services offered"
-                    value={form.description}
-                    onChange={update("description")}
-                    error={showBusinessRequiredErrors && !form.description.trim()}
-                    aria-invalid={showBusinessRequiredErrors && !form.description.trim()}
+                <div>
+                  <FormField
+                    label={DESCRIPTION_LABEL}
+                    htmlFor="description"
                     required
-                  />
-                </FormField>
+                    hint={requireTwoDescriptionSentences ? undefined : "Drag the bottom-right corner to make this box bigger"}
+                    error={descriptionError}
+                  >
+                    <Textarea
+                      id="description"
+                      rows={4}
+                      placeholder="Describe the goods or services you offer"
+                      value={form.description}
+                      onChange={update("description")}
+                      error={Boolean(descriptionError)}
+                      aria-describedby={requireTwoDescriptionSentences && !descriptionError ? "description-hint" : undefined}
+                      required
+                    />
+                  </FormField>
+                  {requireTwoDescriptionSentences && !descriptionError && (
+                    <p id="description-hint" className="mt-1.5 text-xs text-foreground-500 font-label">
+                      Write at least two complete sentences.
+                    </p>
+                  )}
+                </div>
                 <FormField label="Tags" htmlFor="tags">
                   <Input
                     id="tags"
@@ -2910,7 +2934,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
                 {form.description && (
                   <div className="border-t border-background-200/70 pt-3">
                     <span className="text-sm text-foreground-600 font-label block mb-1.5">
-                      Description
+                      {DESCRIPTION_LABEL}
                     </span>
                     {/* Matches the live profile, so the review step shows the
                         paragraph breaks the owner actually typed rather than

@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.20 =
+* Require at least two complete sentences before submitting a new directory listing.
+* Let owners save unfinished listing descriptions as drafts.
+
 = 2.17.19 =
 * Add verified-purchase Shop reviews. Moderate new reviews under Products > Reviews in WooCommerce.
 * Share approved product ratings and reviews with the storefront and product structured data.

@@ -93,6 +93,9 @@ async function start() {
     });
     // Wait until both requests have passed authentication and routing.
     add_filter('rest_request_before_callbacks', static function($response,$handler,$request) {
+      if ($request->get_header('X-Draft-Test-Separate-Registration')) {
+        $_SERVER['REMOTE_ADDR']='127.0.0.2';
+      }
       if ($request->get_header('X-Draft-Test-Barrier')) {
         post_message_to_js('at-barrier');
       }
@@ -114,7 +117,7 @@ async function start() {
   });
 }
 function endpoint(path) { return path.startsWith('/wp/') || path.startsWith('/connect767/') ? path : '/connect767/v1/listings'+path; }
-async function call({token,path = '/draft',method='POST',data={},files,barrier=false,failUpload=false,guestCover=false}) {
+async function call({token,path = '/draft',method='POST',data={},files,barrier=false,failUpload=false,guestCover=false,separateRegistration=false}) {
   // Construct File in each process. Node IPC serializes request descriptors only.
   if (guestCover) {
     const bytes = await readFile(join(repo,'public','connect767-favicon.png'));
@@ -124,6 +127,7 @@ async function call({token,path = '/draft',method='POST',data={},files,barrier=f
   if (token) headers.authorization = 'Bearer '+token;
   if (failUpload) headers['x-draft-test-fail']='yes';
   if (barrier) headers['x-draft-test-barrier']='wait';
+  if (separateRegistration) headers['x-draft-test-separate-registration']='yes';
   const request = {headers, method,url:'/?rest_route='+endpoint(path)};
   if (method==='GET') request.url += '&'+new URLSearchParams(data);
   else if (files) {
@@ -171,8 +175,9 @@ async function race(one,two) {
 }
 const query = async code=>JSON.parse(await run(php,'global $wpdb;echo wp_json_encode('+code+');'));
 const uuid = () => randomUUID();
+const shortDescription = 'We provide listing services in Dominica.';
 const form = (title, tier='free') => ({
-  businessName:title, tier, category:'services', priceTier:'$', description:'Fixtures for WordPress integration.',
+  businessName:title, tier, category:'services', priceTier:'$', description:'We provide listing services in Dominica. We help local businesses reach new customers.',
   location:'Roseau, Dominica', yearsExperience:'8', email:'fixture@draft.test',
 });
 const draft = (title, tier) => ({clientDraftId:uuid(),baseRevision:0,operationId:uuid(),step:2,form:form(title,tier)});
@@ -547,8 +552,14 @@ if(child) {
     await group('finalization, booking and published edit',async()=>{
       const d=draft('Consultation');
       d.form.sellProducts=true;
-      const a=await create(d);
+      const a=await create({...d,form:{...d.form,description:shortDescription}});
+      assert.equal(a.form.description,shortDescription);
       const before=await state(a.id);
+      const short=final(d,a,session);
+      short.data.description=shortDescription;
+      assert.equal(check(await call(short),400).code,'c767_description_requires_sentences');
+      assert.deepEqual(await state(a.id),before);
+      passed('An incomplete description can be autosaved but cannot finalize a listing');
       check(await call({token,path:'/'+a.id,data:form('Ordinary edit')}),409);
       check(await booking(a.id,{...session,completeDraft:'1'}),409);
       check(await call(final(d,a,{...session,bookingDurationMinutes:1})),400);
@@ -576,8 +587,9 @@ if(child) {
       assert.deepEqual(await state(a.id),completed);
       assert.equal(await listingCount(),count);
       passed('Completed listings cannot be reopened, discarded, submitted twice, or recreated by a delayed request');
-      check(await call({token,path:'/'+a.id,data:{...form('Revised name'),tier:'classified',sellProducts:true}}));
+      check(await call({token,path:'/'+a.id,data:{...form('Revised name'),description:shortDescription,tier:'classified',sellProducts:true}}));
       assert.equal(await query("get_the_title("+a.id+")"),'Revised name');
+      assert.equal(await query("get_post_field('post_content',"+a.id+")"),shortDescription);
       assert.equal(await meta(a.id,'tier'),'Free');
       assert.equal(await status(a.id),'publish');
       passed('Ordinary editing still works on published listings without changing tier or status');
@@ -630,6 +642,8 @@ if(child) {
     });
     await group('registration',async()=>{
       const start=await listingCount();
+      const userCount=()=>query(`(int)$wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}")`);
+      const usersBefore=await userCount();
       const d=draft('Guest registration');
       const data={...d.form,clientDraftId:d.clientDraftId,baseRevision:0,media:{logo:'keep',coverPhoto:'replace'},
         registrationName:'Morgan Example',registrationEmail:'guest@draft.test',
@@ -640,6 +654,12 @@ if(child) {
       assert.equal(await query("email_exists('guest@draft.test')"),false);
       assert.equal(await listingCount(),start);
       passed('Guest registration rejects unchecked terms and malformed identity before creating an account');
+      // Keep this validation check out of the duplicate-registration client's five-attempt limit.
+      const short=check(await call({...request,separateRegistration:true,data:{...data,description:shortDescription}}),400);
+      assert.equal(short.code,'c767_description_requires_sentences');
+      assert.equal(await userCount(),usersBefore);
+      assert.equal(await listingCount(),start);
+      passed('Guest registration rejects one sentence before creating a user or listing');
 
       const attempts=await race(request,request);
       assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);

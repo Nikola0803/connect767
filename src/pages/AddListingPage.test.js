@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { listingDescriptionError } from "../lib/listingDescription";
 import {
   accountFromVisibleControls,
   hasCompleteListingLocation,
@@ -149,7 +150,7 @@ describe("missingBusinessRequiredFieldIds", () => {
         category: "accounting-and-bookkeeping",
         priceTier: "$$",
         yearsExperience: "7",
-        description: "Accounting services",
+        description: "We provide accounting services. We also help with payroll.",
         location: "Roseau, Saint George Parish, Dominica",
       }),
     ).toEqual([]);
@@ -167,7 +168,7 @@ describe("missingBusinessRequiredFieldIds", () => {
       category: "accounting-and-bookkeeping",
       priceTier: "$$",
       yearsExperience: "7",
-      description: "Accounting services",
+      description: "We provide accounting services. We also help with payroll.",
       location: "Roseau, Dominica",
       education,
       degreeType,
@@ -180,7 +181,7 @@ describe("missingBusinessRequiredFieldIds", () => {
       category: "accounting-and-bookkeeping",
       priceTier: "$$",
       yearsExperience: "7",
-      description: "Accounting services",
+      description: "We provide accounting services. We also help with payroll.",
     };
 
     expect(missingBusinessRequiredFieldIds({ ...required, location: "United States" })).toContain("locationCountry");
@@ -193,7 +194,7 @@ describe("missingBusinessRequiredFieldIds", () => {
       category: "accounting-and-bookkeeping",
       priceTier: "$$",
       yearsExperience: "7",
-      description: "Accounting services",
+      description: "We provide accounting services. We also help with payroll.",
       location: "Dominica",
       locationArea: "",
       locationCountry: "Dominica",
@@ -201,6 +202,19 @@ describe("missingBusinessRequiredFieldIds", () => {
 
     expect(missingBusinessRequiredFieldIds(required)).toContain("locationArea");
     expect(missingBusinessRequiredFieldIds({ ...required, locationArea: "Roseau" })).toEqual([]);
+  });
+});
+
+describe("listingDescriptionError", () => {
+  it("requires two complete sentences without counting titles, decimals, or punctuation alone", () => {
+    expect(listingDescriptionError("Dr. Joseph charges $10.50 per session. !!!")).toBeTruthy();
+    expect(listingDescriptionError("We offer lessons. We also provide transportation")).toBeTruthy();
+    expect(listingDescriptionError("Dr. Joseph offers music lessons. Ready to book?")).toBe("");
+  });
+
+  it("allows existing descriptions on the edit form", () => {
+    expect(listingDescriptionError("Accounting services", false)).toBe("");
+    expect(listingDescriptionError("  ", false)).toBeTruthy();
   });
 });
 
