@@ -119,6 +119,23 @@ img, video, canvas {
   height: 100%;
 }
 
+/* Some covers already have transparent rounded corners. Extend nearby pixels
+   behind those corners only, leaving the portrait and its crop untouched. */
+@supports (mask-image: radial-gradient(black, transparent)) {
+  .listing-cover-corners {
+    position: absolute;
+    inset: -8px;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--edge-photo), var(--edge-photo), var(--edge-photo), var(--edge-photo);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100%, 102%, 104%, 106%;
+    filter: blur(3px);
+    mask-image: radial-gradient(farthest-corner, transparent 82%, black 87%);
+  }
+}
+
 html:has(.cover-dialog[open]) {
   overflow: hidden;
 }

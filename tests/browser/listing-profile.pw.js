@@ -1,5 +1,51 @@
 import { expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
+test("Smart fills transparent cover corners without zooming the photo or changing gallery slides", async ({ page }) => {
+  const url = `${mockCmsUrl}/rounded-cover.png`;
+  const slide = `${mockCmsUrl}/other.png`;
+  await page.route((request) => [url, slide].includes(request.href), (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="100%" height="100%" rx="160" fill="#006640"/></svg>',
+  }));
+  await mockCms(page, {
+    "GET /wp/v2/listing": [{
+      id: 214, slug: "rounded-cover", title: { rendered: "Round Studio" }, featured_image: { url },
+      acf: { cover_fit: "smart", gallery: [{ url: slide, alt: "Another slide" }] },
+    }],
+  });
+  await openRoute(page, `${mockCmsUrl}/listings/rounded-cover`, "Round Studio");
+  const frame = page.locator("#listing-gallery section");
+  const photo = frame.locator("img");
+  await expect(photo).toHaveCSS("object-fit", "cover");
+  await expect(photo).toHaveCSS("transform", "none");
+  // Sample just inside the frame's own radius, outside the source photo's curve.
+  const screenshot = await frame.screenshot({ scale: "css", animations: "disabled" });
+  const corners = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + base64;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    return [10, image.width - 11].flatMap((x) =>
+      [10, image.height - 11].map((y) => Array.from(ctx.getImageData(x, y, 1, 1).data)),
+    );
+  }, screenshot.toString("base64"));
+  for (const [red, green, blue] of corners) {
+    expect(red).toBeLessThan(45);
+    expect(green).toBeGreaterThan(85);
+    expect(blue).toBeLessThan(100);
+  }
+  await page.getByRole("button", { name: "Next image" }).click();
+  await expect(photo).toHaveAttribute("alt", "Another slide");
+  await expect(photo).toHaveJSProperty("naturalWidth", 1600);
+  await expect(frame.locator(".listing-cover-corners")).toHaveCount(0);
+  await page.getByRole("button", { name: "Previous image" }).click();
+  await expect(frame.locator(".listing-cover-corners")).toHaveCount(1);
+});
+
 test("Full image keeps the whole cover visible even after a previous crop", async ({ page }) => {
   const url = `${mockCmsUrl}/wide-cover.svg`;
   await page.route(url, (route) => route.fulfill({
