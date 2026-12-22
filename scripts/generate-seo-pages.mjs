@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { heroImage, heroMobileImage, heroMobileMedia } from "../src/data/content.js";
+import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
 import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
 import {
@@ -21,6 +22,8 @@ const pages = JSON.parse(await fs.readFile(path.join(root, "src/data/seo-pages.j
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
+const organizationId = `${siteUrl}/#organization`;
+const returnPolicyUrl = `${siteUrl}/help#${shopReturnPolicy.anchor}`;
 const importedMediaUrl = `${cmsUrl}/wp-content/plugins/connect767-cms/assets/real-listings/`;
 const fixturePath = process.env.C767_SEO_CONTENT_FIXTURE;
 const maxFetchAttempts = 3;
@@ -104,17 +107,41 @@ async function loadListings() {
   return listings;
 }
 
+async function loadProductIdentifiers() {
+  // The full Connect767 shop response doesn't include these WooCommerce fields.
+  const url = `${cmsUrl}/wp-json/wc/store/v1/products?per_page=100&_fields=id,sku,global_unique_id,brands`;
+  const { data: products, totalPages } = await fetchJson(url, { paginated: true });
+  for (let page = 2; page <= totalPages; page++) {
+    products.push(...await fetchJson(`${url}&page=${page}`));
+  }
+  return products;
+}
+
 async function loadPublicContent() {
   if (fixturePath) {
     return JSON.parse(await fs.readFile(path.resolve(root, fixturePath), "utf8"));
   }
 
-  const [listings, posts, products] = await Promise.all([
+  const [listings, posts, products, productIdentifiers] = await Promise.all([
     loadListings(),
     fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&status=publish&_embed=wp:featuredmedia&_fields=id,slug,modified,title,excerpt,content,featured_image,featured_media,acf.fallback_image,meta.fallback_image,_links,_embedded`),
     fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100`),
+    loadProductIdentifiers().catch((error) => {
+      console.warn(`Product identifiers unavailable. Continuing without them. ${error.message}`);
+      return [];
+    }),
   ]);
-  return { listings, posts, products };
+  return { listings, posts, products, productIdentifiers };
+}
+
+function validGtin(value) {
+  const digits = typeof value === "string" ? value.trim() : "";
+  if (!/^(?:\d{8}|\d{12,14})$/.test(digits) || /^0+$/.test(digits)) return undefined;
+  const sum = Array.from(digits.slice(0, -1)).reverse().reduce(
+    (total, digit, index) => total + Number(digit) * (index % 2 === 0 ? 3 : 1),
+    0,
+  );
+  return (10 - sum % 10) % 10 === Number(digits.at(-1)) ? digits : undefined;
 }
 
 function fallbackLink(route) {
@@ -132,11 +159,14 @@ function crawlableFallback(route, meta) {
   const sections = studio
     ? studio.sections.map(({ heading, text }) => `<section><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(text)}</p></section>`).join("")
     : "";
+  const returns = route === "/help"
+    ? `<section id="${shopReturnPolicy.anchor}"><h2>${escapeHtml(shopReturnPolicy.title)}</h2><p>${escapeHtml(shopReturnPolicy.body)}</p></section>`
+    : "";
   const uniformLink = route === "/" ? '<p><a href="/uniforms">Custom team uniforms</a></p>' : "";
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
-      sections +
+      sections + returns +
       `<p><a href="${link.href}">${link.label}</a></p>` +
       uniformLink +
       `</article>` +
@@ -151,7 +181,7 @@ function structuredData(route, meta, canonical) {
   }];
   if (route === "/") {
     graph.push({
-      "@type": "Organization", "@id": `${siteUrl}/#organization`, name: "Connect767",
+      "@type": "Organization", "@id": organizationId, name: "Connect767",
       url: `${siteUrl}/`, logo: `${siteUrl}/connect767-favicon.png`,
       description: pages["/"].description, email: "info@connect767.com", telephone: "+1-862-253-2076",
     });
@@ -167,6 +197,10 @@ function structuredData(route, meta, canonical) {
       pageNode.name = meta.label;
       pageNode.image = meta.product.images;
       pageNode.sku = meta.product.sku;
+      pageNode.gtin = meta.product.gtin;
+      if (meta.product.brand) {
+        pageNode.brand = { "@type": "Brand", name: meta.product.brand };
+      }
       pageNode.offers = {
         "@type": "Offer",
         url: canonical,
@@ -174,8 +208,19 @@ function structuredData(route, meta, canonical) {
         price: meta.product.price,
         availability: `https://schema.org/${meta.product.availability}`,
         itemCondition: "https://schema.org/NewCondition",
-        seller: { "@type": "Organization", name: "Connect767", url: `${siteUrl}/` },
+        seller: { "@type": "Organization", "@id": organizationId, name: "Connect767", url: `${siteUrl}/` },
       };
+      if (meta.product.appliesShopReturnPolicy) {
+        pageNode.offers.hasMerchantReturnPolicy = { "@id": returnPolicyUrl };
+      }
+    }
+    if (route === "/help") {
+      graph.push({
+        "@type": "Organization", "@id": organizationId, name: "Connect767", url: `${siteUrl}/`,
+        hasMerchantReturnPolicy: {
+          "@type": "MerchantReturnPolicy", "@id": returnPolicyUrl, merchantReturnLink: returnPolicyUrl,
+        },
+      });
     }
     graph.push(pageNode);
     graph.push({
@@ -236,7 +281,8 @@ function sitemapXml(entries) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
 
-const { listings, posts, products } = await loadPublicContent();
+const { listings, posts, products, productIdentifiers = [] } = await loadPublicContent();
+const identifiersById = new Map(productIdentifiers.map((product) => [Number(product.id), product]));
 const publicEntries = Object.entries(pages).map(([route, meta]) => ({
   route,
   meta: route === "/listings/submit" ? {
@@ -323,6 +369,8 @@ for (const post of posts) {
 
 for (const product of products) {
   if (!validSlug(product.slug)) continue;
+  const identifiers = identifiersById.get(Number(product.id));
+  const brand = identifiers?.brands?.length === 1 ? plainText(identifiers.brands[0].name) : "";
   const name = plainText(product.name) || "Shop Product";
   const productDescription = product.short_description || product.description;
   const productImages = Array.isArray(product.images)
@@ -353,7 +401,10 @@ for (const product of products) {
       imageWidth: primaryImage?.width || "",
       imageHeight: primaryImage?.height || "",
       product: hasRichProductData ? {
-        sku: String(product.id),
+        sku: identifiers?.sku?.trim() || undefined,
+        gtin: validGtin(identifiers?.global_unique_id),
+        brand,
+        appliesShopReturnPolicy: product.ready_made === false,
         price: String(product.price),
         availability,
         images: productImages,

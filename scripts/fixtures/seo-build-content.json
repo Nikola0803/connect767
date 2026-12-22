@@ -32,8 +32,32 @@
       "short_description": "<p>A cotton T-shirt.</p>",
       "price": "25.00",
       "stock_status": "instock",
+      "ready_made": false,
       "images": [{ "src": "https://example.test/sample-shirt.png", "alt": "Sample Shirt" }],
       "categories": [{ "name": "Apparel" }]
+    },
+    {
+      "id": 1002,
+      "slug": "sample-made-to-order-kit",
+      "name": "Sample Made-to-Order Kit",
+      "price": "30.00",
+      "stock_status": "instock",
+      "ready_made": true,
+      "images": [{ "src": "https://example.test/sample-kit.png", "alt": "Sample Kit" }]
+    }
+  ],
+  "productIdentifiers": [
+    {
+      "id": 1001,
+      "sku": "sample-shirt-25",
+      "global_unique_id": "00012345600012",
+      "brands": [{ "name": "Sample Apparel" }]
+    },
+    {
+      "id": 1002,
+      "sku": "",
+      "global_unique_id": "00012345600013",
+      "brands": []
     }
   ]
 }
