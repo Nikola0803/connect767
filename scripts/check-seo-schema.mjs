@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
+import { uniformShippingPolicy } from "../src/data/uniformShippingPolicy.js";
+import { uniformShippingRate } from "../src/lib/uniformShipping.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -34,13 +36,32 @@ console.log(`Validated breadcrumb names for ${breadcrumbRoutes.length} generated
 
 const helpFile = path.join(dist, "help", "index.html");
 const helpHtml = await fs.readFile(helpFile, "utf8");
-const returnPolicy = schemaGraph(helpHtml, helpFile)
-  .find((node) => node["@type"] === "Organization")?.hasMerchantReturnPolicy;
+const merchant = schemaGraph(helpHtml, helpFile).find((node) => node["@type"] === "Organization");
+const returnPolicy = merchant?.hasMerchantReturnPolicy;
 if (returnPolicy?.["@type"] !== "MerchantReturnPolicy"
     || !returnPolicy.merchantReturnLink?.endsWith(`/help#${shopReturnPolicy.anchor}`)
     || returnPolicy["@id"] !== returnPolicy.merchantReturnLink
     || !helpHtml.includes(`id="${shopReturnPolicy.anchor}"`)) {
   throw new Error("The Help Center must publish a linked merchant return policy.");
+}
+
+const shippingPolicy = merchant?.department?.hasShippingService;
+if (shippingPolicy?.["@type"] !== "ShippingService"
+    || !shippingPolicy["@id"]?.endsWith(`/help#${uniformShippingPolicy.anchor}`)
+    || !Array.isArray(shippingPolicy.shippingConditions)
+    || shippingPolicy.shippingConditions.length === 0
+    || !helpHtml.includes(`id="${uniformShippingPolicy.anchor}"`)) {
+  throw new Error("The Help Center must publish a linked uniform shipping policy.");
+}
+for (const { shippingRate, shippingDestination, numItems } of shippingPolicy.shippingConditions) {
+  for (const { addressCountry } of shippingDestination) {
+    for (const quantity of [numItems.minValue, numItems.maxValue ?? numItems.minValue + 1]) {
+      if (shippingRate.currency !== "USD"
+          || shippingRate.value !== uniformShippingRate(addressCountry, quantity, "shipping", "ready-made")?.amount) {
+        throw new Error(`Uniform shipping policy does not match checkout for ${addressCountry}, ${quantity} units.`);
+      }
+    }
+  }
 }
 
 const entries = await fs.readdir(shopDirectory, { withFileTypes: true });
@@ -68,8 +89,16 @@ for (const entry of entries) {
   ].filter(Boolean);
   if (missing.length) throw new Error(`Invalid Product schema in ${file}: missing ${missing.join(", ")}`);
   const linkedPolicy = product.offers.hasMerchantReturnPolicy;
-  if (linkedPolicy && linkedPolicy["@id"] !== returnPolicy["@id"]) {
+  const finalSale = linkedPolicy?.["@type"] === "MerchantReturnPolicy"
+    && linkedPolicy.returnPolicyCategory === "https://schema.org/MerchantReturnNotPermitted"
+    && linkedPolicy.applicableCountry?.length > 0;
+  if (linkedPolicy && linkedPolicy["@id"] !== returnPolicy["@id"] && !finalSale) {
     throw new Error(`Product schema in ${file} references an unknown shop return policy.`);
+  }
+  const shipping = product.offers.shippingDetails;
+  if (shipping && (shipping["@type"] !== "OfferShippingDetails"
+      || shipping.hasShippingService?.["@id"] !== shippingPolicy["@id"])) {
+    throw new Error(`Product schema in ${file} references an unknown uniform shipping policy.`);
   }
   checked += 1;
 }

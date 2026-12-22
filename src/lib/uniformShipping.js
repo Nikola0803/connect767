@@ -26,6 +26,28 @@ export const UNIFORM_SHIPPING_COUNTRIES = [
 
 const NORTH_AMERICA = new Set(UNIFORM_SHIPPING_COUNTRIES[0].countries.map(([code]) => code));
 const CARIBBEAN = new Set(UNIFORM_SHIPPING_COUNTRIES[1].countries.map(([code]) => code));
+const NORTH_AMERICA_TIERS = [
+  [50, 450, "50+ units"],
+  [0, 300, "under 50 units"],
+];
+const READY_MADE_CARIBBEAN_TIERS = [
+  [51, 800, "more than 50 units"],
+  [22, 600, "22–50 units"],
+  [0, 450, "10–21 units"],
+];
+
+function publishedQuantityRanges(tiers) {
+  return tiers.map(([minimum, amount], index) => ({
+    minimum: Math.max(1, minimum),
+    maximum: index === 0 ? undefined : tiers[index - 1][0] - 1,
+    amount,
+  })).reverse();
+}
+
+export const READY_MADE_UNIFORM_SHIPPING_RATES = [
+  { ...UNIFORM_SHIPPING_COUNTRIES[0], tiers: publishedQuantityRanges(NORTH_AMERICA_TIERS) },
+  { ...UNIFORM_SHIPPING_COUNTRIES[1], tiers: publishedQuantityRanges(READY_MADE_CARIBBEAN_TIERS) },
+];
 
 export const DOMINICA_PICKUP_FEE_USD = 60;
 
@@ -42,22 +64,18 @@ export function uniformShippingRate(country, unitCount, fulfillmentMethod = "shi
       label: "Dominica pickup service · US$60.00",
     };
   }
-  const highVolume = units >= 50;
   if (NORTH_AMERICA.has(code)) {
+    const [, amount, rangeLabel] = NORTH_AMERICA_TIERS.find(([minimum]) => units >= minimum);
     return {
       zone: "north-america",
       zoneLabel: "North America",
-      amount: highVolume ? 450 : 300,
-      label: `North America uniform shipping · ${highVolume ? "50+" : "under 50"} units`,
+      amount,
+      label: `North America uniform shipping · ${rangeLabel}`,
     };
   }
   if (CARIBBEAN.has(code)) {
     const tiers = checkoutType === "ready-made"
-      ? [
-          [51, 800, "more than 50 units"],
-          [22, 600, "22–50 units"],
-          [0, 450, "10–21 units"],
-        ]
+      ? READY_MADE_CARIBBEAN_TIERS
       : [
           [51, 1000, "more than 50 units"],
           [31, 750, "31–50 units"],

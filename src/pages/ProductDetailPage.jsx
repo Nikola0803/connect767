@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
 import { useCart } from "../hooks/useCart";
 import { getProductBySlug } from "../data/repository";
+import { uniformShippingPolicy } from "../data/uniformShippingPolicy";
 import Button from "../components/ui/Button";
 import { Spinner, ErrorState } from "../components/ui/States";
 import DominicaCheckoutNotice from "../components/DominicaCheckoutNotice";
@@ -330,6 +331,11 @@ export default function ProductDetailPage() {
                     ? product.productionTimeline
                     : "Production timing is not listed. Contact Connect767 to confirm."}
                 </p>
+                {product.needsShipping && product.storeAvailability === "both" && (
+                  <a href={`/help#${uniformShippingPolicy.anchor}`} className="mt-2 inline-block text-xs font-semibold underline underline-offset-2">
+                    View pre-designed uniform shipping rates
+                  </a>
+                )}
               </div>
             )}
             <p className="-mt-4 mb-6 text-xs text-foreground-500">{getCurrencyDisclosure()}</p>

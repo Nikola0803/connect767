@@ -43,7 +43,21 @@
       "price": "30.00",
       "stock_status": "instock",
       "ready_made": true,
+      "needs_shipping": true,
+      "purchasable": true,
+      "store_availability": "both",
       "images": [{ "src": "https://example.test/sample-kit.png", "alt": "Sample Kit" }]
+    },
+    {
+      "id": 1003,
+      "slug": "classic-connect767-hoodies",
+      "name": "Classic Connect767 Hoodies",
+      "short_description": "<p>We do not accept returns or exchanges on this print-on-demand product.</p>",
+      "price": "30.00",
+      "stock_status": "instock",
+      "ready_made": false,
+      "store_availability": "united_states",
+      "images": [{ "src": "https://example.test/sample-hoodie.png", "alt": "Sample Hoodie" }]
     }
   ],
   "productIdentifiers": [
