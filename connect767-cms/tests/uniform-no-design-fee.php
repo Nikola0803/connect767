@@ -17,6 +17,10 @@ class WP_REST_Request
 }
 
 class WC_Product {}
+class WP_Error
+{
+    public function __construct($code, $message, $data) {}
+}
 
 class WC_Order_Item_Shipping
 {
@@ -164,7 +168,7 @@ function check($condition, $message)
 $params = [
     'order' => [
         'sport' => 'soccer',
-        'roster' => [['name' => 'Test Team', 'quantity' => 22]],
+        'roster' => [['name' => 'Test Team', 'quantity' => 22, 'shirtSize' => 'M', 'shortSize' => 'M']],
         'logoApplication' => 'Embroidery',
         'fanJerseyAdded' => true,
         'supporterJerseys' => [['size' => 'M', 'sleeve' => 'Long', 'quantity' => 1]],
@@ -174,6 +178,18 @@ $params = [
     'email' => 'checkout@example.test',
     'shipping' => ['country' => 'DM', 'fulfillmentMethod' => 'shipping'],
 ];
+$prepare = new ReflectionMethod(C767_Uniform_Checkout::class, 'prepare_design_payload');
+$prepare->setAccessible(true);
+$row = $params['order']['roster'][0];
+foreach ([['quantity' => 0], ['quantity' => ''], ['quantity' => '8.9'], ['quantity' => 100], ['quantity' => 125], ['shirtSize' => 'UNKNOWN'], ['shortSize' => '']] as $invalid) {
+    $bad = [$row, $invalid + $row];
+    check(is_wp_error(C767_REST_Uniform_Quotes::sanitize_roster($bad)), 'Quote silently accepted an invalid roster row.');
+    check(is_wp_error($prepare->invoke(null, ['sport' => 'basketball', 'roster' => $bad], 0)), 'Checkout silently accepted an invalid roster row.');
+}
+$split = [['quantity' => 99] + $row, ['quantity' => '26'] + $row];
+$prepared = $prepare->invoke(null, ['sport' => 'basketball', 'roster' => $split], 0);
+check($prepared['unit_count'] === 125 && $prepared['kits_total'] === 3750.0, 'Split rows did not retain all units.');
+check($prepared['payload']['roster'] === C767_REST_Uniform_Quotes::sanitize_roster($split), 'Quote and stored checkout roster must match.');
 $request = new WP_REST_Request($params);
 $subtotal = 820.00; // 22 kits with embroidery and one long-sleeved supporter jersey.
 $tax = 12.34;

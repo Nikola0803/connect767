@@ -1,4 +1,5 @@
 import { uniformImage } from "./content";
+import { rosterSizes, validRosterQuantity } from "../lib/roster";
 
 /**
  * `modelUrl` is the GLB the 3D preview loads for that sport, served from
@@ -170,8 +171,8 @@ export function sportConfigFor(slug) {
 export const fitTypeOptions = ["Men", "Women", "Youth"];
 export const kitTypeOptions = ["Full", "Shirt"];
 export const logoApplicationOptions = ["Sublimated", "Embroidery"];
-export const shirtSizeOptions = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
-export const shortSizeOptions = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
+export const shirtSizeOptions = rosterSizes;
+export const shortSizeOptions = rosterSizes;
 export const sockSizeOptions = ["Youth", "Small", "Medium", "Large", "XL"];
 export const bottomLengthOptions = ["Short", "Regular", "Long"];
 export const playerRoleOptions = ["Player", "Goalkeeper", "Coach / Staff"];
@@ -254,8 +255,9 @@ export function minimumFullKitsFor(sport) {
   return uniformPricingFor(sport).minimum;
 }
 
+const rosterQuantity = entry => validRosterQuantity(entry?.quantity) ? Number(entry.quantity) : 0;
 export const fullKitCount = (roster = []) => roster.reduce((total, entry) =>
-  total + (entry?.name?.trim() ? Math.max(1, Math.min(99, Number.parseInt(entry.quantity, 10) || 1)) : 0), 0);
+  total + (entry?.name?.trim() ? rosterQuantity(entry) : 0), 0);
 
 export function normalizeExtraTeamShirts(rows = []) {
   if (!Array.isArray(rows)) return [];
@@ -294,7 +296,7 @@ export function kitUnitPrice({ sport = "soccer", sleeve, collar, insideCollarMes
 export function mixedSleeveSurcharge(sleeve, roster = []) {
   if (sleeve !== "Mixed") return 0;
   return roster.reduce((total, entry) => total + (entry.sleevePreference === "Long"
-    ? Math.max(1, Math.min(99, parseInt(entry.quantity, 10) || 1)) * ADD_ON_PRICES.sleeveLong : 0), 0);
+    ? rosterQuantity(entry) * ADD_ON_PRICES.sleeveLong : 0), 0);
 }
 
 export function supporterJerseyLongSleeveCount(rows = []) {
@@ -327,7 +329,7 @@ export function kitAddOnBreakdown({
   if (sleeve === "Long") add("long-sleeves", "Long sleeves", kits, ADD_ON_PRICES.sleeveLong);
   if (sleeve === "Mixed") {
     const longSleeveKits = roster.reduce((total, entry) => total + (entry?.sleevePreference === "Long"
-      ? Math.max(1, Math.min(99, Number.parseInt(entry.quantity, 10) || 1)) : 0), 0);
+      ? rosterQuantity(entry) : 0), 0);
     add("mixed-long-sleeves", "Long-sleeve upgrades", longSleeveKits, ADD_ON_PRICES.sleeveLong);
   }
   if (collar === "Polo") add("polo-collars", "Polo-style collars", kits, ADD_ON_PRICES.collarPolo);

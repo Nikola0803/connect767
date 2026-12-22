@@ -27,7 +27,7 @@ const server = await bootWordPressAndRequestHandler({
   },
 });
 const php = await server.getPrimaryPhp();
-for (const file of ['class-rest-listings', 'trait-listing-draft-routes', 'class-draft-sync', 'class-listing-draft-media']) {
+for (const file of ['class-rest-listings', 'trait-listing-draft-routes', 'class-draft-sync', 'class-listing-draft-media', 'class-classified-terms']) {
   php.writeFile('/tmp/' + file + '.php', await readFile(join(repo, 'connect767-cms/includes', file + '.php')));
 }
 const mu = '/wordpress/wp-content/mu-plugins';

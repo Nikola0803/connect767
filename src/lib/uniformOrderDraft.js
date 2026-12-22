@@ -1,22 +1,23 @@
+import { uniformDraftStorage } from "./uniformDraftStorage";
 export const UNIFORM_ORDER_DRAFT_KEY = "c767:uniform-order-designs:v1";
 
-const storage = () => (typeof window === "undefined" ? null : window.localStorage);
-
-export function loadUniformOrderDesigns() {
+export function loadUniformOrderDesigns(storage = uniformDraftStorage()) {
   try {
-    const value = JSON.parse(storage()?.getItem(UNIFORM_ORDER_DRAFT_KEY) || "[]");
+    const value = JSON.parse(storage.getItem(UNIFORM_ORDER_DRAFT_KEY) || "[]");
     return Array.isArray(value) ? value.filter((item) => item?.id && item?.payload) : [];
   } catch {
     return [];
   }
 }
 
-export function persistUniformOrderDesigns(items) {
+export function persistUniformOrderDesigns(items, storage = uniformDraftStorage()) {
   try {
     const compact = (items || []).map((item) => ({
       ...item,
       payload: {
         ...item.payload,
+        contact: undefined,
+        shipping: undefined,
         // Generated previews can exceed localStorage's quota. The protected
         // project file remains server-side and is still bound by projectId.
         previewImage: String(item.payload?.previewImage || "").length <= 1500000
@@ -24,7 +25,8 @@ export function persistUniformOrderDesigns(items) {
           : null,
       },
     }));
-    storage()?.setItem(UNIFORM_ORDER_DRAFT_KEY, JSON.stringify(compact));
+    if (compact.length) storage.setItem(UNIFORM_ORDER_DRAFT_KEY, JSON.stringify(compact));
+    else storage.removeItem(UNIFORM_ORDER_DRAFT_KEY);
     return true;
   } catch {
     return false;

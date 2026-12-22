@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 
 require_once __DIR__ . '/class-draft-sync.php';
 require_once __DIR__ . '/class-listing-draft-media.php';
+require_once __DIR__ . '/class-classified-terms.php';
 require_once __DIR__ . '/trait-listing-draft-routes.php';
 
 class C767_REST_Listings
@@ -251,6 +252,7 @@ class C767_REST_Listings
         add_filter('rest_post_dispatch', [__CLASS__, 'private_listing_headers'], 10, 3);
         add_action(self::PUBLICATION_RETRY_HOOK, [__CLASS__, 'retry_publication'], 10, 3);
         C767_Listing_Draft_Media::init();
+        C767_Classified_Terms::init();
     }
 
     /**
@@ -469,6 +471,10 @@ class C767_REST_Listings
             if (is_wp_error($post)) {
                 return $post;
             }
+            $expiry = C767_Classified_Terms::expire_locked((int) $post->ID);
+            if (is_wp_error($expiry)) {
+                return $expiry;
+            }
             if (self::is_incomplete_submission($post->ID) || self::listing_draft_stage($post) === 'details') {
                 return C767_Draft_Sync::unavailable();
             }
@@ -489,9 +495,7 @@ class C767_REST_Listings
                     if ($current_tier !== 'Classified') {
                         // Older downgrades could leave a previous purchase on an active Free listing.
                         // Start this upgrade with its own payment, not a receipt for an earlier plan.
-                        delete_post_meta($post_id, '_c767_stripe_payment_intent');
-                        delete_post_meta($post_id, '_c767_paypal_order_id');
-                        delete_post_meta($post_id, '_c767_classified_checkout');
+                        self::clear_classified_checkout($post_id);
                         if (get_post_meta($post_id, 'payment_status', true) === 'paid'
                             && !update_post_meta($post_id, 'payment_status', 'n/a')) {
                             return new WP_Error('c767_upgrade_save_failed', 'The plan upgrade could not be started. Please try again.', ['status' => 500]);
@@ -512,12 +516,12 @@ class C767_REST_Listings
             }
 
             if ($current_tier !== 'Free' || $pending_upgrade) {
-                update_post_meta($post_id, 'tier', 'Free');
+                if ($current_tier !== 'Free' && !update_post_meta($post_id, 'tier', 'Free')) {
+                    return new WP_Error('c767_downgrade_save_failed', 'The plan change could not be saved. Please try again.', ['status' => 500]);
+                }
                 update_post_meta($post_id, 'payment_status', 'n/a');
                 delete_post_meta($post_id, self::CLASSIFIED_UPGRADE_META);
-                delete_post_meta($post_id, '_c767_stripe_payment_intent');
-                delete_post_meta($post_id, '_c767_paypal_order_id');
-                delete_post_meta($post_id, '_c767_classified_checkout');
+                self::clear_classified_checkout($post_id);
                 if (!$pending_upgrade && self::is_ready_submission($post_id)) {
                     self::publish_completed_submission($post_id);
                 }
@@ -531,6 +535,14 @@ class C767_REST_Listings
         });
     }
 
+    public static function clear_classified_checkout($id)
+    {
+        C767_Classified_Terms::retire($id);
+        delete_post_meta($id, '_c767_stripe_payment_intent');
+        delete_post_meta($id, '_c767_paypal_order_id');
+        delete_post_meta($id, '_c767_classified_checkout');
+    }
+
     /** Serialize checkout and plan changes for one listing, including both payment providers. */
     public static function with_listing_plan_lock($post_id, callable $callback)
     {
@@ -541,7 +553,7 @@ class C767_REST_Listings
         });
     }
 
-    private static function with_submission_lease($name, callable $callback)
+    public static function with_submission_lease($name, callable $callback)
     {
         global $wpdb;
         $lease = (time() + 120) . ':' . wp_generate_uuid4();
@@ -557,6 +569,9 @@ class C767_REST_Listings
             }
         }
         if ($locked !== 1) {
+            if (strpos($name, 'c767_product_review_') === 0) {
+                return new WP_Error('c767_review_busy', 'A review is being saved. Please wait a moment.', ['status' => 409]);
+            }
             if (strpos($name, 'c767_listing_signup_') === 0) {
                 return new WP_Error('c767_registration_in_progress', 'This account is being created. Please wait a moment.', ['status' => 409]);
             }
@@ -1163,6 +1178,8 @@ class C767_REST_Listings
                 }
             }
             $legacy_featured_tier = get_post_meta($post->ID, 'tier', true) === 'Featured';
+            $expired = C767_Classified_Terms::expired($post->ID);
+            $expires = C767_Classified_Terms::expires_at($post->ID);
             $featured_until = (string) get_post_meta($post->ID, 'featured_until', true);
             $featured_active = $legacy_featured_tier || (
                 get_post_meta($post->ID, 'featured', true) === '1'
@@ -1190,10 +1207,12 @@ class C767_REST_Listings
                 // back to an empty Industry selector when public REST embeds
                 // are cached or omit taxonomy parent data.
                 'industrySlug' => sanitize_key($industry_slug),
-                'tier' => $legacy_featured_tier ? 'Free' : (get_post_meta($post->ID, 'tier', true) ?: 'Free'),
+                'tier' => $legacy_featured_tier || $expired ? 'Free' : (get_post_meta($post->ID, 'tier', true) ?: 'Free'),
+                'classifiedExpiresAt' => $expires && !$expired && get_post_meta($post->ID, 'payment_status', true) === 'paid'
+                    ? gmdate('c', $expires) : null,
                 'featured' => $featured_active,
                 'featuredUntil' => $featured_until,
-                'paymentStatus' => get_post_meta($post->ID, 'payment_status', true) ?: 'n/a',
+                'paymentStatus' => $expired ? 'n/a' : (get_post_meta($post->ID, 'payment_status', true) ?: 'n/a'),
                 'location' => get_post_meta($post->ID, 'location_display', true) ?: '',
                 'rating' => get_post_meta($post->ID, 'rating', true) ?: '0',
                 'reviewCount' => get_post_meta($post->ID, 'review_count', true) ?: '0',

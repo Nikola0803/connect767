@@ -7,6 +7,8 @@ const NO_GUIDE_VIEWS = ["inside-label"];
 const ProductStage = forwardRef(function ProductStage(
   {
     productType,
+    sleeveStyle,
+    proof = false,
     view,
     color,
     layers,
@@ -30,7 +32,7 @@ const ProductStage = forwardRef(function ProductStage(
   };
 
   return (
-    <div className="w-full rounded-[28px] bg-gradient-to-br from-background-100/80 to-background-50 border border-background-200/60 p-6 md:p-10 flex items-center justify-center shadow-inner">
+    <div className={proof ? "w-full" : "w-full rounded-[28px] bg-gradient-to-br from-background-100/80 to-background-50 border border-background-200/60 p-6 md:p-10 flex items-center justify-center shadow-inner"}>
       <div
         ref={stageRef}
         onMouseDown={onBackgroundClick}
@@ -54,7 +56,7 @@ const ProductStage = forwardRef(function ProductStage(
         )}
 
         <div className="absolute inset-6 md:inset-10">
-          <ProductGraphic productType={productType} view={view} color={color} />
+          <ProductGraphic productType={productType} view={view} color={color} sleeveStyle={sleeveStyle} />
         </div>
 
         {fill?.pattern && fill.pattern !== "none" && (
@@ -76,7 +78,7 @@ const ProductStage = forwardRef(function ProductStage(
         {/* Print-safe-area guide, doubling as a direct upload dropzone —
             matches Printful's own "Upload or drop your design here" print
             area when nothing's been placed there yet. */}
-        {showPrintGuide && (
+        {!proof && showPrintGuide && (
           <label
             className={`absolute inset-[22%] rounded-sm flex items-center justify-center text-center transition-colors ${
               isEmpty
@@ -108,7 +110,7 @@ const ProductStage = forwardRef(function ProductStage(
         {viewLayers.map((layer) => (
           <ProductDraggableLayer
             key={layer.id}
-            layer={layer}
+            layer={proof ? { ...layer, autoEdit: false } : layer}
             stageRef={stageRef}
             selected={layer.id === selectedId}
             onSelect={onSelect}

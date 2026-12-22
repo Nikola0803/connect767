@@ -61,6 +61,13 @@ export default defineConfig(({ mode }) => ({
           // without eagerly loading the listing editor on public pages.
           groups: [
             { name: 'app-shell', tags: ['$initial'] },
+            // Keep related small routes lazy but compress their shared UI
+            // strings together. Do not pull the homepage's blog card into
+            // the article bundle or the payment SDK into checkout receipts.
+            { name: 'info', test: /[\\/](About|Terms|Privacy|Help|NotFound)Page\.jsx$/, includeDependenciesRecursively: false },
+            { name: 'articles', test: /[\\/]Blog(Post)?Page\.jsx$/, includeDependenciesRecursively: false },
+            { name: 'booking-controls', test: /[\\/]Booking(NotificationHistory|ReminderPreferences)\.jsx$/, includeDependenciesRecursively: false },
+            { name: 'catalog', test: /[\\/](Shop|ProductDetail)Page\.jsx$/, includeDependenciesRecursively: false },
             { name: 'ui', test: /[\\/](Button|FormField|DemoModeNotice|States|useAsync|TierBadge|DefaultListingCover)\.jsx?$/ },
             { name: 'account', test: /((Auth|ForgotPassword|ResetPassword)Page|AuthLayout)\.jsx/ },
             // Compress shared listing controls together without pulling their

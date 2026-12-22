@@ -100,6 +100,11 @@ $context = [
     'readyMadeExtras' => ['fitType' => 'Men'],
 ];
 $expect_error($checkout([$kit], 1, $context), 'c767_ready_made_minimum');
+foreach ([['quantity' => 10.9], ['quantity' => '10.0'], ['shirtSize' => 'UNKNOWN'], ['bottomSize' => '']] as $invalid) {
+    $bad = $context;
+    $bad['readyMadeRoster'][0] = $invalid + $bad['readyMadeRoster'][0];
+    $expect_error($checkout([array_replace($kit, ['qty' => 10])], 1, $bad), 'c767_ready_made_roster_invalid');
+}
 $uniform_order = $checkout([array_replace($kit, ['qty' => 10, 'price' => 1])], 1, $context);
 $check($uniform_order instanceof WC_Order && (float) $uniform_order->get_subtotal() === 250.0,
     'Ten verified basketball kit units use server-calculated $250 merchandise subtotal');

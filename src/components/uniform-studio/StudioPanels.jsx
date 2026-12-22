@@ -1061,6 +1061,7 @@ async function loadTemplateReference(src) {
 }
 
 export function AIArtworkPanel({
+  draftStorage,
   sport,
   templateName = "",
   templateDescription = "",
@@ -1224,21 +1225,21 @@ export function AIArtworkPanel({
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(promptHistoryKey) || "[]");
+      const saved = JSON.parse(draftStorage.getItem(promptHistoryKey) || "[]");
       setPromptHistory(Array.isArray(saved) ? saved.slice(0, 30) : []);
     } catch {
       setPromptHistory([]);
     }
-  }, [promptHistoryKey]);
+  }, [draftStorage, promptHistoryKey]);
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(promptArchiveKey) || "[]");
+      const saved = JSON.parse(draftStorage.getItem(promptArchiveKey) || "[]");
       setArchivedPrompts(Array.isArray(saved) ? saved.slice(0, 70) : []);
     } catch {
       setArchivedPrompts([]);
     }
-  }, [promptArchiveKey]);
+  }, [draftStorage, promptArchiveKey]);
 
   useEffect(() => {
     const projectId = securityContext?.projectId;
@@ -1246,10 +1247,10 @@ export function AIArtworkPanel({
     historySyncRef.current = projectId;
     let active = true;
     const localCurrent = (() => {
-      try { return JSON.parse(window.localStorage.getItem(promptHistoryKey) || "[]"); } catch { return []; }
+      try { return JSON.parse(draftStorage.getItem(promptHistoryKey) || "[]"); } catch { return []; }
     })();
     const localArchived = (() => {
-      try { return JSON.parse(window.localStorage.getItem(promptArchiveKey) || "[]"); } catch { return []; }
+      try { return JSON.parse(draftStorage.getItem(promptArchiveKey) || "[]"); } catch { return []; }
     })();
     loadDesignHistory(projectId)
       .then(async (history) => {
@@ -1268,7 +1269,7 @@ export function AIArtworkPanel({
         /* Browser history remains available if account sync is temporarily offline. */
       });
     return () => { active = false; };
-  }, [securityContext?.authenticated, securityContext?.projectId, promptHistoryKey, promptArchiveKey]);
+  }, [securityContext?.authenticated, securityContext?.projectId, draftStorage, promptHistoryKey, promptArchiveKey]);
 
   const savePrompt = ({ prompt, promptMode, kind, name, promptStyle, response }) => {
     const entry = {
@@ -1283,7 +1284,7 @@ export function AIArtworkPanel({
     };
     setPromptHistory((current) => {
       const next = [entry, ...current].slice(0, 30);
-      try { window.localStorage.setItem(promptHistoryKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      try { draftStorage.setItem(promptHistoryKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
       return next;
     });
     if (securityContext?.authenticated && securityContext.projectId) {
@@ -1295,8 +1296,8 @@ export function AIArtworkPanel({
   const clearPromptHistory = () => {
     setPromptHistory([]);
     setArchivedPrompts([]);
-    try { window.localStorage.removeItem(promptHistoryKey); } catch { /* storage unavailable */ }
-    try { window.localStorage.removeItem(promptArchiveKey); } catch { /* storage unavailable */ }
+    try { draftStorage.removeItem(promptHistoryKey); } catch { /* storage unavailable */ }
+    try { draftStorage.removeItem(promptArchiveKey); } catch { /* storage unavailable */ }
     if (securityContext?.authenticated && securityContext.projectId) {
       clearDesignHistory(securityContext.projectId).catch(() => { /* Local history has already been cleared. */ });
     }
@@ -1594,11 +1595,11 @@ export function AIArtworkPanel({
     if (promptHistory.length) {
       setArchivedPrompts((current) => {
         const next = [...promptHistory, ...current].slice(0, 70);
-        try { window.localStorage.setItem(promptArchiveKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
+        try { draftStorage.setItem(promptArchiveKey, JSON.stringify(next)); } catch { /* storage unavailable */ }
         return next;
       });
       setPromptHistory([]);
-      try { window.localStorage.removeItem(promptHistoryKey); } catch { /* storage unavailable */ }
+      try { draftStorage.removeItem(promptHistoryKey); } catch { /* storage unavailable */ }
     }
     if (securityContext?.authenticated && securityContext.projectId) {
       startDesignConversation(securityContext.projectId, `${sport || "Uniform"} design`).catch(() => { /* Continue with a local chat if sync is offline. */ });

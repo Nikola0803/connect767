@@ -19,10 +19,53 @@ class C767_REST_Product_Quotes
     const MAX_LAYERS = 50;
     const MAX_LAYERS_JSON_BYTES = 262144;
     const MAX_PREVIEW_BYTES = 3145728;
+    const SLEEVE_LABELS = ['short' => 'Short sleeves', 'long' => 'Long sleeves', 'none' => 'Sleeveless'];
 
     public static function init()
     {
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
+        add_action('add_meta_boxes_product_quote', [__CLASS__, 'register_proof_box']);
+    }
+
+    public static function register_proof_box()
+    {
+        add_meta_box('c767-product-proof', 'Customer design', [__CLASS__, 'render_proof'], 'product_quote', 'normal', 'high');
+    }
+
+    private static function valid_preview($preview)
+    {
+        if (!is_string($preview) || strlen($preview) > self::MAX_PREVIEW_BYTES
+            || !preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#D', $preview, $match)) {
+            return false;
+        }
+        $bytes = base64_decode(explode(',', $preview, 2)[1], true);
+        $info = $bytes ? @getimagesizefromstring($bytes) : false;
+        return $info && $info['mime'] === 'image/' . $match[1] && $info[0] * $info[1] <= 16000000;
+    }
+
+    public static function render_proof($post)
+    {
+        if ($post->post_type !== 'product_quote' || !current_user_can('edit_post', $post->ID)) {
+            return;
+        }
+        $data = json_decode((string) get_post_meta($post->ID, 'quote_payload', true), true);
+        $preview = get_post_meta($post->ID, 'preview_image', true);
+        $fields = [
+            'Product' => $data['productType'] ?? '',
+            'Sleeves' => self::SLEEVE_LABELS[$data['sleeveStyle'] ?? ''] ?? 'Not specified',
+            'Color' => $data['color'] ?? '',
+            'Quantity' => $data['quantity'] ?? '',
+            'Sizes' => $data['sizes'] ?? '',
+            'Contact' => get_post_meta($post->ID, 'contact_email', true),
+        ];
+        foreach ($fields as $label => $value) {
+            printf('<p><strong>%s</strong> %s</p>', esc_html($label), esc_html($value));
+        }
+        if (self::valid_preview($preview)) {
+            printf('<img style="max-width:100%%;height:auto" alt="Submitted design preview" src="%s">', esc_attr($preview));
+        } else {
+            echo '<p>Preview unavailable. Confirm the design with the customer before production.</p>';
+        }
     }
 
     public static function register_routes()
@@ -42,7 +85,17 @@ class C767_REST_Product_Quotes
         }
 
         $product_type = sanitize_text_field((string) $request->get_param('productType'));
-        $quantity = max(1, min(self::MAX_QUANTITY, (int) $request->get_param('quantity')));
+        $sleeve = $request->get_param('sleeveStyle') ?? '';
+        $needs_sleeve = in_array(sanitize_title($product_type), ['t-shirt', 'tshirt', 'jersey', 'hoodie'], true);
+        if (!is_string($sleeve) || (($needs_sleeve || $sleeve !== '') && !isset(self::SLEEVE_LABELS[$sleeve]))) {
+            return new WP_Error('c767_sleeve_invalid', 'Choose short sleeves, long sleeves or sleeveless before requesting an order.', ['status' => 400]);
+        }
+        $quantity = filter_var($request->get_param('quantity'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => self::MAX_QUANTITY],
+        ]);
+        if ($quantity === false) {
+            return new WP_Error('c767_quote_quantity', 'Enter a whole quantity between 1 and 500.', ['status' => 400]);
+        }
         $layers = $request->get_param('layers');
 
         if (!is_array($layers) || empty($layers)) {
@@ -57,10 +110,10 @@ class C767_REST_Product_Quotes
             return new WP_Error('c767_quote_email_required', 'Enter a valid email address before requesting an order.', ['status' => 400]);
         }
 
-        $preview = (string) $request->get_param('previewImage');
-        if ($preview !== '' && (!preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#D', $preview)
-            || strlen($preview) > self::MAX_PREVIEW_BYTES)) {
-            return new WP_Error('c767_preview_invalid', 'The design preview must be a PNG, JPEG, or WebP under 3 MB.', ['status' => 413]);
+        $preview = $request->get_param('previewImage');
+        if (!self::valid_preview($preview)) {
+            $too_large = is_string($preview) && strlen($preview) > self::MAX_PREVIEW_BYTES;
+            return new WP_Error('c767_preview_invalid', 'A valid design preview is required. Go back to your design and try again.', ['status' => $too_large ? 413 : 400]);
         }
 
         $title = sprintf(
@@ -82,20 +135,20 @@ class C767_REST_Product_Quotes
 
         $payload = [
             'productType' => $product_type,
+            'sleeveStyle' => $sleeve,
             'color' => sanitize_text_field((string) $request->get_param('color')),
             'quantity' => $quantity,
             'sizes' => sanitize_text_field((string) $request->get_param('sizes')),
             'layers' => $layers,
         ];
 
-        update_post_meta($post_id, 'quote_payload', wp_json_encode($payload));
+        // WordPress unslashes meta on write. Preserve escaped artwork text.
+        update_post_meta($post_id, 'quote_payload', wp_slash(wp_json_encode($payload)));
         update_post_meta($post_id, 'quantity', $quantity);
 
         // The preview image is a large base64 PNG from html-to-image — store
         // it as its own meta key so it's easy to skip when just listing orders.
-        if ($preview) {
-            update_post_meta($post_id, 'preview_image', $preview);
-        }
+        update_post_meta($post_id, 'preview_image', $preview);
 
         update_post_meta($post_id, 'contact_email', $email);
 
@@ -103,8 +156,9 @@ class C767_REST_Product_Quotes
         $to = get_option('admin_email');
         $subject = sprintf('Connect767 — New custom product order — %s x%d', $product_type ?: 'product', $quantity);
         $body = sprintf(
-            "Product: %s\nQuantity: %d\nContact: %s\nSubmitted by: %s\n\nView in wp-admin: %s",
+            "Product: %s\nSleeves: %s\nQuantity: %d\nContact: %s\nSubmitted by: %s\n\nView in wp-admin: %s",
             $product_type ?: 'Custom product',
+            self::SLEEVE_LABELS[$sleeve] ?? 'Not applicable',
             $quantity,
             $email ?: 'not provided',
             $user ? $user->user_email : 'Guest',

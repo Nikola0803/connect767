@@ -38,6 +38,7 @@ import { deliveryAddressSnapshot, deliveryAddressUsesPostalCode, deliveryPhoneVa
 import { dominicaCheckoutOptions } from "../lib/dominicaCheckout";
 import { hostedOrderReference, rememberHostedCheckout, safeHostedPaymentUrl } from "../lib/hostedCheckout";
 import useHostedCheckout from "../hooks/useHostedCheckout";
+import { showCheckoutReceipt } from "../lib/checkoutReceipt";
 
 let stripePromise = null;
 const emptyShipping = {
@@ -143,8 +144,8 @@ export default function CheckoutPage() {
   const [placingLocalOrder, setPlacingLocalOrder] = useState(false);
   const [pickupRequested, setPickupRequested] = useState(false);
   const [couponInput, setCouponInput] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState(null);
-  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponRequest, setCouponRequest] = useState(null);
+  const [couponResult, setCouponResult] = useState(null);
   const [couponError, setCouponError] = useState("");
   const [requestingQuote, setRequestingQuote] = useState(false);
   const [useDifferentOrderContact, setUseDifferentOrderContact] = useState(false);
@@ -177,7 +178,11 @@ export default function CheckoutPage() {
   const showGuestChoice = isGuestShopCheckout && !guestCheckoutSelected;
   const uniformAccountToken = hasReadyMadeDesigns && isAuthenticated ? getStoredToken() : null;
   const accountRequired = hasReadyMadeDesigns && !uniformAccountToken;
+  const cartKey = JSON.stringify(items.map(({ slug, variationId, qty }) => ({ slug, variationId, qty })));
+  const appliedCoupon = couponResult?.cartKey === cartKey && couponResult.request === couponRequest ? couponResult : null;
+  const couponLoading = Boolean(couponRequest && !appliedCoupon);
   const activeCardCheckout = !accountRequired && cardCheckout?.uniformAccountToken === uniformAccountToken
+    && cardCheckout.cartKey === cartKey && cardCheckout.coupon === appliedCoupon
     ? cardCheckout
     : null;
   const extrasStatus = readyMadeExtrasStatus(items, readyMadeExtras, readyMadeRoster);
@@ -247,7 +252,7 @@ export default function CheckoutPage() {
   const checkoutShipping = deliveryAddressReviewEnabled
     ? { ...deliveryShipping, addressConfirmed: deliveryAddressConfirmed }
     : standardShipping;
-  const orderStarting = startingEmbeddedCheckout || startingPaypalCheckout || fallingBack || placingLocalOrder || requestingQuote;
+  const orderStarting = couponLoading || startingEmbeddedCheckout || startingPaypalCheckout || fallingBack || placingLocalOrder || requestingQuote;
   const orderActionsDisabled = accountRequired || !isLiveApi || orderStarting;
   const readyMadeQuoteReference = useMemo(() => `C767-RM-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${String(items[0]?.slug || items[0]?.key || "DRAFT").replace(/[^a-z0-9]/gi, "").slice(0, 6).toUpperCase() || "DRAFT"}`, [readyMadeItemKeys]);
   const readyMadeQuoteData = buildReadyMadeQuoteData({
@@ -409,28 +414,35 @@ export default function CheckoutPage() {
     setReadyMadeRoster((current) => current.filter((row) => currentKeys.has(row.productKey)));
   }, [readyMadeItemKeys]);
 
-  const applyCoupon = async () => {
+  // Never display a discount or start a payment for a different basket.
+  useEffect(() => {
+    if (!couponRequest || cartKey === "[]") return;
+    let active = true;
+    validateCartCoupon(JSON.parse(cartKey), couponRequest.code, couponRequest.email).then((result) => {
+      if (!active) return;
+      setCouponResult({ ...result, cartKey, request: couponRequest });
+      setCouponInput(result.code || couponRequest.code);
+    }).catch((err) => {
+      if (!active) return;
+      setCouponRequest(null);
+      setCouponError(err.message || "That coupon code could not be applied.");
+    });
+    return () => { active = false; };
+  }, [couponRequest, cartKey]);
+
+  const applyCoupon = () => {
     const code = couponInput.trim();
     if (!code) {
       setCouponError("Enter a coupon or discount code.");
       return;
     }
-    setCouponLoading(true);
     setCouponError("");
-    try {
-      const result = await validateCartCoupon(items, code, email);
-      setAppliedCoupon(result);
-      setCouponInput(result.code || code.toUpperCase());
-    } catch (err) {
-      setAppliedCoupon(null);
-      setCouponError(err.message || "That coupon code could not be applied.");
-    } finally {
-      setCouponLoading(false);
-    }
+    setCouponRequest({ code: code.toUpperCase(), email });
   };
 
   const removeCoupon = () => {
-    setAppliedCoupon(null);
+    setCouponRequest(null);
+    setCouponResult(null);
     setCouponInput("");
     setCouponError("");
   };
@@ -441,7 +453,10 @@ export default function CheckoutPage() {
     setError(null);
     try {
       const result = await createPaymentIntent(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
-      if (result.clientSecret) setCardCheckout({ ...result, uniformAccountToken });
+      if (!result?.orderId || !result.clientSecret || !result.accessToken) {
+        throw new Error("Card checkout is unavailable. Please try again or choose another payment method.");
+      }
+      setCardCheckout({ ...result, uniformAccountToken, cartKey, coupon: appliedCoupon });
     } catch (err) {
       setError(err.message || "Couldn't start checkout. Please try again.");
     } finally {
@@ -474,8 +489,8 @@ export default function CheckoutPage() {
     setError(null);
     try {
       const result = await createCartLocalDominicaOrder(items, email, standardShipping, checkoutOrderContext);
+      showCheckoutReceipt(navigate, result, "local-dominica");
       clearCart();
-      navigate(`/checkout/thank-you?order=${result.orderId}&payment=local-dominica`);
     } catch (err) {
       setError(err.message || "Couldn't reserve this order for local payment.");
       setPlacingLocalOrder(false);
@@ -488,8 +503,8 @@ export default function CheckoutPage() {
     setError(null);
     try {
       const result = await createCartQuoteRequest(items, checkoutEmail, checkoutShipping, checkoutOrderContext);
+      showCheckoutReceipt(navigate, result, "quote");
       clearCart();
-      navigate(`/checkout/thank-you?order=${result.orderId}&payment=quote`);
     } catch (err) {
       setError(err.message || "Couldn't submit this quote request.");
       setRequestingQuote(false);
@@ -872,9 +887,9 @@ export default function CheckoutPage() {
                   }
                 }}
                 captureOrder={(id, accessToken) => captureCartPaypalOrder(id, accessToken)}
-                onSuccess={(id) => {
+                onSuccess={(id, result) => {
+                  showCheckoutReceipt(navigate, result, "paid", id);
                   clearCart();
-                  navigate(`/checkout/thank-you?order=${id}`);
                 }}
                 onError={(message) => setError(message)}
               />
@@ -938,7 +953,10 @@ export default function CheckoutPage() {
             <StripePaymentForm
               orderId={activeCardCheckout.orderId}
               accessToken={activeCardCheckout.accessToken}
-              onSuccess={() => navigate(`/checkout/thank-you?order=${activeCardCheckout.orderId}`)}
+              onSuccess={(result) => {
+                showCheckoutReceipt(navigate, result, "paid", activeCardCheckout.orderId);
+                clearCart();
+              }}
             />
           </Elements>
         ))}
@@ -1019,7 +1037,7 @@ function StripePaymentForm({ orderId, accessToken, onSuccess }) {
     try {
       const result = await confirmOrder(orderId, accessToken);
       if (result.status === "paid") {
-        onSuccess();
+        onSuccess(result);
       } else {
         setError("Payment is still processing — check your email for confirmation shortly.");
         setSubmitting(false);

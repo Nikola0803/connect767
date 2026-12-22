@@ -1,5 +1,4 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { productTypes as fallbackProductTypes, garmentColorPalette as fallbackColorPalette, fontOptions } from "../data/customizer";
 import { getProductTypes, submitProductCustomOrder } from "../data/repository";
 import ProductStage from "../components/product-customizer/ProductStage";
@@ -9,6 +8,7 @@ import SelectedLayerBar from "../components/product-customizer/SelectedLayerBar"
 import Button from "../components/ui/Button";
 import { Input, Textarea } from "../components/ui/FormField";
 import { formatUsd, getCurrencyDisclosure } from "../lib/currency";
+import { isDarkStudioBackground } from "../components/uniform-studio/studioBackgrounds";
 
 const Product3DStage = lazy(() => import("../components/product-customizer/garment3d/Product3DStage"));
 const DesignCapture = lazy(() => import("../components/product-customizer/garment3d/DesignCapture"));
@@ -73,8 +73,48 @@ const nextLayerId = () => `layer-${Date.now()}-${layerIdCounter++}`;
 let uploadIdCounter = 0;
 const nextUploadId = () => `upload-${Date.now()}-${uploadIdCounter++}`;
 
+// Render a clean proof of every decorated side, even when the editor is in
+// 3D mode or the last tab the buyer inspected has no artwork.
+function QuoteProof({ product, color, layers, sleeveStyle, width, onCapture }) {
+  const proofRef = useRef(null);
+  const placements = product.placements.filter((p) => layers.some((layer) => layer.view === p.key));
+  const columns = Math.min(placements.length, 2);
+  useEffect(() => {
+    let active = true;
+    async function capture() {
+      try {
+        const { toPng } = await import("html-to-image");
+        if (!active) return;
+        const node = proofRef.current;
+        await Promise.all(Array.from(node.querySelectorAll("img"), (image) => image.decode()));
+        const preview = await toPng(node, {
+          pixelRatio: placements.length > 1 ? 1 : 1.5,
+          skipFonts: !layers.some((layer) => layer.type === "clipart"),
+        });
+        if (active) onCapture(preview.startsWith("data:image/png;base64,") && preview.length <= 3145728 ? preview : "");
+      } catch {
+        if (active) onCapture("");
+      }
+    }
+    capture();
+    return () => { active = false; };
+  }, [product, color, layers, sleeveStyle, width, placements.length, onCapture]);
+
+  return (
+    <div aria-hidden inert className="fixed top-0 left-0 w-0 h-0 overflow-hidden">
+      <div ref={proofRef} className="grid bg-background-50 text-foreground-950" style={{ width: width * columns, gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+        {placements.map((p) => (
+          <div key={p.key}>
+            <ProductStage proof productType={product.slug} view={p.key} color={color} layers={layers} sleeveStyle={sleeveStyle} />
+            <p className="py-1 text-center text-sm">{p.label}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ProductCustomizerPage() {
-  const navigate = useNavigate();
   // ---------- Product config: admin-managed via wp-admin when a backend is
   // connected (see repository.js's getProductTypes()), local fixtures
   // otherwise. ----------
@@ -128,6 +168,7 @@ export default function ProductCustomizerPage() {
   };
 
   const [quantity, setQuantity] = useState(12);
+  const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= 500;
   const [sizes, setSizes] = useState("");
   const [email, setEmail] = useState("");
   const [sleeveStyle, setSleeveStyle] = useState("short");
@@ -135,6 +176,7 @@ export default function ProductCustomizerPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [previewImg, setPreviewImg] = useState(null);
+  const [proofWidth, setProofWidth] = useState(448);
 
   const product = productTypes.find((p) => p.slug === productType) || null;
   const colorPalette = product?.colorPalette || fallbackColorPalette;
@@ -149,6 +191,7 @@ export default function ProductCustomizerPage() {
     const next = productTypes.find((p) => p.slug === slug);
     if (!next) return;
     setProductType(slug);
+    setSleeveStyle(["tshirt", "t-shirt", "jersey", "hoodie"].includes(slug) ? "short" : undefined);
     setView(next.placements[0].key);
     setColor((next.colorPalette || fallbackColorPalette)[0] || "#ffffff");
     setLayers([]);
@@ -183,7 +226,7 @@ export default function ProductCustomizerPage() {
         size: 16,
         rotation: 0,
         text: "",
-        color: "#1b1a16",
+        color: isDarkStudioBackground(color) ? "#ffffff" : "#1b1a16",
         fontFamily: fontOptions[0].family,
         opacity: 100,
         autoEdit: true,
@@ -220,7 +263,7 @@ export default function ProductCustomizerPage() {
     const id = nextLayerId();
     setLayers((ls) => [
       ...ls,
-      { id, type: "clipart", view, x: 50, y: 40, size: 16, rotation: 0, icon: clip.icon, color: "#1b1a16", opacity: 100 },
+      { id, type: "clipart", view, x: 50, y: 40, size: 16, rotation: 0, icon: clip.icon, color: isDarkStudioBackground(color) ? "#ffffff" : "#1b1a16", opacity: 100 },
     ]);
     setSelectedLayerId(id);
   };
@@ -233,22 +276,13 @@ export default function ProductCustomizerPage() {
   };
 
   const handleRequestOrder = async () => {
-    let preview = null;
-    if (stageRef.current) {
-      try {
-        const { toPng } = await import("html-to-image");
-        preview = await toPng(stageRef.current, { pixelRatio: 1.5, skipFonts: true });
-        setPreviewImg(preview);
-      } catch {
-        setPreviewImg(null);
-      }
-    }
-
+    if (submitting || !previewImg || !validQuantity) return;
     setSubmitError(null);
     setSubmitting(true);
     try {
       await submitProductCustomOrder({
         productType: product.label,
+        sleeveStyle,
         color,
         technique: "dtg",
         quantity,
@@ -256,7 +290,7 @@ export default function ProductCustomizerPage() {
         email,
         layers,
         estimatedTotal: pricing.total.toFixed(2),
-        previewImage: preview,
+        previewImage: previewImg,
       });
       setSubmitted(true);
     } catch (err) {
@@ -370,6 +404,7 @@ export default function ProductCustomizerPage() {
               <ProductStage
                 ref={stageRef}
                 productType={productType}
+                sleeveStyle={sleeveStyle}
                 view={view}
                 color={color}
                 layers={layers}
@@ -411,7 +446,6 @@ export default function ProductCustomizerPage() {
                     onDelete={removeLayer}
                     sleeveStyle={sleeveStyle}
                     onSleeveChange={setSleeveStyle}
-                    productType={product}
                   />
                 </div>
               ) : (
@@ -431,7 +465,12 @@ export default function ProductCustomizerPage() {
                 variant="accent"
                 icon="ri-arrow-right-line"
                 disabled={layers.length === 0}
-                onClick={() => setStep("order")}
+                onClick={() => {
+                  setProofWidth(stageRef.current?.clientWidth || Math.min(448, window.innerWidth - 74));
+                  setPreviewImg(null);
+                  setSubmitError(null);
+                  setStep("order");
+                }}
                 className="w-full"
               >
                 Continue
@@ -448,11 +487,12 @@ export default function ProductCustomizerPage() {
   // Order details
   if (step === "order") {
     return (
-      <div className="fixed inset-0 h-[100dvh] w-screen bg-background-950 overflow-y-auto flex items-start sm:items-center justify-center z-40">
-        <div className="w-full max-w-md p-4 sm:p-6 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="fixed inset-0 h-[100dvh] w-screen bg-background-950 overflow-y-auto z-40">
+        <div className="mx-auto w-full max-w-md p-4 sm:p-6 py-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setStep("design")}
+            disabled={submitting}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-background-50 hover:text-primary-300 transition-colors mb-6"
           >
             <i className="ri-arrow-left-line" />
@@ -461,7 +501,21 @@ export default function ProductCustomizerPage() {
 
           <div className="rounded-2xl bg-background-900 border border-background-800 p-6">
             <h2 className="font-heading text-xl font-medium text-background-50 mb-1">Order details</h2>
-            <p className="text-xs text-background-400 font-label mb-6">{product.label}</p>
+            <p className="text-sm text-background-200 mb-3">
+              {product.label}{sleeveStyle && ` · ${{ short: "Short sleeves", long: "Long sleeves", none: "Sleeveless" }[sleeveStyle]}`}
+            </p>
+            {previewImg === null ? (
+              <>
+                <QuoteProof product={product} layers={layers} color={color} sleeveStyle={sleeveStyle} width={proofWidth} onCapture={setPreviewImg} />
+                <p role="status" className="text-sm text-background-200 mb-4">Preparing your design preview…</p>
+              </>
+            ) : previewImg ? (
+              <img src={previewImg} alt="Order design preview" className="mx-auto mb-4 max-h-72 rounded-lg" />
+            ) : (
+              <p role="alert" className="text-sm text-background-100 mb-4">
+                We couldn’t prepare your design preview. <button type="button" className="underline" onClick={() => setPreviewImg(null)}>Retry</button> or go back to review your artwork.
+              </p>
+            )}
 
             <label className="block text-xs font-semibold text-background-100 mb-1.5" htmlFor="quantity">
               Quantity
@@ -470,11 +524,15 @@ export default function ProductCustomizerPage() {
               id="quantity"
               type="number"
               min="1"
+              max="500"
+              step="1"
               value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
-              className="mb-3 bg-background-800 border-background-700 text-background-50"
+              aria-invalid={!validQuantity}
+              onChange={(e) => setQuantity(e.target.value === "" ? "" : Number(e.target.value))}
+              className="mb-3 bg-background-800 border-background-700 text-background-50!"
             />
 
+            {!validQuantity ? <p className="mb-3 text-sm text-background-100" role="alert">Enter a whole quantity between 1 and 500.</p> : (
             <div className="rounded-xl bg-gradient-to-br from-primary-900 to-primary-800 border border-primary-700 p-3.5 mb-4">
               <div className="flex items-center justify-between text-xs text-background-200 font-label mb-1">
                 <span>Base price</span>
@@ -495,6 +553,7 @@ export default function ProductCustomizerPage() {
               </div>
               <p className="mt-2 text-[10px] text-background-200">{getCurrencyDisclosure()}</p>
             </div>
+            )}
 
             <label className="block text-xs font-semibold text-background-100 mb-1.5" htmlFor="sizes">
               Sizes needed
@@ -505,7 +564,7 @@ export default function ProductCustomizerPage() {
               placeholder="e.g. 4x S, 6x M, 2x L"
               value={sizes}
               onChange={(e) => setSizes(e.target.value)}
-              className="mb-4 bg-background-800 border-background-700 text-background-50"
+              className="mb-4 bg-background-800 border-background-700 text-background-50!"
             />
 
             <label className="block text-xs font-semibold text-background-100 mb-1.5" htmlFor="quote-email">
@@ -518,7 +577,7 @@ export default function ProductCustomizerPage() {
               placeholder="you@email.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mb-4 bg-background-800 border-background-700 text-background-50"
+              className="mb-4 bg-background-800 border-background-700 text-background-50!"
             />
 
             <div className="pt-4 border-t border-background-800">
@@ -531,7 +590,7 @@ export default function ProductCustomizerPage() {
               <Button
                 type="button"
                 variant="accent"
-                disabled={submitting}
+                disabled={submitting || !previewImg || !validQuantity}
                 onClick={handleRequestOrder}
                 icon="ri-arrow-right-line"
                 className="w-full"

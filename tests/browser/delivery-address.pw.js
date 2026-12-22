@@ -165,6 +165,8 @@ test("guest Shop checkout confirms a Dominica delivery without a postal code bef
   await confirm.click();
   await payment.click();
   await expect.poll(() => cardRequests.length).toBe(1);
+  await expect(main.getByText(/Card checkout is unavailable/)).toBeVisible();
+  await expect(payment).toBeEnabled();
   expect(cardRequests[0].authorization).toBeUndefined();
   expect(cardRequests[0].body).toMatchObject({
     items: [{ slug: physicalItem.slug, qty: 1 }],
@@ -287,7 +289,7 @@ for (const [cartType, items] of [
       signedIn: false,
       path,
       items,
-      roster: [{ productKey: readyMadeItem.key, name: "Synthetic player", quantity: readyMadeItem.qty }],
+      roster: [{ productKey: readyMadeItem.key, name: "Synthetic player", shirtSize: "L", bottomSize: "M", quantity: readyMadeItem.qty }],
       extras: { fitType: "Men" },
       config: { stripeEnabled: true, paypalEnabled: false },
     });

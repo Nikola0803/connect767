@@ -412,6 +412,11 @@ export default function DashboardPage() {
                           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold leading-none ${status.className}`}>{status.label}</span>
                           <TierBadge tier={item.tier} featured={item.featured} />
                         </div>
+                        {item.tier === "Classified" && item.classifiedExpiresAt && (
+                          <p className="mt-1 text-sm text-foreground-700">
+                            Classified ends <time dateTime={item.classifiedExpiresAt}>{new Date(item.classifiedExpiresAt).toLocaleDateString("en", { dateStyle: "long" })}</time>. No automatic charge.
+                          </p>
+                        )}
                         <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1 text-sm text-foreground-700">
                           {item.category && <span className="min-w-0 break-words">{decodeEntities(item.category)}</span>}
                           {item.location && (

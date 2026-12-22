@@ -449,14 +449,10 @@ class C767_Uniform_Checkout
             $payload['sleeve'] = 'Sleeveless';
         }
         $payload['aiPromptHistory'] = self::sanitize_prompt_history($payload['aiPromptHistory'] ?? []);
-        $roster = (array) ($payload['roster'] ?? []);
-        $unit_count = 0;
-        foreach ($roster as $entry) {
-            $entry = (array) $entry;
-            if (sanitize_text_field((string) ($entry['name'] ?? '')) !== '') {
-                $unit_count += max(1, min(99, absint($entry['quantity'] ?? 1)));
-            }
-        }
+        $roster = C767_REST_Uniform_Quotes::sanitize_roster($payload['roster'] ?? []);
+        if (is_wp_error($roster)) return $roster;
+        $payload['roster'] = $roster;
+        $unit_count = array_sum(array_column($roster, 'quantity'));
         if ($unit_count < 1) return new WP_Error('c767_empty_roster', 'Add at least one player to design ' . ($index + 1) . ' before checkout.', ['status' => 400]);
         $minimum_check = C767_REST_Uniform_Quotes::validate_full_kit_minimum($payload['sport'] ?? '', $unit_count);
         if (is_wp_error($minimum_check)) return $minimum_check;
@@ -465,10 +461,7 @@ class C767_Uniform_Checkout
         $long_sleeve_count = 0;
         if (($payload['sleeve'] ?? '') === 'Mixed') {
             foreach ($roster as $entry) {
-                $entry = (array) $entry;
-                if (sanitize_text_field((string) ($entry['name'] ?? '')) !== '' && ($entry['sleevePreference'] ?? '') === 'Long') {
-                    $long_sleeve_count += max(1, min(99, absint($entry['quantity'] ?? 1)));
-                }
+                if ($entry['sleevePreference'] === 'Long') $long_sleeve_count += $entry['quantity'];
             }
         }
         $extra_team_shirts = self::sanitize_supporter_jerseys($payload['extraTeamShirts'] ?? []);

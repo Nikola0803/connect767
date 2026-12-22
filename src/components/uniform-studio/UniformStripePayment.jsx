@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { showCheckoutReceipt } from "../../lib/checkoutReceipt";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { confirmUniformPayment } from "../../data/repository";
@@ -16,6 +18,7 @@ function stripeFor(key) {
 }
 
 function UniformCardPaymentForm({ session, onError, termsAccepted }) {
+  const navigate = useNavigate();
   const stripe = useStripe();
   const elements = useElements();
   const [paying, setPaying] = useState(false);
@@ -33,7 +36,7 @@ function UniformCardPaymentForm({ session, onError, termsAccepted }) {
     }
     try {
       const confirmed = await confirmUniformPayment(session.orderId, session.accessToken);
-      if (confirmed.status === "paid") window.location.assign(`/checkout/thank-you?order=${session.orderId}`);
+      if (confirmed.status === "paid") showCheckoutReceipt(navigate, confirmed, "paid", session.orderId);
       else onError("Payment is processing. Check your email for confirmation shortly.");
     } catch (error) {
       onError(error.message || "Payment was submitted, but confirmation is still pending.");

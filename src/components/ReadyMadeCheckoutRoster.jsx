@@ -6,7 +6,7 @@ import ReadyMadeArtworkFiles from "./ReadyMadeArtworkFiles";
 import { readyMadeArtworkIssue } from "../lib/readyMadeArtwork";
 import { readyMadeSocksRequired } from "../lib/readyMadeSocks";
 
-const sizes = ["XS", "S", "M", "L", "XL", "2XL", "3XL"];
+import { rosterSizes as sizes, validRosterQuantity, rosterQuantityHint } from "../lib/roster";
 const fitTypes = ["Men", "Women", "Youth"];
 export const SUPPORTER_JERSEY_PRICE = 15;
 export const EXTRA_SOCK_PRICE = 5;
@@ -81,10 +81,11 @@ export function readyMadeRosterStatus(items = [], roster = []) {
   const readyMadeItems = items.filter((item) => item.readyMade);
   const requirements = readyMadeItems.map((item) => {
     const required = Math.max(1, Math.floor(Number(item.qty) || 1));
-    const assigned = roster
-      .filter((row) => row.productKey === item.key)
-      .reduce((sum, row) => sum + Math.max(0, Math.floor(Number(row.quantity) || 0)), 0);
-    return { key: item.key, title: item.title, required, assigned, valid: assigned === required };
+    const rows = roster.filter((row) => row.productKey === item.key);
+    const invalidRow = rows.some(row => !validRosterQuantity(row.quantity)
+      || !sizes.includes(row.shirtSize) || !sizes.includes(row.bottomSize) || !row.name?.trim());
+    const assigned = rows.reduce((sum, row) => sum + (validRosterQuantity(row.quantity) ? Number(row.quantity) : 0), 0);
+    return { key: item.key, title: item.title, required, assigned, invalidRow, valid: !invalidRow && assigned === required };
   });
   return { requirements, valid: requirements.length === 0 || requirements.every((item) => item.valid) };
 }
@@ -128,7 +129,7 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
   const showDesignSelect = readyMadeItems.length > 1 || !selectedRequirement;
   const remaining = selectedRequirement ? selectedRequirement.required - selectedRequirement.assigned : 0;
   const missingRows = status.requirements.some((item) => item.assigned < item.required);
-  const overfilled = status.requirements.find((item) => item.assigned > item.required);
+  const overfilled = status.requirements.find((item) => item.assigned > item.required || item.invalidRow);
   const designError = !selectedRequirement
     ? "Choose a design for this player."
     : remaining <= 0
@@ -136,7 +137,8 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
       : "";
   const nameError = entry.name.trim() ? "" : "Enter a player or team name.";
   const entryQuantity = Number(entry.quantity);
-  const quantityError = Number.isFinite(entryQuantity) && entryQuantity >= 1 ? "" : "Enter a quantity of at least 1.";
+  const quantityError = !validRosterQuantity(entry.quantity) ? rosterQuantityHint
+    : remaining > 0 && entryQuantity > remaining ? `Only ${remaining} left to assign for this design. Enter ${remaining} or fewer.` : "";
   const entryIssue = (designError && (showDesignSelect ? "design" : "add"))
     || (nameError && "name") || (quantityError && "quantity");
   const attempted = validationAction === "continue";
@@ -167,7 +169,7 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
       focusRosterIssue(sectionRef.current, entryIssue);
       return;
     }
-    const quantity = Math.min(remaining, Math.floor(entryQuantity));
+    const quantity = entryQuantity;
     const selectedProduct = readyMadeItems.find((item) => item.key === entry.productKey);
     setRoster((current) => [...current, { ...entry, productSlug: selectedProduct?.slug || "", productTitle: selectedProduct?.title || "", id: crypto.randomUUID?.() || `${Date.now()}-${current.length}`, quantity }]);
     const nextProductKey = quantity === remaining
@@ -201,6 +203,7 @@ export default function ReadyMadeCheckoutRoster({ items, roster, setRoster, extr
         {status.requirements.map((requirement) => (
           <div key={requirement.key} role="status" tabIndex={requirement.key === overfilled?.key ? -1 : undefined} data-roster-control={requirement.key === overfilled?.key ? "overfilled" : undefined} className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${requirement.valid ? "border-primary-200 bg-primary-50" : attempted ? "border-accent-400 bg-accent-50 ring-2 ring-accent-100" : "border-background-200 bg-background-100/60"}`}>
             <span className="font-semibold text-foreground-900">{requirement.title}
+              {requirement.invalidRow && <span className="block text-xs text-accent-800">Remove and re-add any row with a missing name, invalid size or quantity outside 1–99.</span>}
               {attempted && requirement.assigned > requirement.required && <span className="block text-xs text-accent-800">Remove a roster row to match the quantity in your cart.</span>}
             </span>
             <span className={`shrink-0 ${requirement.valid ? "font-bold text-primary-700" : "font-semibold text-foreground-600"}`}>{requirement.assigned} / {requirement.required}</span>

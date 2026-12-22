@@ -102,7 +102,7 @@ export default function ProductDraggableLayer({ layer, stageRef, selected, onSel
                   if (e.key === "Enter" && !e.nativeEvent.isComposing) setEditing(false);
                 }}
                 style={textStyle}
-                className="font-bold uppercase tracking-wide bg-background-50/90 rounded px-1 outline-none border border-primary-400"
+                className="font-bold uppercase tracking-wide bg-background-50/90 text-foreground-950! rounded px-1 outline-none border border-primary-400"
               />
             ) : (
               <span

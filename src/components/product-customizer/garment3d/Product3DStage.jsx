@@ -1,7 +1,7 @@
-import { Suspense, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls, ContactShadows, Html } from "@react-three/drei";
+import { OrbitControls, ContactShadows } from "@react-three/drei";
 import GarmentModel from "./GarmentModel";
 import DesignPlane from "./DesignPlane";
 import InteractiveGarment from "./InteractiveGarment";
@@ -126,7 +126,8 @@ export default function Product3DStage({
         }}
       >
         <CaptureBridge onReady={onCaptureReady} onUnavailable={onUnavailable} />
-        <Suspense fallback={<Html center className="text-xs text-foreground-500 font-label">Loading 3D preview…</Html>}>
+        {/* Canvas forwards loading to the existing Suspense status in ProductCustomizerPage. */}
+        <>
           <ambientLight intensity={isUniformKit ? 0.9 : 0.65} />
           <directionalLight
             position={[3.5, 5, 5]}
@@ -195,7 +196,7 @@ export default function Product3DStage({
             blur={isUniformKit ? 3.2 : 2.4}
             far={3}
           />
-        </Suspense>
+        </>
 
         <OrbitControls
           ref={controlsRef}

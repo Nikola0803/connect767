@@ -24,7 +24,7 @@ const server = await bootWordPressAndRequestHandler({
 });
 const php = await server.getPrimaryPhp();
 for (const name of [
-  'class-rest-listings', 'trait-listing-draft-routes', 'class-draft-sync', 'class-listing-draft-media',
+  'class-rest-listings', 'trait-listing-draft-routes', 'class-draft-sync', 'class-listing-draft-media', 'class-classified-terms',
   'class-stripe-listing-checkout', 'class-stripe-checkout', 'class-paypal-checkout',
 ]) {
   php.writeFile('/tmp/' + name + '.php', await readFile(join(repo, 'connect767-cms/includes', name + '.php')));

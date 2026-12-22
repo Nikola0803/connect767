@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { getMessageThread, getMessageThreads, sendMessage, startMessageThread } from "../data/repository";
 import { isLiveApi } from "../lib/config";
+import { getStoredUser } from "../lib/apiClient";
 
 const relativeTime = (value) => {
   if (!value) return "";
@@ -48,99 +49,114 @@ function MessageAttachments({ attachments = [], mine = false }) {
 }
 
 export default function MessagesPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, email } = useAuth();
+  const location = useLocation();
+  if (!isAuthenticated) return <Navigate to="/auth/login" state={{ from: location.pathname + location.search }} replace />;
+  return <Inbox key={getStoredUser()?.id ?? email} />;
+}
+
+function Inbox() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const listingSlug = searchParams.get("listing") || "";
   const listingTitle = searchParams.get("title") || "Listing owner";
-  const requestedThread = searchParams.get("thread") || "";
+  const [initialThread, setInitialThread] = useState("");
+  const requestedThread = searchParams.get("thread") || (listingSlug || location.state?.inbox ? "" : initialThread);
   const [threads, setThreads] = useState([]);
-  const [activeThread, setActiveThread] = useState(null);
+  const [opened, setActiveThread] = useState(null);
+  const activeThread = opened && String(opened.id) === requestedThread ? opened : null;
   const [loading, setLoading] = useState(true);
-  const [threadLoading, setThreadLoading] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [attachments, setAttachments] = useState([]);
-  const [emojiOpen, setEmojiOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [listError, setListError] = useState("");
+  const [composers, setComposers] = useState({});
+  const recipient = requestedThread ? "thread:" + requestedThread : "listing:" + listingSlug;
+  const { draft = "", attachments = [], emojiOpen, sending, error } = composers[recipient] || {};
+  // Every callback, including a delayed completion, retains its original recipient.
+  const update = (fields) => setComposers((all) => ({
+    ...all, [recipient]: { ...all[recipient], ...fields },
+  }));
+  const setError = (message) => update({ error: message });
+  const currentRecipient = useRef(null);
+  const threadRead = useRef(null);
+  const listRead = useRef(0);
   const endRef = useRef(null);
   const attachmentInputRef = useRef(null);
   const draftRef = useRef(null);
 
   const loadThreads = useCallback(async () => {
+    const read = ++listRead.current;
     try {
       const result = await getMessageThreads();
+      if (read !== listRead.current) return;
       setThreads(result || []);
-      return result || [];
+      setInitialThread((id) => id || String(result?.[0]?.id ?? ""));
+      setListError("");
     } catch (requestError) {
-      setError(requestError.message || "Couldn't load your messages.");
-      return [];
+      if (read === listRead.current) setListError(requestError.message || "Couldn't load your messages.");
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const openThread = useCallback(async (threadId, updateUrl = true) => {
-    if (!threadId) return;
-    setThreadLoading(true);
-    setError("");
-    try {
-      const result = await getMessageThread(threadId);
-      setActiveThread(result);
-      setThreads((items) => items.map((item) => String(item.id) === String(threadId) ? { ...item, unread: false } : item));
-      if (updateUrl) setSearchParams({ thread: String(threadId) });
-    } catch (requestError) {
-      setError(requestError.message || "Couldn't open this conversation.");
-    } finally {
-      setThreadLoading(false);
-    }
-  }, [setSearchParams]);
-
   useEffect(() => {
-    if (!isAuthenticated) return;
-    loadThreads().then((items) => {
-      if (requestedThread) openThread(requestedThread, false);
-      else if (!listingSlug && items[0]) openThread(items[0].id, false);
-    });
-  }, [isAuthenticated, listingSlug, loadThreads, openThread, requestedThread]);
+    loadThreads();
+  }, [loadThreads]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [activeThread?.messages?.length]);
 
   useEffect(() => {
-    if (!isAuthenticated || !isLiveApi) return undefined;
-    const timer = window.setInterval(() => {
-      loadThreads();
-      if (activeThread?.id) openThread(activeThread.id, false);
-    }, 12000);
-    return () => window.clearInterval(timer);
-  }, [activeThread?.id, isAuthenticated, loadThreads, openThread]);
-
-  if (!isAuthenticated) return <Navigate to="/auth/login" state={{ from: location.pathname + location.search }} replace />;
+    currentRecipient.current = recipient;
+    setActiveThread(null);
+    setLoadError("");
+    const refresh = async () => {
+      if (!requestedThread) return;
+      const read = Symbol();
+      threadRead.current = read;
+      try {
+        const result = await getMessageThread(requestedThread);
+        if (read !== threadRead.current) return;
+        if (String(result?.id) !== requestedThread) throw new Error("Conversation unavailable.");
+        setLoadError("");
+        setActiveThread(result);
+        setThreads((items) => items.map((item) => String(item.id) === requestedThread ? { ...item, unread: false } : item));
+      } catch (requestError) {
+        if (read === threadRead.current) setLoadError(requestError.message || "Couldn't open this conversation.");
+      }
+    };
+    refresh();
+    const timer = isLiveApi && window.setInterval(() => { loadThreads(); refresh(); }, 12000);
+    return () => {
+      currentRecipient.current = null;
+      threadRead.current = null;
+      window.clearInterval(timer);
+    };
+  }, [recipient, requestedThread, loadThreads]);
 
   const submit = async (event) => {
     event.preventDefault();
     const message = draft.trim();
-    if ((!message && !attachments.length) || sending) return;
-    setSending(true);
-    setError("");
+    if ((!message && !attachments.length) || sending || currentRecipient.current !== recipient) return;
+    update({ sending: true, error: "", emojiOpen: false });
     try {
       if (activeThread?.id) {
         const created = await sendMessage(activeThread.id, message, attachments);
-        setActiveThread((thread) => ({ ...thread, messages: [...thread.messages, created] }));
+        if (currentRecipient.current === recipient) {
+          threadRead.current = null;
+          setActiveThread((thread) => {
+            if (!thread || thread.id !== activeThread.id || thread.messages.some((item) => item.id === created.id)) return thread;
+            return { ...thread, messages: [...thread.messages, created] };
+          });
+        }
       } else if (listingSlug) {
         const created = await startMessageThread({ listingSlug, listingTitle, message, attachments });
-        setActiveThread(created);
-        setSearchParams({ thread: String(created.id) });
+        if (currentRecipient.current === recipient) setSearchParams({ thread: String(created.id) });
       }
-      setDraft("");
-      setAttachments([]);
-      setEmojiOpen(false);
-      if (attachmentInputRef.current) attachmentInputRef.current.value = "";
-      await loadThreads();
+      update({ draft: "", attachments: [] });
+      if (currentRecipient.current) await loadThreads();
     } catch (requestError) {
       setError(requestError.message || "Couldn't send your message.");
     } finally {
-      setSending(false);
+      update({ sending: false });
     }
   };
 
@@ -158,17 +174,17 @@ export default function MessagesPage() {
       event.target.value = "";
       return;
     }
-    setAttachments((current) => [...current, ...incoming]);
+    update({ attachments: [...attachments, ...incoming] });
     event.target.value = "";
   };
 
   const addEmoji = (emoji) => {
-    setDraft((value) => `${value}${emoji}`);
-    setEmojiOpen(false);
+    update({ draft: draft + emoji, emojiOpen: false });
     window.setTimeout(() => draftRef.current?.focus(), 0);
   };
 
-  const composingNew = Boolean(listingSlug && !activeThread);
+  const composingNew = Boolean(listingSlug && !requestedThread);
+  const threadLoading = requestedThread && !activeThread && !loadError;
 
   return (
     <div className="pt-16 md:pt-20 min-h-screen bg-background-100/40">
@@ -184,10 +200,10 @@ export default function MessagesPage() {
       </section>
 
       <div className="max-w-7xl mx-auto px-4 md:px-8 lg:px-12 py-6 md:py-8">
-        {error && <div className="mb-4 rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-800 flex items-start gap-2"><i className="ri-error-warning-line mt-0.5" /> {error}</div>}
+        {(error || loadError || listError) && <div role="alert" className="mb-4 rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-800 flex items-start gap-2"><i className="ri-error-warning-line mt-0.5" /> {error || loadError || listError}</div>}
 
         <div className="grid min-h-[calc(100dvh-13rem)] overflow-hidden rounded-2xl border border-background-200/80 bg-background-50 shadow-sm lg:min-h-[620px] lg:grid-cols-[360px_1fr]">
-          <aside className={`border-background-200/70 lg:border-r ${activeThread || composingNew ? "hidden lg:block" : "block"}`}>
+          <aside className={`border-background-200/70 lg:border-r ${activeThread || threadLoading || composingNew ? "hidden lg:block" : "block"}`}>
             <div className="flex h-16 items-center justify-between border-b border-background-200/70 px-5">
               <h2 className="font-heading text-lg font-medium text-foreground-950">Conversations</h2>
               <button type="button" onClick={loadThreads} className="h-9 w-9 rounded-full text-foreground-500 hover:bg-background-100 hover:text-primary-700" aria-label="Refresh conversations"><i className="ri-refresh-line" /></button>
@@ -199,7 +215,7 @@ export default function MessagesPage() {
             ) : (
               <div className="max-h-[calc(100dvh-17rem)] divide-y divide-background-100 overflow-y-auto lg:max-h-[620px]">
                 {threads.map((thread) => (
-                  <button key={thread.id} type="button" onClick={() => openThread(thread.id)} className={`w-full px-5 py-4 text-left transition-colors hover:bg-background-100/70 ${String(activeThread?.id) === String(thread.id) ? "bg-primary-50/70" : ""}`}>
+                  <button key={thread.id} type="button" onClick={() => setSearchParams({ thread: String(thread.id) })} className={`w-full px-5 py-4 text-left transition-colors hover:bg-background-100/70 ${String(activeThread?.id) === String(thread.id) ? "bg-primary-50/70" : ""}`}>
                     <div className="flex items-start gap-3">
                       <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-800">{(thread.otherParticipant || "?")[0].toUpperCase()}</div>
                       <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-semibold text-foreground-950">{thread.otherParticipant}</p><span className="ml-auto flex-shrink-0 text-[10px] text-foreground-400">{relativeTime(thread.lastMessageAt)}</span></div><p className="mt-0.5 truncate text-xs font-medium text-primary-700">{thread.listingTitle}</p><div className="mt-1 flex items-center gap-2"><p className={`truncate text-xs ${thread.unread ? "font-semibold text-foreground-900" : "text-foreground-500"}`}>{thread.lastMessage}</p>{thread.unread && <span className="ml-auto h-2 w-2 flex-shrink-0 rounded-full bg-accent-500" />}</div></div>
@@ -210,13 +226,13 @@ export default function MessagesPage() {
             )}
           </aside>
 
-          <main className={`${activeThread || composingNew ? "flex" : "hidden lg:flex"} min-w-0 flex-col`}>
+          <main className={`${activeThread || threadLoading || composingNew ? "flex" : "hidden lg:flex"} min-w-0 flex-col`}>
             {threadLoading ? (
               <div className="flex flex-1 items-center justify-center text-sm text-foreground-500"><i className="ri-loader-4-line mr-2 animate-spin" /> Loading conversation…</div>
             ) : activeThread || composingNew ? (
               <>
                 <header className="flex h-16 items-center gap-3 border-b border-background-200/70 px-4 sm:px-6">
-                  <button type="button" onClick={() => { setActiveThread(null); setSearchParams({}); }} className="lg:hidden h-9 w-9 rounded-full hover:bg-background-100" aria-label="Back to conversations"><i className="ri-arrow-left-line" /></button>
+                  <button type="button" onClick={() => setSearchParams({}, { state: { inbox: true } })} className="lg:hidden h-9 w-9 rounded-full hover:bg-background-100" aria-label="Back to conversations"><i className="ri-arrow-left-line" /></button>
                   <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-800">{(activeThread?.otherParticipant || listingTitle || "?")[0].toUpperCase()}</div>
                   <div className="min-w-0"><h2 className="truncate text-sm font-semibold text-foreground-950">{activeThread?.otherParticipant || listingTitle}</h2><Link to={`/listings/${activeThread?.listingSlug || listingSlug}`} className="block truncate text-xs text-primary-700 hover:underline">{activeThread?.listingTitle || listingTitle}</Link></div>
                   <span className="ml-auto hidden sm:inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 text-[10px] font-semibold text-primary-800"><i className="ri-lock-2-line" /> Private conversation</span>
@@ -232,14 +248,14 @@ export default function MessagesPage() {
                   </div>
                 </div>
 
-                <form onSubmit={submit} className="border-t border-background-200/70 bg-background-50 p-4 sm:p-5">
-                  {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{attachments.map((file, index) => <div key={`${file.name}-${file.lastModified}`} className="flex max-w-full items-center gap-2 rounded-xl border border-background-200 bg-background-100 px-3 py-2 text-xs text-foreground-700"><i className={file.type.startsWith("image/") ? "ri-image-line text-primary-700" : "ri-file-line text-primary-700"} /><span className="max-w-48 truncate font-medium">{file.name}</span><span className="text-foreground-400">{formatFileSize(file.size)}</span><button type="button" onClick={() => setAttachments((files) => files.filter((_, itemIndex) => itemIndex !== index))} className="ml-1 text-foreground-400 hover:text-accent-700" aria-label={`Remove ${file.name}`}><i className="ri-close-line" /></button></div>)}</div>}
+                <form key={recipient} onSubmit={submit} className="border-t border-background-200/70 bg-background-50 p-4 sm:p-5">
+                  {attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{attachments.map((file, index) => <div key={`${file.name}-${file.lastModified}`} className="flex max-w-full items-center gap-2 rounded-xl border border-background-200 bg-background-100 px-3 py-2 text-xs text-foreground-700"><i className={file.type.startsWith("image/") ? "ri-image-line text-primary-700" : "ri-file-line text-primary-700"} /><span className="max-w-48 truncate font-medium">{file.name}</span><span className="text-foreground-400">{formatFileSize(file.size)}</span><button type="button" disabled={sending} onClick={() => update({ attachments: attachments.filter((_, itemIndex) => itemIndex !== index) })} className="ml-1 text-foreground-400 hover:text-accent-700" aria-label={`Remove ${file.name}`}><i className="ri-close-line" /></button></div>)}</div>}
                   <div className="relative flex items-end gap-2 rounded-2xl border border-background-300 bg-background-50 p-2 focus-within:border-primary-400 focus-within:ring-2 focus-within:ring-primary-100">
-                    <input ref={attachmentInputRef} type="file" multiple accept={ACCEPTED_ATTACHMENTS} onChange={chooseAttachments} className="sr-only" tabIndex={-1} aria-label="Message attachments" />
+                    <input ref={attachmentInputRef} disabled={sending} type="file" multiple accept={ACCEPTED_ATTACHMENTS} onChange={chooseAttachments} className="sr-only" tabIndex={-1} aria-label="Message attachments" />
                     <button type="button" onClick={() => attachmentInputRef.current?.click()} disabled={sending || attachments.length >= MAX_ATTACHMENTS} className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-foreground-500 hover:bg-background-100 hover:text-primary-700 disabled:opacity-40" aria-label="Attach files" title="Attach up to 5 files"><i className="ri-attachment-2" /></button>
-                    <button type="button" onClick={() => setEmojiOpen((open) => !open)} className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-foreground-500 hover:bg-background-100 hover:text-primary-700" aria-label="Add emoji"><i className="ri-emotion-happy-line" /></button>
+                    <button type="button" disabled={sending} onClick={() => update({ emojiOpen: !emojiOpen })} className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl text-foreground-500 hover:bg-background-100 hover:text-primary-700" aria-label="Add emoji"><i className="ri-emotion-happy-line" /></button>
                     {emojiOpen && <div className="absolute bottom-14 left-2 z-20 grid w-[min(13rem,calc(100%-1rem))] grid-cols-6 gap-1 rounded-2xl border border-background-200 bg-background-50 p-3 shadow-xl sm:left-10">{MESSAGE_EMOJIS.map((emoji) => <button key={emoji} type="button" onClick={() => addEmoji(emoji)} className="flex h-8 w-full items-center justify-center rounded-lg text-lg hover:bg-primary-50" aria-label={`Add ${emoji}`}>{emoji}</button>)}</div>}
-                    <textarea ref={draftRef} aria-label="Message" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(event); } }} maxLength={4000} rows={1} placeholder={composingNew ? `Message ${listingTitle}` : "Write a message…"} className="max-h-32 min-h-10 min-w-0 flex-1 resize-none border-0 bg-transparent py-2 text-sm text-foreground-900 outline-none placeholder:text-foreground-400" />
+                    <textarea ref={draftRef} aria-label="Message" disabled={sending} value={draft} onChange={(event) => update({ draft: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(event); } }} maxLength={4000} rows={1} placeholder={composingNew ? `Message ${listingTitle}` : "Write a message…"} className="max-h-32 min-h-10 min-w-0 flex-1 resize-none border-0 bg-transparent py-2 text-sm text-foreground-900 outline-none placeholder:text-foreground-400" />
                     <button type="submit" disabled={(!draft.trim() && !attachments.length) || sending} className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-600 text-background-50 hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send message"><i className={sending ? "ri-loader-4-line animate-spin" : "ri-send-plane-2-fill"} /></button>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10px] text-foreground-400"><span>Enter to send · Attach up to 5 files, 10 MB each</span><span className="ml-auto">{draft.length}/4000</span></div>

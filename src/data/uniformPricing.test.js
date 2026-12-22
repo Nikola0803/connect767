@@ -12,7 +12,8 @@ describe("full-kit minimums", () => {
     const order = { roster: [{ name: "Player", quantity: 12 }, { name: "Player 2", quantity: 9 }, { name: " ", quantity: 50 }], extraTeamShirts: [{ size: "AM", quantity: 20 }] };
     expect(fullKitCount(order.roster)).toBe(21);
     expect(fullKitCount(order.roster)).toBeLessThan(minimumFullKitsFor("soccer"));
-    expect(fullKitCount([{ name: "Player", quantity: 500 }])).toBe(99);
+    expect(fullKitCount([{ name: "Player", quantity: 500 }])).toBe(0);
+    expect(fullKitCount([{ name: "Player", quantity: 99 }, { name: "Player", quantity: 26 }])).toBe(125);
     expect(minimumFullKitsFor("other")).toBe(10);
   });
 });

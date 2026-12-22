@@ -14,12 +14,8 @@ export default function SelectedLayerBar({
   onDelete,
   sleeveStyle,
   onSleeveChange,
-  productType
 }) {
   const canRecolor = layer.type === "text" || layer.type === "clipart";
-
-  // Show sleeve options only for t-shirts, hoodies, and jerseys
-  const supportsSleeveVariations = ["tshirt", "hoodie", "jersey"].includes(productType?.slug);
 
   return (
     <div className="space-y-3">
@@ -50,15 +46,16 @@ export default function SelectedLayerBar({
         </button>
       </div>
 
-      {supportsSleeveVariations && onSleeveChange && (
+      {sleeveStyle && onSleeveChange && (
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-foreground-700">Sleeves:</span>
+          <span className="text-xs font-semibold text-background-100">Sleeves:</span>
           <div className="flex gap-1.5">
             {["short", "long", "none"].map((style) => (
               <button
                 key={style}
                 type="button"
                 onClick={() => onSleeveChange(style)}
+                aria-pressed={sleeveStyle === style}
                 className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
                   sleeveStyle === style
                     ? "bg-primary-500 text-background-50"

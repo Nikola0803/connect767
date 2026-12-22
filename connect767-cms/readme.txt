@@ -86,6 +86,11 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.18 =
+* Restore verified vendor product reviews and keep ratings in sync with moderation.
+* Track 12-month terms for new confirmed Classified payments. Keep existing grants and public listings intact.
+* Validate uniform order quantities and retain custom garment choices and proofs in product quotes.
+
 = 2.17.17 =
 * Remove the Connect767 Design Fee from new custom and pre-designed uniform orders and official quotes.
 
