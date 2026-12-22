@@ -33,6 +33,7 @@ describe("recently viewed image frames", () => {
 
     const tile = screen.getByRole("link", { name: /TechdA/ });
     expect(tile).toHaveAttribute("href", "/listings/techda");
+    expect(tile.closest("div[data-nosnippet]")).toBeInTheDocument();
     const fallback = screen.getByRole("img", { name: /Connect767 default cover for TechdA/ });
     expect(fallback.parentElement).toHaveClass("aspect-[4/3]");
     expect(fallback.querySelector("img")).toHaveAttribute("src", DEFAULT_LISTING_COVER.url);

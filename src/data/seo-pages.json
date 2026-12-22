@@ -1,33 +1,34 @@
 {
   "/": {
-    "title": "Connect767 | Dominica’s Online Directory",
-    "description": "Discover Dominican businesses, professionals, services, products, rentals and opportunities in Dominica and across the global diaspora.",
+    "title": "Connect767 | Dominica’s Business Directory & Marketplace",
+    "heading": "Dominica’s Business Directory & Marketplace",
+    "description": "Discover businesses, professionals, services and products in Dominica and across the global diaspora. Shop, connect and grow with Connect767.",
     "label": "Home"
   },
   "/listings": {
-    "title": "Browse Dominica’s Online Directory | Connect767",
+    "title": "Browse Directory | Connect767",
     "description": "Search Connect767’s trusted directory for Dominican businesses, professionals, services, products, rentals and opportunities at home and worldwide.",
-    "label": "Directory"
+    "label": "Browse Directory"
   },
   "/community": {
-    "title": "Business Community | Connect767",
+    "title": "Community | Connect767",
     "description": "Share business updates, offers, events and conversations with the Connect767 community.",
     "label": "Community"
   },
   "/shop": {
-    "title": "Shop Dominican Products & Apparel | Connect767",
+    "title": "Shop | Connect767",
     "description": "Shop Connect767 apparel and products from Dominican brands and creators, including clothing, activewear and accessories, with secure online checkout.",
     "label": "Shop"
   },
   "/uniforms": {
-    "title": "Custom Team Uniforms | Connect767",
+    "title": "Custom Uniform Studio | Connect767",
     "description": "Design custom sports uniforms and team jerseys in 3D. Add logos, names and numbers. Choose Dominica pickup or delivery to supported destinations.",
-    "label": "Custom Team Uniforms"
+    "label": "Custom Uniform Studio"
   },
   "/about": {
-    "title": "About Connect767 | Dominican Talent & Enterprise",
+    "title": "About Connect767",
     "description": "Learn how Connect767 connects Dominican businesses, professionals, products, services and opportunities across Dominica and the global diaspora.",
-    "label": "About"
+    "label": "About Connect767"
   },
   "/blog": {
     "title": "Dominican Business Stories & Guides | Connect767",
@@ -45,9 +46,9 @@
     "label": "AI Match"
   },
   "/listings/submit": {
-    "title": "List Your Business or Professional Profile | Connect767",
+    "title": "Add Your Business | Connect767",
     "description": "Compare Connect767 Free and Classified listing plans, then create a business or professional profile with booking, pricing and contact options.",
-    "label": "Add a Listing"
+    "label": "Add Your Business"
   },
   "/privacy": {
     "title": "Privacy Policy | Connect767",

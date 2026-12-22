@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { heroImage, heroMobileImage, heroMobileMedia } from "../src/data/content.js";
 import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
+import { primaryNavigation, seoPages as pages } from "../src/data/siteNavigation.js";
 import { uniformShippingPolicy, uniformShippingTierLabel } from "../src/data/uniformShippingPolicy.js";
 import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
@@ -19,7 +20,6 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
-const pages = JSON.parse(await fs.readFile(path.join(root, "src/data/seo-pages.json"), "utf8"));
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
@@ -63,13 +63,6 @@ const privateRoutes = [
   "/auth/forgot-password", "/auth/reset-password",
   "/checkout", "/checkout/thank-you", "/dashboard", "/dashboard/network", "/my-bookings", "/messages", "/saved",
   "/shop/customize", "/design-studio",
-];
-const primaryNavigation = [
-  ["Directory", "/listings"],
-  ["Shop", "/shop"],
-  ["Community Feed", "/community"],
-  ["Custom Uniform Studio", "/uniforms"],
-  ["Blog", "/blog"],
 ];
 
 function bodyText(value, fallback) {
@@ -207,13 +200,15 @@ function crawlableFallback(route, meta) {
   const shippingPolicyLink = meta.product?.appliesReadyMadeShippingPolicy
     ? `<p><a href="/help#${uniformShippingPolicy.anchor}">View pre-designed uniform shipping rates</a></p>`
     : "";
-  const uniformLink = route === "/" ? '<p><a href="/uniforms">Custom team uniforms</a></p>' : "";
+  const navigation = route === "/"
+    ? `<nav aria-label="Explore"><ul>${primaryNavigation.map(({ href, label }) =>
+        `<li><a href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`).join("")}</ul></nav>`
+    : `<p><a href="${link.href}">${link.label}</a></p>`;
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
       sections + helpPolicies + shippingPolicyLink +
-      `<p><a href="${link.href}">${link.label}</a></p>` +
-      uniformLink +
+      navigation +
       `</article>` +
     `</main>`
   );
@@ -230,8 +225,8 @@ function structuredData(route, meta, canonical) {
       url: `${siteUrl}/`, logo: `${siteUrl}/connect767-favicon.png`,
       description: pages["/"].description, email: "info@connect767.com", telephone: "+1-862-253-2076",
     });
-    graph.push(...primaryNavigation.map(([name, path]) => ({
-      "@type": "SiteNavigationElement", name, url: `${siteUrl}${path}`,
+    graph.push(...primaryNavigation.map(({ label, href }) => ({
+      "@type": "SiteNavigationElement", name: label, url: `${siteUrl}${href}`,
     })));
   } else {
     const pageNode = {

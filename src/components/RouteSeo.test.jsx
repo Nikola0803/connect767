@@ -1,7 +1,8 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import RouteSeo from "./RouteSeo";
+import Footer from "./Footer";
 
 function renderRoute(path) {
   return render(
@@ -41,25 +42,47 @@ describe("RouteSeo", () => {
     ]);
   });
 
-  it("publishes one consistently named shop destination in primary navigation metadata", async () => {
+  it("keeps the homepage title when the generated website schema names the brand", () => {
+    document.head.innerHTML = `<script id="connect767-route-schema" type="application/ld+json">${JSON.stringify({
+      "@graph": [
+        { "@type": "WebSite", url: "https://connect767.com/", name: "Connect767", description: "Site description" },
+      ],
+    })}</script>`;
     renderRoute("/");
-    await waitFor(() => expect(document.title).toBe("Connect767 | Dominica’s Online Directory"));
+    expect(document.title).toBe("Connect767 | Dominica’s Business Directory & Marketplace");
+    expect(description()).toContain("Discover businesses, professionals, services and products in Dominica");
+    expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute("content", document.title);
+    expect(canonical()).toBe("https://connect767.com/");
+  });
 
-    const shopItems = schemaGraph().filter(
-      (item) => item?.["@type"] === "SiteNavigationElement" && item.url === "https://connect767.com/shop",
+  it("matches the homepage navigation metadata to the visible Explore links", () => {
+    const expected = [
+      ["Browse Directory", "/listings"],
+      ["Add Your Business", "/listings/submit"],
+      ["Shop", "/shop"],
+      ["Custom Uniform Studio", "/uniforms"],
+      ["Community", "/community"],
+      ["About Connect767", "/about"],
+    ];
+    const { getByRole } = render(
+      <MemoryRouter><RouteSeo /><Footer /></MemoryRouter>,
     );
-    expect(shopItems).toHaveLength(1);
-    expect(shopItems[0].name).toBe("Shop");
+    const links = within(getByRole("navigation", { name: "Explore" })).getAllByRole("link");
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual(expected);
+    const navigation = schemaGraph().filter((item) => item["@type"] === "SiteNavigationElement");
+    expect(navigation.map(({ name, url }) => [name, url])).toEqual(
+      expected.map(([label, href]) => [label, `https://connect767.com${href}`]),
+    );
   });
 
   it("uses distinct metadata for public site sections", async () => {
     const shop = renderRoute("/shop");
-    await waitFor(() => expect(document.title).toBe("Shop Dominican Products & Apparel | Connect767"));
+    await waitFor(() => expect(document.title).toBe("Shop | Connect767"));
     const shopDescription = description();
     shop.unmount();
 
     renderRoute("/uniforms");
-    await waitFor(() => expect(document.title).toBe("Custom Team Uniforms | Connect767"));
+    await waitFor(() => expect(document.title).toBe("Custom Uniform Studio | Connect767"));
     expect(description()).not.toBe(shopDescription);
     expect(canonical()).toBe("https://connect767.com/uniforms");
   });
@@ -67,7 +90,7 @@ describe("RouteSeo", () => {
   it("gives the listing signup page its own indexable search metadata", async () => {
     renderRoute("/listings/submit");
     await waitFor(() =>
-      expect(document.title).toBe("List Your Business or Professional Profile | Connect767"),
+      expect(document.title).toBe("Add Your Business | Connect767"),
     );
     expect(description()).toContain("Free and Classified listing plans");
     expect(canonical()).toBe("https://connect767.com/listings/submit");

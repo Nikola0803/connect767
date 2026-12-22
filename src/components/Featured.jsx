@@ -137,6 +137,7 @@ export default function Featured() {
           <>
             <div
               ref={trackRef}
+              data-nosnippet=""
               className="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-2 -mx-4 px-4 md:mx-0 md:px-0 no-scrollbar"
             >
               {visibleListings.map((item) => (
@@ -183,7 +184,7 @@ export default function Featured() {
             className="inline-flex max-w-full items-center justify-center gap-2 rounded-md border border-background-300 bg-background-50 px-6 py-3 text-center text-sm font-semibold text-foreground-950 hover:bg-background-200/60"
             to="/listings"
           >
-            View all listings
+            Browse Directory
             <i className="ri-arrow-right-line" />
           </Link>
         </div>
