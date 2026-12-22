@@ -294,3 +294,91 @@ $stripe[$fresh_intent]['amount_received'] = 4000;
 $list_payment('payment-confirm', $manual_id);
 $list_payment('payment-confirm', $manual_id);
 $check(get_post_status($manual_id) === 'draft' && empty($submissions[$manual_id]), 'A confirmation replay never republishes a moderated upgrade whose original wizard was left ready');
+
+// Dated purchases and renewals never change publication or network identities.
+$terms_key = '_c767_classified_terms';
+$expiry_hook = 'c767_expire_classified_term';
+$owner_row = static function (int $id) use ($call, $owner, $expect_success): array {
+    $rows = $expect_success($call('/listings/mine', [], $owner, 'GET'), 'Read private owner plans');
+    return array_column($rows, null, 'id')[$id];
+};
+$public_row = static function (int $id) use ($expect_success): array {
+    wp_set_current_user(0);
+    return $expect_success(rest_do_request(new WP_REST_Request('GET', '/wp/v2/listing/' . $id)), 'Read public listing');
+};
+foreach ([$draft_id => 'stripe', $paypal_id => 'paypal'] as $id => $provider) {
+    $ledger = get_post_meta($id, $terms_key, true);
+    $term = $ledger['payments'][$ledger['active']];
+    $end = strtotime('+1 year', $term['confirmed']);
+    if (gmdate('m-d', $term['confirmed']) === '02-29') {
+        $end -= DAY_IN_SECONDS;
+    }
+    $check(count($ledger['payments']) === 1 && $term['provider'] === $provider
+        && $term['expires'] === $end && wp_next_scheduled($expiry_hook, [$id, $ledger['active']]) === $end
+        && $owner_row($id)['classifiedExpiresAt'] === gmdate('c', $end), $provider . ' has one verified 12-month term and owner-visible expiry');
+    $check(!str_contains(wp_json_encode($public_row($id)), $ledger['active']), 'Public listing does not disclose ' . $provider . ' receipt identity');
+}
+
+$annual = $make_listing($owner, 'Annual term fixture');
+$seed_audience($annual);
+$before = $audience($annual);
+$upgrade($annual);
+$expect_success($list_payment('payment-intent', $annual), 'Open the first annual Stripe payment');
+$first = array_key_last($stripe);
+$stripe[$first]['status'] = 'succeeded';
+$stripe[$first]['amount_received'] = 4000;
+$interrupt = static function ($saved, $id, $key) use ($annual) {
+    return $id === $annual && $key === 'tier' ? false : $saved;
+};
+add_filter('update_post_metadata', $interrupt, 10, 3);
+$check($list_payment('payment-confirm', $annual)->get_status() === 500, 'A failed tier write returns a retryable error');
+remove_filter('update_post_metadata', $interrupt, 10);
+$recorded = get_post_meta($annual, $terms_key, true);
+$old_orders = count($paypal);
+$check($list_payment('paypal-order', $annual)->get_status() === 409 && count($paypal) === $old_orders,
+    'Switching providers recovers an accepted receipt instead of starting another charge');
+$expect_success($list_payment('payment-confirm', $annual), 'Confirm annual term');
+$initial = get_post_meta($annual, $terms_key, true);
+$check($recorded === $initial && $payments[$annual] === 1, 'A tier write retry keeps the first confirmation date and applies the payment once');
+$key = $initial['active'];
+do_action($expiry_hook, $annual, $key);
+$expect_public($annual, 'Classified', $before, 'An early expiry job cannot cancel a paid term');
+
+// Move only this test receipt to its boundary. Simulate a delayed cron worker.
+$initial['payments'][$key]['expires'] = time();
+update_post_meta($annual, $terms_key, $initial);
+$check($public_row($annual)['acf']['tier'] === 'Free' && $owner_row($annual)['tier'] === 'Free'
+    && get_post_meta($annual, 'tier', true) === 'Classified', 'Directory and owner reads respect expiry without mutating records');
+$check($list_payment('payment-confirm', $annual)->get_status() === 409, 'Replaying an old confirmation cannot restore an expired plan');
+$expect_public($annual, 'Free', $before, 'Expiry keeps the listing public with its original followers and connections');
+$upgrade($annual);
+update_post_meta($annual, '_c767_stripe_payment_intent', $first);
+$check($list_payment('payment-confirm', $annual)->get_status() === 409, 'Reconnecting a consumed receipt to a new checkout cannot renew');
+delete_post_meta($annual, '_c767_stripe_payment_intent');
+$expect_success($list_payment('payment-intent', $annual), 'Start a new annual payment');
+$second = array_key_last($stripe);
+$check($first !== $second, 'Renewal uses a fresh intent');
+$stripe[$second]['status'] = 'canceled';
+$list_payment('payment-confirm', $annual);
+$expect_public($annual, 'Free', $before, 'Canceled renewal does not grant paid benefits');
+$expect_success($list_payment('payment-intent', $annual), 'Retry the renewal');
+$third = array_key_last($stripe);
+$stripe[$third]['status'] = 'succeeded';
+$stripe[$third]['amount_received'] = 4000;
+$expect_success($list_payment('payment-confirm', $annual), 'Confirm renewal');
+$expect_success($list_payment('payment-confirm', $annual), 'Replay renewal');
+$renewal = get_post_meta($annual, $terms_key, true);
+$check(count($renewal['payments']) === 2 && $renewal['active'] !== $key && $payments[$annual] === 2, 'Renewal replay retains both historical receipts and a single new term');
+do_action($expiry_hook, $annual, $key);
+$expect_public($annual, 'Classified', $before, 'A stale expiry callback cannot remove the renewed plan');
+
+$renewal['payments'][$renewal['active']]['expires'] = time() - 1;
+update_post_meta($annual, $terms_key, $renewal);
+do_action($expiry_hook, $annual, $renewal['active']);
+do_action($expiry_hook, $annual, $renewal['active']);
+$expect_public($annual, 'Free', $before, 'Repeated cron delivery expires a renewal without removing the public profile');
+update_post_meta($annual, 'tier', 'Classified');
+update_post_meta($annual, 'payment_status', 'paid');
+do_action($expiry_hook, $annual, $renewal['active']);
+$expect_public($annual, 'Classified', $before, 'A subsequent complimentary grant is independent of old paid terms');
+$check($owner_row($annual)['classifiedExpiresAt'] === null, 'Undated complimentary plans have no fabricated expiry');

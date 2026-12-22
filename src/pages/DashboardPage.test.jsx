@@ -72,6 +72,21 @@ it("offers creation when no draft exists and direct payment resume when there is
   expect(screen.getByText("Remaining: Classified payment")).toBeVisible();
 });
 
+it("shows the verified term end only for dated Classified plans", async () => {
+  vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.test" });
+  const listing = { status: "publish", tier: "Classified", draftStage: "" };
+  const expires = "2028-03-10T13:00:00+00:00";
+  vi.mocked(getMyListings).mockResolvedValue([
+    { ...listing, id: 21, slug: "studio", title: "Studio", classifiedExpiresAt: expires },
+    { ...listing, id: 22, slug: "market", title: "Market" },
+    { ...listing, id: 23, slug: "tours", title: "Tours", tier: "Free", classifiedExpiresAt: expires },
+  ]);
+  render(<MemoryRouter initialEntries={["/dashboard"]}><DashboardPage /></MemoryRouter>);
+  const term = await screen.findByText(/Classified ends/);
+  expect(term.querySelector("time")).toHaveAttribute("datetime", expires);
+  expect(term).toHaveTextContent("No automatic charge.");
+});
+
 it("lets the owner choose which unfinished listing to resume", async () => {
   vi.mocked(useAuth).mockReturnValue({ isAuthenticated: true, email: "owner@example.test" });
   vi.mocked(getMyListings).mockResolvedValue([

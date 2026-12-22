@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
+import { getStoredToken } from "../lib/apiClient";
+import { authRedirectHref } from "../lib/authReturnPath";
+import { aiSecurityHeaders, initializeDesignSecurity, newAIRequestId } from "../lib/designSecurity";
+import { uniformDraftScope } from "../lib/uniformDraftStorage";
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -30,7 +35,7 @@ const SPORTS = [
   { id: "goal-keeper", label: "Goal Keeper" },
   { id: "other", label: "Other" },
 ];
-const AI_TRANSFER_KEY = "connect767-ai-design-transfer";
+const signInPath = authRedirectHref("login", "/design-studio", { buyer: true });
 
 // ─── Components ───────────────────────────────────────────────────────────────
 
@@ -98,7 +103,14 @@ function NavBtn({ onClick, disabled, children, primary }) {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function AIDesignStudioPage() {
+  const { isAuthenticated } = useAuth();
+  const scope = uniformDraftScope();
+  return <Studio key={scope} isAuthenticated={isAuthenticated} scope={scope} />;
+}
+
+function Studio({ isAuthenticated, scope }) {
   const navigate = useNavigate();
+  const [requiresSignIn, setRequiresSignIn] = useState(false);
   const [step, setStep]               = useState(0);
   const [productType, setProductType] = useState(null);
   const [style, setStyle]             = useState(null);
@@ -142,17 +154,32 @@ export default function AIDesignStudioPage() {
   };
 
   const generate = async () => {
+    const token = getStoredToken();
+    if (!token || loading) return;
     setStep(3);
+    setRequiresSignIn(false);
     setLoading(true);
     setError(null);
     setResult(null);
     startDots();
 
     try {
+      // The reservation belongs to the same member and project the uniform
+      // editor will use when this artwork is transferred.
+      const context = await initializeDesignSecurity({ sport, title: `${brandName} design` });
+      if (!context.authenticated || token !== getStoredToken()) {
+        setRequiresSignIn(true);
+        throw new Error("Sign in to continue with your account.");
+      }
+      if (!context.projectId || !Number.isFinite(context.remaining)) {
+        throw new Error("We couldn’t verify your design allowance. Please try again.");
+      }
+      if (context.remaining <= 0) throw new Error("You’ve used your current AI design allowance.");
       const res = await fetch("/api/generate-design", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: aiSecurityHeaders(context, newAIRequestId()),
         body: JSON.stringify({
+          projectId: context.projectId,
           productType: selectedProduct?.label,
           style:       selectedStyle?.label,
           brandName,
@@ -165,10 +192,13 @@ export default function AIDesignStudioPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Generation failed");
+      if (res.status === 401 || data.requiresAccount) setRequiresSignIn(true);
+      if (!res.ok || !data.b64) throw new Error(data.error || "Generation failed");
+      if (token !== getStoredToken()) throw new Error("Your session changed. Please try again.");
       setResult(data);
       setStep(4);
     } catch (err) {
+      if (err.status === 401) setRequiresSignIn(true);
       setError(err.message);
     } finally {
       stopDots();
@@ -185,15 +215,15 @@ export default function AIDesignStudioPage() {
   const downloadImage = () => {
     if (!result?.b64) return;
     const a = document.createElement("a");
-    a.href = `data:image/png;base64,${result.b64}`;
-    a.download = `${brandName.replace(/\s+/g,"-").toLowerCase()}-design.png`;
+    a.href = `data:${result.mimeType || "image/png"};base64,${result.b64}`;
+    a.download = `${brandName.replace(/\s+/g,"-").toLowerCase()}-design.${result.mimeType?.split("/")[1] || "png"}`;
     a.click();
   };
 
   const openInUniformStudio = () => {
     if (!result?.b64) return;
     try {
-      window.sessionStorage.setItem(AI_TRANSFER_KEY, JSON.stringify({
+      window.sessionStorage.setItem("connect767-ai-design-transfer:" + scope, JSON.stringify({
         src: `data:${result.mimeType || "image/png"};base64,${result.b64}`,
         name: `${brandName} AI artwork`,
         createdAt: Date.now(),
@@ -415,9 +445,9 @@ export default function AIDesignStudioPage() {
 
             <div className="flex justify-between">
               <NavBtn onClick={() => setStep(1)}><i className="ri-arrow-left-line" /> Back</NavBtn>
-              <NavBtn primary disabled={!brandName.trim() || loading || !connection.configured} onClick={generate}>
+              {isAuthenticated ? <NavBtn primary disabled={!brandName.trim() || loading || !connection.configured} onClick={generate}>
                 <i className="ri-sparkling-2-fill" /> Generate Design
-              </NavBtn>
+              </NavBtn> : <Link className="self-center font-semibold text-primary-700 underline" to={signInPath}>Sign in to generate</Link>}
             </div>
           </div>
         )}
@@ -441,7 +471,8 @@ export default function AIDesignStudioPage() {
             ) : error ? (
               <>
                 <h2 className="font-heading text-xl font-medium text-foreground-950 mb-2">Generation failed</h2>
-                <p className="text-sm text-red-600 font-label mb-6 max-w-sm">{error}</p>
+                <p role="alert" className="text-sm text-red-600 font-label mb-6 max-w-sm">{error}</p>
+                {(requiresSignIn || !isAuthenticated) && <Link className="mb-4 font-semibold text-primary-700 underline" to={signInPath}>Sign in to generate</Link>}
                 <NavBtn onClick={tryAgain}><i className="ri-arrow-left-line" /> Go back and try again</NavBtn>
               </>
             ) : null}
@@ -457,13 +488,13 @@ export default function AIDesignStudioPage() {
               </div>
               <div>
                 <h1 className="font-heading text-xl font-medium text-foreground-950">Your design is ready</h1>
-                <p className="text-xs text-foreground-500 font-label">1024 × 1024 px · {result.mode === "artwork" ? "transparent PNG artwork" : "AI garment concept"}</p>
+                <p className="text-xs text-foreground-500 font-label">{result.watermarked && "Watermarked preview · "}{result.mode === "artwork" ? "AI artwork" : "AI garment concept"}</p>
               </div>
             </div>
 
             <div className="rounded-2xl overflow-hidden border border-background-200 bg-white mb-5">
               <img
-                src={`data:image/png;base64,${result.b64}`}
+                src={`data:${result.mimeType || "image/png"};base64,${result.b64}`}
                 alt={`AI generated ${selectedProduct?.label} design for ${brandName}`}
                 className="w-full"
               />
@@ -482,7 +513,7 @@ export default function AIDesignStudioPage() {
                 onClick={downloadImage}
                 className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-foreground-950 text-background-50 text-sm font-semibold hover:bg-foreground-800 transition-colors cursor-pointer"
               >
-                <i className="ri-download-2-line" /> Download PNG
+                <i className="ri-download-2-line" /> {result.previewOnly ? "Download preview" : "Download design"}
               </button>
               {result.mode === "artwork" ? (
                 <button type="button" onClick={openInUniformStudio} className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-primary-500 text-white text-sm font-semibold hover:bg-primary-600 transition-colors cursor-pointer">

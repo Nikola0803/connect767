@@ -17,17 +17,21 @@ function FabricGradient({ id, hex, angle = 135 }) {
   );
 }
 
-function TShirt({ fillUrl, back }) {
+function TShirt({ fillUrl, back, sleeveStyle }) {
   return (
     <g>
       <path
-        d="M140,64
+        d={sleeveStyle === "none"
+          ? "M140,64 L160,46 Q200,30 240,46 L260,64 Q258,124 288,146 L288,340 Q200,352 112,340 L112,146 Q142,124 140,64 Z"
+          : sleeveStyle === "long"
+          ? "M140,64 L160,46 Q200,30 240,46 L260,64 L320,90 L370,300 L326,310 L288,148 L288,340 Q200,352 112,340 L112,148 L74,310 L30,300 L80,90 Z"
+          : `M140,64
            L160,46 Q200,30 240,46 L260,64
            L320,90 L340,140 L300,158
            L288,128 L288,340
            Q200,352 112,340
            L112,128 L100,158 L60,140
-           L80,90 Z"
+           L80,90 Z`}
         fill={fillUrl}
         stroke="rgba(0,0,0,0.08)"
         strokeWidth="2"
@@ -48,7 +52,7 @@ function TShirt({ fillUrl, back }) {
   );
 }
 
-function Hoodie({ fillUrl, back }) {
+function Hoodie({ fillUrl, back, sleeveStyle }) {
   return (
     <g>
       {/* Hood */}
@@ -64,13 +68,17 @@ function Hoodie({ fillUrl, back }) {
       />
       {/* Body */}
       <path
-        d="M132,92
+        d={sleeveStyle === "none"
+          ? "M132,92 L158,80 Q200,64 242,80 L268,92 Q268,150 290,164 L290,344 Q200,358 110,344 L110,164 Q132,150 132,92 Z"
+          : sleeveStyle === "long"
+          ? "M132,92 L158,80 Q200,64 242,80 L268,92 L326,116 L372,306 L328,316 L290,164 L290,344 Q200,358 110,344 L110,164 L72,316 L28,306 L74,116 Z"
+          : `M132,92
            L158,80 Q200,64 242,80 L268,92
            L326,116 L344,166 L302,184
            L290,152 L290,344
            Q200,358 110,344
            L110,152 L98,184 L56,166
-           L74,116 Z"
+           L74,116 Z`}
         fill={fillUrl}
         stroke="rgba(0,0,0,0.08)"
         strokeWidth="2"
@@ -215,7 +223,7 @@ function InsideLabelPanel() {
  * garment color can be previewed instantly without needing product photos
  * for every combination.
  */
-export default function ProductGraphic({ productType, view, color }) {
+export default function ProductGraphic({ productType, view, color, sleeveStyle }) {
   const gradientId = useId();
   const fillUrl = `url(#${gradientId})`;
   const back = view === "back";
@@ -230,8 +238,8 @@ export default function ProductGraphic({ productType, view, color }) {
       {view === "inside-label" && <InsideLabelPanel />}
       {view !== "sleeve-left" && view !== "sleeve-right" && view !== "inside-label" && (
         <>
-          {productType === "tshirt" && <TShirt fillUrl={fillUrl} back={back} />}
-          {productType === "hoodie" && <Hoodie fillUrl={fillUrl} back={back} />}
+          {["tshirt", "t-shirt", "jersey"].includes(productType) && <TShirt fillUrl={fillUrl} back={back} sleeveStyle={sleeveStyle} />}
+          {productType === "hoodie" && <Hoodie fillUrl={fillUrl} back={back} sleeveStyle={sleeveStyle} />}
           {productType === "socks" && <Sock fillUrl={fillUrl} />}
           {productType === "cap" && <Cap fillUrl={fillUrl} />}
         </>

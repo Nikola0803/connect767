@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import ReadyMadeCheckoutRoster, { readyMadeExtrasStatus, readyMadeRosterStatus } from "./ReadyMadeCheckoutRoster";
 
 const rosterItem = { key: "uniform", title: "Team Uniform", readyMade: true, qty: 22 };
+const player = { name: "Paul", shirtSize: "M", bottomSize: "M" };
 
 function renderRoster({
   items = [rosterItem],
@@ -22,6 +23,24 @@ function renderRoster({
 }
 
 describe("ready-made roster field guidance", () => {
+  it("rejects a decimal and an over-allocation without adding either row", () => {
+    const onContinue = renderRoster({ savedRoster: [{ id: "first", ...player, productKey: "uniform", quantity: 21 }] });
+    const name = screen.getByRole("textbox", { name: "Player or team name" });
+    const quantity = screen.getByRole("spinbutton", { name: "Quantity" });
+    fireEvent.change(name, { target: { value: "New team" } });
+    for (const [value, hint] of [["1.9", /whole quantity/], ["3", /Only 1 left/]]) {
+      fireEvent.change(quantity, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Add Player" }));
+      expect(quantity).toHaveAccessibleDescription(hint);
+      expect(quantity).toHaveFocus();
+      expect(screen.getByText("21 / 22")).toBeVisible();
+      expect(name).toHaveValue("New team");
+    }
+    fireEvent.change(quantity, { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Player" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Review & Checkout" }));
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
   it("highlights and focuses Add Player when a complete row is still unsaved", () => {
     const onContinue = renderRoster();
     const name = screen.getByRole("textbox", { name: "Player or team name" });
@@ -71,7 +90,7 @@ describe("ready-made roster field guidance", () => {
   it("directs the user to the incomplete design when the current design is full", () => {
     renderRoster({
       items: [rosterItem, { ...rosterItem, key: "away", title: "Away Uniform" }],
-      savedRoster: [{ id: "home-player", productKey: "uniform", name: "Paul", quantity: 22 }],
+      savedRoster: [{ id: "home-player", productKey: "uniform", ...player, quantity: 22 }],
     });
     fireEvent.click(screen.getByRole("button", { name: "Continue to Review & Checkout" }));
     const design = screen.getByRole("combobox", { name: /^Design/ });
@@ -83,7 +102,7 @@ describe("ready-made roster field guidance", () => {
 
   it("highlights missing fit and inside-collar details after the roster is complete", () => {
     const onContinue = renderRoster({
-      savedRoster: [{ id: "full", productKey: "uniform", name: "Paul", quantity: 22 }],
+      savedRoster: [{ id: "full", productKey: "uniform", ...player, quantity: 22 }],
       savedExtras: { insideCollarEnabled: true },
     });
     const next = screen.getByRole("button", { name: "Continue to Review & Checkout" });
@@ -129,8 +148,8 @@ describe("ready-made checkout roster", () => {
 
   it("combines roster rows and ignores ordinary shop products", () => {
     expect(readyMadeRosterStatus(items, [
-      { productKey: "home-kit", quantity: 6 },
-      { productKey: "home-kit", quantity: 4 },
+      { productKey: "home-kit", ...player, quantity: 6 },
+      { productKey: "home-kit", ...player, quantity: 4 },
       { productKey: "cap", quantity: 2 },
     ])).toMatchObject({ valid: true, requirements: [{ required: 10, assigned: 10, valid: true }] });
   });

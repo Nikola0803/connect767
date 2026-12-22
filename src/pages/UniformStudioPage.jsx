@@ -1,6 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { rememberUniformReturn, subscribeUniformScope, uniformDraftScope, uniformDraftStorage } from "../lib/uniformDraftStorage";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { showCheckoutReceipt } from "../lib/checkoutReceipt";
 import { uniformStudioContent } from "../data/uniformStudioContent";
+import { validRosterQuantity as validRosterEntryQuantity, rosterQuantityHint } from "../lib/roster";
 import {
   sports,
   templates,
@@ -120,27 +123,27 @@ const promptStorageKeys = (sportSlug) => {
   };
 };
 
-const readDesignPromptHistory = (sportSlug) => {
+const readDesignPromptHistory = (storage, sportSlug) => {
   try {
     const keys = promptStorageKeys(sportSlug);
-    const current = JSON.parse(window.localStorage.getItem(keys.current) || "[]");
-    const archive = JSON.parse(window.localStorage.getItem(keys.archive) || "[]");
+    const current = JSON.parse(storage.getItem(keys.current) || "[]");
+    const archive = JSON.parse(storage.getItem(keys.archive) || "[]");
     return [...(Array.isArray(current) ? current : []), ...(Array.isArray(archive) ? archive : [])].slice(0, 100);
   } catch {
     return [];
   }
 };
 
-const restoreDesignPromptHistory = (sportSlug, entries = []) => {
+const restoreDesignPromptHistory = (storage, sportSlug, entries = []) => {
   try {
     const keys = promptStorageKeys(sportSlug);
     const history = Array.isArray(entries) ? entries : [];
     if (history.length) {
-      window.localStorage.setItem(keys.current, JSON.stringify(history.slice(0, 30)));
-      window.localStorage.setItem(keys.archive, JSON.stringify(history.slice(30, 100)));
+      storage.setItem(keys.current, JSON.stringify(history.slice(0, 30)));
+      storage.setItem(keys.archive, JSON.stringify(history.slice(30, 100)));
     } else {
-      window.localStorage.removeItem(keys.current);
-      window.localStorage.removeItem(keys.archive);
+      storage.removeItem(keys.current);
+      storage.removeItem(keys.archive);
     }
   } catch { /* Prompt history remains attached to the saved order item. */ }
 };
@@ -254,10 +257,6 @@ const newRosterEntry = () => ({
   notes: "",
 });
 
-function validRosterEntryQuantity(value) {
-  return Number.isFinite(Number(value)) && Number(value) >= 1;
-}
-
 function focusStudioRosterControl(field) {
   const control = document.querySelector(`[data-studio-roster-control="${field}"]`);
   control?.focus({ preventScroll: true });
@@ -302,6 +301,7 @@ function parseCsv(text) {
       cell += char;
     }
   }
+  if (quoted) throw new Error("A CSV field is missing its closing quote.");
   row.push(cell.trim());
   if (row.some(Boolean)) rows.push(row);
   return rows;
@@ -343,7 +343,6 @@ const patternViewsFromPlan = (patternView) => {
   if (patternView === "both") return ["front", "back"];
   return [["front", "side", "back"].includes(patternView) ? patternView : "front"];
 };
-const AI_TRANSFER_KEY = "connect767-ai-design-transfer";
 
 const categoryDetails = {
   soccer: { title: "Soccer", description: "Complete match kits with shirts, shorts and solid-colour socks." },
@@ -359,6 +358,14 @@ const primaryTemplateForSport = (sportSlug) => templates.find(
 ) || templates.find((candidate) => candidate.slug === "blank-canvas");
 
 export default function UniformStudioPage() {
+  const scope = useSyncExternalStore(subscribeUniformScope, uniformDraftScope, () => "");
+  // Never re-use form, order, artwork or preview state after the account changes.
+  return <UniformWorkspace key={scope} scope={scope} />;
+}
+
+function UniformWorkspace({ scope }) {
+  const storage = useMemo(() => uniformDraftStorage(scope), [scope]);
+  const AI_TRANSFER_KEY = "connect767-ai-design-transfer:" + scope;
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const initialSport = searchParams.get("sport") || "soccer";
@@ -671,13 +678,13 @@ export default function UniformStudioPage() {
     }).catch(() => { /* Keep the saved preview when recovery is unavailable. */ });
     return () => { active = false; };
   }, [aiWorkspaceConcept, designSecurityContext?.authenticated]);
-  const [orderDesigns, setOrderDesigns] = useState(loadUniformOrderDesigns);
+  const [orderDesigns, setOrderDesigns] = useState(() => loadUniformOrderDesigns(storage));
   const [editingOrderDesignId, setEditingOrderDesignId] = useState("");
   const [designPromptSessionKey, setDesignPromptSessionKey] = useState("initial-design");
 
   useEffect(() => {
-    persistUniformOrderDesigns(orderDesigns);
-  }, [orderDesigns]);
+    persistUniformOrderDesigns(orderDesigns, storage);
+  }, [orderDesigns, storage]);
 
   // Local screenshot fixture only; Vite removes this branch from production.
   useEffect(() => {
@@ -725,7 +732,9 @@ export default function UniformStudioPage() {
   }, [activeSport, collar, sleeve]);
   const minimumKits = minimumFullKitsFor(activeSport);
   const fullKitUnitCount = rosterUnitCount(roster);
-  const minimumKitsMet = fullKitUnitCount >= minimumKits;
+  const validRows = roster.every(row => validRosterEntryQuantity(row.quantity)
+    && shirtSizeOptions.includes(row.shirtSize) && shortSizeOptions.includes(row.shortSize) && row.name?.trim());
+  const minimumKitsMet = validRows && fullKitUnitCount >= minimumKits;
   const requiredSocksQuantity = sportConfig.hasSocks ? Math.max(minimumKits, fullKitUnitCount) : 0;
   const socksQuantity = sockQuantityOverride ?? requiredSocksQuantity;
   const socksQuantityValid = !sportConfig.hasSocks || socksQuantity === requiredSocksQuantity;
@@ -791,7 +800,7 @@ export default function UniformStudioPage() {
     } catch {
       window.sessionStorage.removeItem(AI_TRANSFER_KEY);
     }
-  }, [searchParams, setSearchParams]);
+  }, [AI_TRANSFER_KEY, searchParams, setSearchParams]);
 
   const openWorkflowStep = (index) => {
     const nextStep = studioWorkflow[Math.max(0, Math.min(studioWorkflow.length - 1, index))];
@@ -924,7 +933,7 @@ export default function UniformStudioPage() {
   useEffect(() => {
     if (!storageKey || hydratedStorageKey !== storageKey) return;
     try {
-      window.localStorage.setItem(
+      storage.setItem(
         storageKey,
         JSON.stringify({
           layers,
@@ -949,26 +958,25 @@ export default function UniformStudioPage() {
           supporterJerseys,
           roster,
           socksQuantity,
-          contact,
-          shipping,
-           aiUniformPlan: aiUniformPlan ? { ...aiUniformPlan, conceptImage: undefined } : null,
-           aiWorkspaceConcept,
-           aiDesignApplied,
+          aiUniformPlan: aiUniformPlan ? { ...aiUniformPlan, conceptImage: undefined } : null,
+          aiWorkspaceConcept,
+          aiDesignApplied,
           savedAt: Date.now(),
         }),
       );
+      storage.setItem("delivery:" + storageKey, JSON.stringify({ contact, shipping }));
       setDraftSaveStatus("saved");
     } catch {
       setDraftSaveStatus("error");
       // Keep work in memory if device storage cannot accept the draft.
     }
-  }, [storageKey, hydratedStorageKey, layers, placements3d, colors, studioBackground, collar, sleeve, zoneModel, zoneStyles, twoTone,
+  }, [storage, storageKey, hydratedStorageKey, layers, placements3d, colors, studioBackground, collar, sleeve, zoneModel, zoneStyles, twoTone,
     fitType, hasSelectedFit, categoryConfirmed, kitType, extraTeamShirts, logoApplication, insideCollarMessage, insideCollarText, insideCollarAttachment, fanJerseyAdded, supporterJerseys, roster, socksQuantity, contact, shipping,
     aiUniformPlan, aiWorkspaceConcept, aiDesignApplied]);
 
   const restoreSaved = (key, savedSport = activeSport) => {
     try {
-      const raw = window.localStorage.getItem(key);
+      const raw = storage.getItem(key);
       if (!raw) return false;
       const saved = JSON.parse(raw);
       if (!saved?.layers?.length && !Object.keys(saved?.placements3d || {}).length && !saved?.zoneModel && !saved?.aiWorkspaceConcept?.src) return false;
@@ -1000,8 +1008,9 @@ export default function UniformStudioPage() {
         sleevePreference: entry.sleevePreference === "Long" ? "Long" : "Short",
       })));
       if (Number.isFinite(Number(saved.socksQuantity))) setSockQuantityOverride(Math.max(0, Math.min(999, Number(saved.socksQuantity))));
-      if (saved.contact) setContact(saved.contact);
-      if (saved.shipping) setShipping(saved.shipping);
+      const delivery = JSON.parse(storage.getItem("delivery:" + key) || "{}");
+      if (delivery.contact) setContact(delivery.contact);
+      if (delivery.shipping) setShipping(delivery.shipping);
       const savedConcept = saved.aiWorkspaceConcept?.src ? saved.aiWorkspaceConcept : saved.aiUniformPlan?.conceptImage;
       if (savedConcept?.src) {
         setAiWorkspaceConcept(savedConcept);
@@ -1036,7 +1045,8 @@ export default function UniformStudioPage() {
   const discardSaved = () => {
     if (storageKey) {
       try {
-        window.localStorage.removeItem(storageKey);
+        storage.removeItem(storageKey);
+        storage.removeItem("delivery:" + storageKey);
       } catch {
         /* nothing to clean up */
       }
@@ -1655,7 +1665,7 @@ export default function UniformStudioPage() {
       ...r,
       {
         ...rosterEntry,
-        quantity: Math.max(1, Number.parseInt(rosterEntry.quantity, 10) || 1),
+        quantity: Number(rosterEntry.quantity),
         id: `${Date.now()}-${r.length}`,
       },
     ]);
@@ -1678,22 +1688,26 @@ export default function UniformStudioPage() {
       .slice(1)
       .map((row, index) => {
         const name = valueFor(row, ["name", "player", "playername", "fullname"]);
-        if (!name) return null;
+        const shirtSize = valueFor(row, ["shirtsize", "jerseysize", "topsize"]).toUpperCase();
+        const shortSize = valueFor(row, ["shortsize", "shortssize", "pantssize", "bottomsize"]).toUpperCase();
+        const quantity = valueFor(row, ["quantity", "qty"]);
+        const error = !name ? "Enter a player name in the Name column."
+          : !shirtSizeOptions.includes(shirtSize) || !shortSizeOptions.includes(shortSize)
+            ? "Choose valid shirt and bottom sizes (" + shirtSizeOptions.join(", ") + ")."
+            : !validRosterEntryQuantity(quantity) ? rosterQuantityHint : "";
+        if (error) throw new Error(`CSV row ${index + 2}. ${error} No rows imported.`);
         return {
           ...newRosterEntry(),
           id: `${Date.now()}-csv-${index}`,
           name,
           number: valueFor(row, ["number", "shirtnumber", "jerseynumber"]),
-          shirtSize: valueFor(row, ["shirtsize", "jerseysize", "topsize"]) || "M",
-          shortSize: valueFor(row, ["shortsize", "shortssize", "pantssize", "bottomsize"]) || "M",
+          shirtSize,
+          shortSize,
           sleevePreference: valueFor(row, ["sleeve", "sleevelength", "sleevepreference"]).toLowerCase() === "long" ? "Long" : "Short",
-          quantity: Math.max(1, Number.parseInt(valueFor(row, ["quantity", "qty"]), 10) || 1),
+          quantity: Number(quantity),
           notes: valueFor(row, ["notes", "note", "comments"]),
         };
-      })
-      .filter(Boolean);
-
-    if (!imported.length) throw new Error('No players were found. Include a "Name" column.');
+      });
     setRoster((current) => [...current, ...imported]);
     return imported.length;
   };
@@ -1733,7 +1747,7 @@ export default function UniformStudioPage() {
       projectId: designSecurityContext?.projectId || "",
       aiDesignName: aiUniformPlan?.name || aiWorkspaceConcept?.name || null,
       aiDesignSummary: aiUniformPlan?.summary || null,
-      aiPromptHistory: readDesignPromptHistory(activeSport),
+      aiPromptHistory: readDesignPromptHistory(storage, activeSport),
     };
   };
 
@@ -1761,7 +1775,7 @@ export default function UniformStudioPage() {
     }
     await saveCurrentOrderDesign();
     const nextTemplate = primaryTemplateForSport(activeSport);
-    restoreDesignPromptHistory(activeSport, []);
+    restoreDesignPromptHistory(storage, activeSport, []);
     discardSaved();
     if (nextTemplate) selectTemplate(nextTemplate, activeSport, "ai");
     setEditingOrderDesignId("");
@@ -1774,7 +1788,7 @@ export default function UniformStudioPage() {
   const editSavedOrderDesign = (item) => {
     const payload = item?.payload;
     if (!payload) return;
-    restoreDesignPromptHistory(payload.sport || activeSport, payload.aiPromptHistory || []);
+    restoreDesignPromptHistory(storage, payload.sport || activeSport, payload.aiPromptHistory || []);
     const savedTemplate = templates.find((candidate) => candidate.slug === payload.templateSlug)
       || primaryTemplateForSport(payload.sport)
       || primaryTemplateForSport(activeSport);
@@ -2193,7 +2207,7 @@ export default function UniformStudioPage() {
   // ---------- The studio itself: fills the viewport beneath site navigation ----------
 
   return (
-    <div ref={shellRef} data-testid="uniform-studio-workspace" data-mobile-panel={mobilePanel} data-keyboard-open={keyboardOpen} data-draft-save-status={draftSaveStatus} className="uniform-studio-shell flex flex-col overflow-hidden bg-[#10110f] text-background-50">
+    <div ref={shellRef} onClickCapture={rememberUniformReturn} data-testid="uniform-studio-workspace" data-mobile-panel={mobilePanel} data-keyboard-open={keyboardOpen} data-draft-save-status={draftSaveStatus} className="uniform-studio-shell flex flex-col overflow-hidden bg-[#10110f] text-background-50">
       <header className="studio-header relative z-40 flex-shrink-0 items-center border-b border-white/[0.06] bg-[#12130f] px-3 py-1.5 pt-[max(.375rem,env(safe-area-inset-top))] sm:px-5">
         <button
           type="button"
@@ -2556,6 +2570,7 @@ export default function UniformStudioPage() {
                 <div className={`min-h-0 flex-1 ${(activeTool === "ai" || workflowStep.key === "category") ? "flex flex-col overflow-hidden" : "overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"} ${(activeTool === "ai" || workflowStep.key === "category") ? "" : activeTool === "design" ? "p-3 pb-20" : "p-5 pb-24"}`}>
                 <div className="min-h-0 flex-1 flex-col" style={{ display: activeTool === "ai" ? "flex" : "none" }}>
                   <AIArtworkPanel
+                    draftStorage={storage}
                     allowFileActions={false}
                     key={designPromptSessionKey}
                     sport={sports.find((item) => item.slug === activeSport)?.label || "Team sport"}
@@ -3082,7 +3097,7 @@ function RosterTool({
             value={rosterEntry.quantity}
             onChange={(e) => setRosterEntry((r) => ({ ...r, quantity: e.target.value }))}
           />
-          {showQuantityError && <p id="roster-quantity-error" role="alert" className="mt-1 text-[11px] font-semibold text-red-700">Enter a player quantity of at least 1.</p>}
+          {showQuantityError && <p id="roster-quantity-error" role="alert" className="mt-1 text-[11px] font-semibold text-red-700">{rosterQuantityHint}</p>}
         </div>
         {mixedSleeves && sleeveOptions?.length > 0 && (
           <div>
@@ -3247,6 +3262,7 @@ export function ReviewOrderTool({
   onRemoveOrderDesign,
 }) {
   const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
   const accountToken = isAuthenticated ? getStoredToken() : null;
   const signInHref = authRedirectHref("login", returnPath, { buyer: true });
   const categoryPricing = uniformPricingFor(activeSport);
@@ -3315,7 +3331,7 @@ export function ReviewOrderTool({
     setShipping,
     config: config?.usAddressVerification,
     email: checkoutContact.email,
-    storageKey: "studio",
+    storageKey: "studio:" + uniformDraftScope(),
   });
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(checkoutContact.email.trim());
   const contactNameValid = checkoutContact.name.trim().length > 1;
@@ -3510,7 +3526,7 @@ export function ReviewOrderTool({
         checkoutContact.email,
         shipping,
       );
-      window.location.assign(`/checkout/thank-you?order=${result.orderId}&payment=local-dominica`);
+      showCheckoutReceipt(navigate, result, "local-dominica");
     } catch (err) {
       setCheckoutError(err.message || "Couldn't reserve this order for local payment.");
       setPlacingLocalOrder(false);
@@ -3912,7 +3928,7 @@ export function ReviewOrderTool({
                   if (!termsAccepted) throw new Error("Agree to the custom-order terms before paying.");
                   return captureUniformPaypalOrder(...args);
                 }}
-                onSuccess={(id) => window.location.assign(`/checkout/thank-you?order=${id}`)}
+                onSuccess={(id, result) => showCheckoutReceipt(navigate, result, "paid", id)}
                 onError={setCheckoutError}
               />
             )}

@@ -1753,12 +1753,15 @@ class C767_WooCommerce
 
         $clean = [];
         $assigned = 0;
+        $sizes = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
         foreach ($rows as $row) {
             $name = sanitize_text_field((string) ($row['name'] ?? ''));
-            $quantity = max(0, (int) ($row['quantity'] ?? 0));
-            if ($name === '' || $quantity < 1) {
-                return new WP_Error('c767_ready_made_roster_invalid', 'Every Team Roster row needs a player name and quantity.', ['status' => 400]);
+            $quantity = $row['quantity'] ?? null;
+            if ($name === '' || !(is_int($quantity) || is_string($quantity)) || !preg_match('/^[1-9][0-9]?$/D', (string) $quantity)
+                || !in_array($row['shirtSize'] ?? '', $sizes, true) || !in_array($row['bottomSize'] ?? '', $sizes, true)) {
+                return new WP_Error('c767_ready_made_roster_invalid', 'Each Team Roster row needs a player name, valid sizes and a whole quantity from 1 to 99.', ['status' => 400]);
             }
+            $quantity = (int) $quantity;
             $assigned += $quantity;
             $clean[] = [
                 'product_slug' => sanitize_title((string) ($row['productSlug'] ?? '')),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getHostedCheckoutStatus } from "../data/repository";
+import { showCheckoutReceipt } from "../lib/checkoutReceipt";
 import {
   forgetHostedCheckout,
   hostedCheckoutReturn,
@@ -58,7 +59,7 @@ export default function useHostedCheckout(scope, cartReady, removePurchasedItems
           throw new Error("Invalid hosted payment status.");
         }
         if (controller.signal.aborted) return;
-        setVerification({ attempt, status: response.status, checkoutUrl: safeHostedPaymentUrl(response.checkoutUrl) });
+        setVerification({ attempt, orderId: response.orderId, status: response.status, checkoutUrl: safeHostedPaymentUrl(response.checkoutUrl) });
       } catch {
         if (!controller.signal.aborted) setVerification({ attempt, status: "unavailable" });
       }
@@ -79,7 +80,7 @@ export default function useHostedCheckout(scope, cartReady, removePurchasedItems
       if (paid) settleHostedCart(attempt, scope, removePurchasedItems);
       if (matchesCart) forgetHostedCheckout(attempt, scope);
       if (paid) {
-        navigate(`/checkout/thank-you?order=${attempt.orderId}`, { replace: true });
+        showCheckoutReceipt(navigate, result, "paid", attempt.orderId);
         return;
       }
       setNotice(matchesCart ? "That payment is closed. Your items are still in the cart." : "That payment is closed.");

@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
 
 class C767_Post_Types
 {
+    // WordPress post_type is limited to 20 characters.
+    public const PRODUCT_REVIEW = 'c767_product_review';
     private const LISTING_INDUSTRY_EXPANSION_OPTION = 'c767_listing_industry_expansion_1';
     private const NEW_LISTING_INDUSTRIES = [
         'music-artiste', 'dj-services', 'live-bands-and-musicians', 'mcs-and-event-hosts',
@@ -519,7 +521,7 @@ class C767_Post_Types
             'capability_type' => 'post',
         ]);
 
-        register_post_type('vendor_product_review', [
+        register_post_type(self::PRODUCT_REVIEW, [
             'label' => 'Product Reviews',
             'labels' => [
                 'name' => 'Product Reviews',

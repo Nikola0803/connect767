@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import ListingDetailPage from "./ListingDetailPage";
@@ -37,7 +37,7 @@ it("renders a full profile without waiting for or requesting the directory", asy
   expect(screen.getByText("Full profile details.")).toBeVisible();
   expect(getListingBySlug).toHaveBeenCalledExactlyOnceWith("roseau-studio");
   expect(getListings).not.toHaveBeenCalled();
-  expect(rememberRecentlyViewed).toHaveBeenCalledWith(expect.objectContaining({ slug: "roseau-studio", title: "Roseau Studio" }));
+  await waitFor(() => expect(rememberRecentlyViewed).toHaveBeenCalledWith(expect.objectContaining({ slug: "roseau-studio", title: "Roseau Studio" })));
 });
 
 it("uses the directory summary only when the full profile is unavailable", async () => {

@@ -40,7 +40,7 @@ describe("ready-made review restoration", () => {
   });
 
   it("preserves the restored review step for a complete roster", async () => {
-    renderRestoredCheckout([{ id: "team", productKey: "soccer-kit", name: "Paul", quantity: 22 }]);
+    renderRestoredCheckout([{ id: "team", productKey: "soccer-kit", name: "Paul", quantity: 22, shirtSize: "M", bottomSize: "L" }]);
     expect(await screen.findByText("Team Roster Confirmed")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Player or team name" })).not.toBeInTheDocument();
   });

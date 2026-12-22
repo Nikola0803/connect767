@@ -55,7 +55,7 @@ test("a product variation reaches the cart, address verification, coupon and loc
     },
     "POST /connect767/v1/checkout/local-dominica": (request) => {
       order = request.postDataJSON();
-      return { orderId: 450 };
+      return { orderId: 450, status: "on-hold" };
     },
   });
   await openRoute(page, mockCmsUrl + "/shop", /Island-made\. World-ready\./i);

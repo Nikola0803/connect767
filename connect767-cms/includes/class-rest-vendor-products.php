@@ -29,6 +29,56 @@ class C767_Rest_Vendor_Products
     public static function init()
     {
         add_action('rest_api_init', [__CLASS__, 'register_routes']);
+        add_action('init', [__CLASS__, 'migrate_reviews'], 25);
+        add_action('transition_post_status', [__CLASS__, 'review_status_changed'], 10, 3);
+        add_action('before_delete_post', [__CLASS__, 'review_deleting'], 10, 2);
+    }
+
+    // Invalid registrations normally leave no rows. Handle both the full key
+    // and a truncated column in older installations without changing post IDs.
+    public static function migrate_reviews()
+    {
+        if (get_option('c767_product_review_migrated')) {
+            return;
+        }
+        global $wpdb;
+        $ids = $wpdb->get_col("SELECT ID FROM {$wpdb->posts}
+            WHERE post_type IN ('vendor_product_review','vendor_product_revie')");
+        if ($wpdb->last_error) {
+            return;
+        }
+        $products = [];
+        foreach ($ids as $id) {
+            $product_id = (int) get_post_meta($id, 'product_id', true);
+            $order_id = (int) get_post_meta($id, 'order_id', true);
+            if (!$product_id || !$order_id || get_post_type($product_id) !== 'vendor_product' || get_post_type($order_id) !== 'vendor_order'
+                || (int) get_post_meta($order_id, 'product_id', true) !== $product_id) {
+                continue;
+            }
+            if (false === $wpdb->update($wpdb->posts, ['post_type' => C767_Post_Types::PRODUCT_REVIEW], ['ID' => $id])) {
+                return;
+            }
+            clean_post_cache($id);
+            $products[$product_id] = true;
+        }
+        foreach (array_keys($products) as $product_id) {
+            self::refresh_review_totals($product_id);
+        }
+        update_option('c767_product_review_migrated', 1, false);
+    }
+
+    public static function review_status_changed($new, $old, $post)
+    {
+        if ($post->post_type === C767_Post_Types::PRODUCT_REVIEW && $new !== $old && $old !== 'new') {
+            self::refresh_review_totals((int) get_post_meta($post->ID, 'product_id', true));
+        }
+    }
+
+    public static function review_deleting($id, $post)
+    {
+        if ($post->post_type === C767_Post_Types::PRODUCT_REVIEW && $post->post_status === 'publish') {
+            self::refresh_review_totals((int) get_post_meta($id, 'product_id', true), $id);
+        }
     }
 
     public static function register_routes()
@@ -1589,7 +1639,7 @@ class C767_Rest_Vendor_Products
         }
         if ($request->get_method() === 'GET') {
             $reviews = get_posts([
-                'post_type' => 'vendor_product_review', 'post_status' => 'publish', 'numberposts' => 50,
+                'post_type' => C767_Post_Types::PRODUCT_REVIEW, 'post_status' => 'publish', 'numberposts' => 50,
                 'orderby' => 'date', 'order' => 'DESC',
                 'meta_query' => [['key' => 'product_id', 'value' => $product_id]],
             ]);
@@ -1608,20 +1658,31 @@ class C767_Rest_Vendor_Products
         $order_id = (int) $request->get_param('orderId');
         $email = sanitize_email((string) $request->get_param('email'));
         $order = get_post($order_id);
-        if (!$order || $order->post_type !== 'vendor_order' || get_post_meta($order_id, 'status', true) !== 'paid' || (int) get_post_meta($order_id, 'product_id', true) !== $product_id || strtolower((string) get_post_meta($order_id, 'buyer_email', true)) !== strtolower($email)) {
+        if (!$email || !$order || $order->post_type !== 'vendor_order' || get_post_meta($order_id, 'status', true) !== 'paid' || (int) get_post_meta($order_id, 'product_id', true) !== $product_id || strtolower((string) get_post_meta($order_id, 'buyer_email', true)) !== strtolower($email)) {
             return new WP_Error('c767_review_not_verified', 'Only verified purchasers can review this product.', ['status' => 403]);
         }
+        return C767_REST_Listings::with_submission_lease('c767_product_review_' . $product_id, static function () use ($product, $order_id, $request) {
+            return self::save_product_review($product, $order_id, $request);
+        });
+    }
+
+    private static function save_product_review($product, $order_id, $request)
+    {
+        $product_id = $product->ID;
         $existing = get_posts([
-            'post_type' => 'vendor_product_review', 'post_status' => 'publish', 'numberposts' => 1,
+            'post_type' => C767_Post_Types::PRODUCT_REVIEW, 'post_status' => 'any', 'numberposts' => 1,
             'meta_query' => [['key' => 'order_id', 'value' => $order_id]],
         ]);
         if ($existing) {
             return new WP_Error('c767_review_exists', 'This purchase has already been reviewed.', ['status' => 409]);
         }
-        $rating = max(1, min(5, (int) $request->get_param('rating')));
+        $rating = (string) $request->get_param('rating');
         $text = sanitize_textarea_field((string) $request->get_param('text'));
+        if (!preg_match('/^[1-5]$/D', $rating) || $text === '' || (function_exists('mb_strlen') ? mb_strlen($text) : strlen($text)) > 800) {
+            return new WP_Error('c767_review_invalid', 'Choose 1 to 5 stars and enter a review of up to 800 characters.', ['status' => 400]);
+        }
         $review_id = wp_insert_post([
-            'post_type' => 'vendor_product_review', 'post_status' => 'publish',
+            'post_type' => C767_Post_Types::PRODUCT_REVIEW, 'post_status' => 'publish',
             'post_title' => sprintf('Verified review — %s', $product->post_title),
             'post_content' => $text,
         ], true);
@@ -1632,13 +1693,22 @@ class C767_Rest_Vendor_Products
         update_post_meta($review_id, 'order_id', $order_id);
         update_post_meta($review_id, 'buyer_name', sanitize_text_field((string) get_post_meta($order_id, 'buyer_name', true)));
         update_post_meta($review_id, 'rating', $rating);
+        self::refresh_review_totals($product_id);
+        return rest_ensure_response(['id' => $review_id, 'verified' => true]);
+    }
+
+    private static function refresh_review_totals($product_id, $exclude = 0)
+    {
+        if (!$product_id || get_post_type($product_id) !== 'vendor_product') {
+            return;
+        }
         $all_reviews = get_posts([
-            'post_type' => 'vendor_product_review', 'post_status' => 'publish', 'numberposts' => -1,
+            'post_type' => C767_Post_Types::PRODUCT_REVIEW, 'post_status' => 'publish', 'numberposts' => -1,
+            'post__not_in' => $exclude ? [$exclude] : [],
             'meta_query' => [['key' => 'product_id', 'value' => $product_id]],
         ]);
         $total = array_sum(array_map(function ($review) { return (int) get_post_meta($review->ID, 'rating', true); }, $all_reviews));
         update_post_meta($product_id, 'review_count', count($all_reviews));
         update_post_meta($product_id, 'review_average', count($all_reviews) ? round($total / count($all_reviews), 1) : 0);
-        return rest_ensure_response(['id' => $review_id, 'verified' => true]);
     }
 }

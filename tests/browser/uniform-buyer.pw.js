@@ -164,6 +164,63 @@ test("a studio registration link opens the buyer signup form", async ({ page }) 
   );
 });
 
+test("studio validates split team quantities, returns to the buyer's draft, and isolates logout", async ({ page }) => {
+  await mockCms(page, {
+    "GET /connect767/v1/auth/me": { user: buyer },
+    "POST /connect767/v1/auth/register": session,
+    "POST /connect767/v1/auth/logout": {},
+    "GET /connect767/v1/account/state": { cartItems: [] },
+    "POST /connect767/v1/account/state": {},
+    "GET /connect767/v1/checkout/config": { stripeEnabled: false, paypalEnabled: false },
+    "GET /connect767/v1/shop/products": [],
+    "GET /connect767/v1/shop/categories": [],
+    "POST /connect767/v1/design-security/session": request => ({
+      authenticated: Boolean(request.headers().authorization), remaining: 3, limit: 3,
+    }),
+    "POST /connect767/v1/design-security/projects": { projectId: "studio-buyer" },
+    "GET /connect767/v1/design-security/history": { current: [], archived: [] },
+    "GET /connect767/v1/design-security/status": { authenticated: true, remaining: 3, limit: 3, projectId: "studio-buyer" },
+  });
+  const button = name => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
+  const openStudioRoster = async () => {
+    await page.goto(mockCmsUrl + "/uniforms?mode=scratch&sport=basketball");
+    await expect(page.getByTestId("uniform-studio-workspace")).toBeVisible();
+    if (await button("Studio design").isVisible()) await button("Studio design").click();
+    await button("Men").click();
+    await button("Continue to Team roster").click();
+  };
+  await openStudioRoster();
+  const upload = rows => page.locator('input[accept*="csv"]').setInputFiles({
+    name: "team.csv", mimeType: "text/csv", buffer: Buffer.from("Name,Shirt Size,Shorts Size,Quantity\n" + rows),
+  });
+  await upload("Team,M,S,125");
+  await expect(page.getByText(/CSV row 2/)).toContainText("No rows imported");
+  await upload("Team,M,S,99\nReserve,S,L,26");
+  await expect(page.getByText(/125 added/)).toBeVisible();
+  await button(/Continue to Review/i).click();
+  await expect(page.getByText("$3750.00", { exact: true }).first()).toBeVisible();
+  const street = page.getByLabel("Shipping street address");
+  await street.fill("10 Synthetic Drive");
+  await page.getByRole("link", { name: "Create Account", exact: true }).filter({ visible: true }).first().click();
+  // Wait for the authenticated project to finish loading before leaving
+  // the editor. Navigating mid-response cancels the request on WebKit.
+  const history = page.waitForResponse(response =>
+    response.url().includes("/design-security/history?projectId=studio-buyer") && response.ok());
+  await fillRegistration(page);
+  await expect(page).toHaveURL(/uniforms.*step=review/);
+  await expect(street).toHaveValue("10 Synthetic Drive");
+  await (await history).finished();
+  await page.goto(mockCmsUrl + "/shop");
+  await expect(page.getByRole("banner").first()).toBeVisible();
+  if (await button("Open menu").isVisible()) await button("Open menu").click();
+  else await button("Account menu").click();
+  await page.getByText("Sign out", { exact: true }).filter({ visible: true }).first().click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("c767_auth_token"))).toBeNull();
+  await openStudioRoster();
+  await expect(page.getByText(/minimum · 0 added/)).toBeVisible();
+  await expect(page.getByText("Reserve", { exact: true })).toHaveCount(0);
+});
+
 test("directory signup still reaches business listing plan selection", async ({ page }) => {
   await mockCms(page, { "GET /wp/v2/listing_category": [] });
   await openRoute(page, mockCmsUrl + "/auth/register");

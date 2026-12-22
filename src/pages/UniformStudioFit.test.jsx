@@ -1,3 +1,5 @@
+import { uniformDraftStorage } from "../lib/uniformDraftStorage";
+import { setStoredToken, setStoredUser } from "../lib/apiClient";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +28,57 @@ function sportsFromButtons(panel) {
 }
 
 describe("required uniform fit selection", () => {
-  beforeEach(() => window.localStorage.clear());
+  beforeEach(() => { window.localStorage.clear(); window.sessionStorage.clear(); });
+
+  it("separates an active account's roster and delivery data across logout, login and storage changes", () => {
+    const signIn = (id) => act(() => { setStoredUser({ id }); setStoredToken("synthetic-" + id); });
+    signIn(15);
+    const progress = openStudio();
+    fireEvent.click(openUniformSetup().getByRole("button", { name: "Men", exact: true }));
+    fireEvent.click(progress.getByRole("button", { name: /Team roster/ }));
+    fireEvent.change(screen.getAllByRole("textbox", { name: "Name" })[0], { target: { value: "Private team" } });
+    fireEvent.change(screen.getAllByRole("spinbutton", { name: "Player quantity" })[0], { target: { value: "22" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add player" })[0]);
+    fireEvent.click(progress.getByRole("button", { name: /Review & quote/ }));
+    fireEvent.change(screen.getAllByRole("textbox", { name: "Shipping email address" })[0], { target: { value: "private@example.test" } });
+    expect(JSON.stringify(localStorage)).not.toContain("private@example.test");
+    act(() => { setStoredToken(null); setStoredUser(null); });
+    const progressNow = () => within(screen.getByRole("navigation", { name: "Uniform order progress" }));
+    const rosterStep = () => progressNow().getByRole("button", { name: /Team roster/i });
+    expect(rosterStep()).toBeDisabled();
+    expect(screen.queryByDisplayValue("private@example.test")).not.toBeInTheDocument();
+    signIn(32);
+    expect(rosterStep()).toBeDisabled();
+    act(() => {
+      localStorage.setItem("c767_auth_user", JSON.stringify({ id: 15 }));
+      localStorage.setItem("c767_auth_token", "new-synthetic-15");
+      window.dispatchEvent(new Event("storage"));
+    });
+    fireEvent.click(rosterStep());
+    expect(screen.getAllByText("Private team")[0]).toBeVisible();
+    fireEvent.click(progressNow().getByRole("button", { name: /Review & quote/i }));
+    expect(screen.getAllByRole("textbox", { name: "Shipping email address" })[0]).toHaveValue("private@example.test");
+  });
+
+  it("rejects invalid CSV batches and counts a split 125-kit order in full", async () => {
+    render(<MemoryRouter initialEntries={["/uniforms?sport=basketball&mode=scratch"]}><UniformStudioPage /></MemoryRouter>);
+    const progress = within(screen.getByRole("navigation", { name: "Uniform order progress" }));
+    fireEvent.click(openUniformSetup().getByRole("button", { name: "Men", exact: true }));
+    fireEvent.click(progress.getByRole("button", { name: /Team roster/ }));
+    const file = document.querySelector('input[accept*="csv"]');
+    const importRows = async (last) => {
+      const csv = "Name,Shirt Size,Shorts Size,Quantity\nTeam one,M,L,99\nTeam two," + last;
+      await act(async () => fireEvent.change(file, { target: { files: [{ text: async () => csv }] } }));
+    };
+    for (const bad of ["M,S,125", "M,L,100", "M,S,0", "M,S,", "M,S,8.9", "UNKNOWN,S,1", "L,,1"]) {
+      await importRows(bad);
+      expect(screen.getAllByText(/CSV row 3/)[0]).toHaveTextContent("No rows imported");
+      expect(screen.queryByText("Team one")).not.toBeInTheDocument();
+    }
+    await importRows("s,L,26");
+    fireEvent.click(progress.getByRole("button", { name: /Review & quote/ }));
+    expect(screen.getAllByText(/125 full kits/)[0]).toBeVisible();
+  });
 
   it.each(["soccer", "basketball", "netball", "cricket", "goalkeeper", "other"])("shows the distinct AI-generated %s example without production boundaries", (sport) => {
     render(<MemoryRouter initialEntries={[`/uniforms?sport=${sport}&mode=scratch`]}><UniformStudioPage /></MemoryRouter>);
@@ -39,7 +91,7 @@ describe("required uniform fit selection", () => {
 
   it("restores a saved AI preview on a direct studio link before autosave writes", () => {
     const src = "data:image/png;base64,test-preview";
-    window.localStorage.setItem("c767:studio:soccer:blank-canvas", JSON.stringify({
+    uniformDraftStorage().setItem("c767:studio:soccer:blank-canvas", JSON.stringify({
       aiWorkspaceConcept: { src, name: "Saved team kit", backgroundBranding: "connect767-embossed-v1" },
       aiUniformPlan: { name: "Saved team kit", summary: "Saved direction" },
       layers: [], categoryConfirmed: true, fitType: "Women", fitTypeConfirmed: true,
@@ -50,7 +102,7 @@ describe("required uniform fit selection", () => {
     expect(screen.getByTestId("protected-design-watermark")).toBeVisible();
     fireEvent.keyDown(document, { key: "PrintScreen" });
     expect(screen.getByTestId("capture-shield")).toHaveTextContent("Screen capture, copying and printing are disabled");
-    expect(JSON.parse(window.localStorage.getItem("c767:studio:soccer:blank-canvas")).aiWorkspaceConcept.src).toBe(src);
+    expect(JSON.parse(uniformDraftStorage().getItem("c767:studio:soccer:blank-canvas")).aiWorkspaceConcept.src).toBe(src);
     expect(screen.queryByRole("combobox", { name: "Editable garment tools" })).not.toBeInTheDocument();
   });
 
@@ -60,7 +112,7 @@ describe("required uniform fit selection", () => {
       aiUniformPlan: { name: "Saved kit", conceptImage: { src, backgroundBranding: "connect767-embossed-v1" }, collar: "Crew", sleeve: "Short", colors: defaultZoneColors, productionElements: [] },
       aiDesignApplied: true, layers: [{ id: "saved-logo", type: "logo", src, view: "front", x: 50, y: 35, size: 20 }], categoryConfirmed: true, fitType: "Men", fitTypeConfirmed: true,
     };
-    window.localStorage.setItem("c767:studio:soccer:blank-canvas", JSON.stringify(saved));
+    uniformDraftStorage().setItem("c767:studio:soccer:blank-canvas", JSON.stringify(saved));
     openStudio(step);
     expect(screen.getByTestId("studio-canvas").querySelector(".studio-canvas-image")).toHaveAttribute("src", src);
     expect(screen.getByRole("textbox", { name: "Message Connect767 AI" })).toBeInTheDocument();
@@ -68,7 +120,7 @@ describe("required uniform fit selection", () => {
     expect(screen.queryByRole("button", { name: "Undo garment edit" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Garment views")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Production map|Open Production Mode|SVG/i })).not.toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem("c767:studio:soccer:blank-canvas")).layers).toHaveLength(1);
+    expect(JSON.parse(uniformDraftStorage().getItem("c767:studio:soccer:blank-canvas")).layers).toHaveLength(1);
   });
 
   it("opens directly on the combined required Design step with the AI prompt chat", async () => {
@@ -289,7 +341,7 @@ describe("required uniform fit selection", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(progress.getByRole("button", { name: /Team roster/ })).toBeEnabled();
     expect(setup.getByRole("button", { name: /Continue to Team roster/ })).toBeEnabled();
-    const saved = JSON.parse(window.localStorage.getItem("c767:studio:soccer:blank-canvas"));
+    const saved = JSON.parse(uniformDraftStorage().getItem("c767:studio:soccer:blank-canvas"));
     expect(saved.fitType).toBe(fit);
     expect(saved.fitTypeConfirmed).toBe(true);
     fireEvent.click(setup.getByRole("button", { name: /Continue to Team roster/ }));
@@ -475,7 +527,7 @@ describe("required uniform fit selection", () => {
   });
 
   it("saves the current item and starts another design in the same order", async () => {
-    window.localStorage.setItem("connect767-ai-prompt-history:Soccer", JSON.stringify([{
+    uniformDraftStorage().setItem("connect767-ai-prompt-history:Soccer", JSON.stringify([{
       id: "prompt-1",
       prompt: "Create a navy and gold home kit",
       response: "Navy base with gold trim",
@@ -494,11 +546,11 @@ describe("required uniform fit selection", () => {
     expect(screen.getAllByRole("button", { name: "Save & Add Another Design" }).length).toBeGreaterThan(0);
     expect(screen.getAllByText("1 item").length).toBeGreaterThan(0);
     await act(async () => fireEvent.click(screen.getAllByRole("button", { name: "Save & Add Another Design" })[0]));
-    const draft = JSON.parse(window.localStorage.getItem("c767:uniform-order-designs:v1"));
+    const draft = JSON.parse(uniformDraftStorage().getItem("c767:uniform-order-designs:v1"));
     expect(draft).toHaveLength(1);
     expect(draft[0].payload.sport).toBe("soccer");
     expect(draft[0].payload.aiPromptHistory[0].prompt).toBe("Create a navy and gold home kit");
-    expect(window.localStorage.getItem("connect767-ai-prompt-history:Soccer")).toBeNull();
+    expect(uniformDraftStorage().getItem("connect767-ai-prompt-history:Soccer")).toBeNull();
     expect(progress.getByRole("button", { name: /Design/ })).toHaveAttribute("aria-current", "step");
     expect(openUniformSetup().getByRole("group", { name: "Fit type (required)" })).toBeVisible();
   });
@@ -550,7 +602,7 @@ describe("required uniform fit selection", () => {
   });
 
   it.each([false, true])("restores only a previously confirmed fit (confirmed: %s)", async (confirmed) => {
-    window.localStorage.setItem("c767:studio:soccer:classic-crew", JSON.stringify({ fitType: "Men", fitTypeConfirmed: confirmed, zoneModel: { front: [], back: [] } }));
+    uniformDraftStorage().setItem("c767:studio:soccer:classic-crew", JSON.stringify({ fitType: "Men", fitTypeConfirmed: confirmed, zoneModel: { front: [], back: [] } }));
     render(<MemoryRouter initialEntries={["/uniforms?sport=soccer"]}><CartProvider><UniformStudioPage /></CartProvider></MemoryRouter>);
     const progress = within(await screen.findByRole("navigation", { name: "Uniform order progress" }));
     if (confirmed) {

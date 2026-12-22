@@ -18,6 +18,7 @@ describe("authentication return paths", () => {
   it("uses buyer registration for checkout and explicit Studio checkout while preserving business registration", () => {
     expect(authRedirectHref("register", "/checkout?step=roster")).toBe("/auth/register/buyer?redirect=%2Fcheckout%3Fstep%3Droster");
     expect(authRedirectHref("register", "/uniforms?step=review", { buyer: true })).toBe("/auth/register/buyer?redirect=%2Funiforms%3Fstep%3Dreview&buyer=1");
+    expect(authRedirectHref("register", "/design-studio", { buyer: true })).toBe("/auth/register/buyer?redirect=%2Fdesign-studio&buyer=1");
     expect(authRedirectHref("register", "/listings/submit")).toBe("/auth/register?redirect=%2Flistings%2Fsubmit");
   });
 

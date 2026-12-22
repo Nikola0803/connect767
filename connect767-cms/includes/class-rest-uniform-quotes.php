@@ -593,6 +593,7 @@ class C767_REST_Uniform_Quotes
         $unit_count = 0;
         foreach ($raw_designs as $index => $raw_design) {
             $design = self::sanitize_quote_design((array) $raw_design);
+            if (is_wp_error($design['roster'])) return $design['roster'];
             if (empty($design['roster'])) return new WP_Error('c767_empty_roster', 'At least one player is required for design ' . ($index + 1) . '.', ['status' => 400]);
             $design_unit_count = self::roster_unit_count($design['roster']);
             $minimum_check = self::validate_full_kit_minimum($design['sport'], $design_unit_count);
@@ -935,14 +936,20 @@ class C767_REST_Uniform_Quotes
      * Preserve the production fields required for a full team order while
      * rejecting arbitrary keys from this public endpoint.
      */
-    private static function sanitize_roster($value)
+    public static function sanitize_roster($value)
     {
         $out = [];
         foreach ((array) $value as $entry) {
             $in = (array) $entry;
             $name = sanitize_text_field((string) ($in['name'] ?? ''));
-            if ($name === '') {
-                continue;
+            $quantity = $in['quantity'] ?? null;
+            $sizes = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+            if ($name === '' || !(is_int($quantity) || is_string($quantity)) || !preg_match('/^[1-9][0-9]?$/D', (string) $quantity)
+                || !in_array($in['shirtSize'] ?? '', $sizes, true) || !in_array($in['shortSize'] ?? '', $sizes, true)) {
+                return new WP_Error('c767_invalid_roster_row', sprintf(
+                    'Roster row %d needs a name, valid shirt and bottom sizes, and a whole quantity from 1 to 99. Split larger quantities across rows.',
+                    count($out) + 1
+                ), ['status' => 400]);
             }
             $out[] = [
                 'id' => sanitize_text_field((string) ($in['id'] ?? '')),
@@ -955,7 +962,7 @@ class C767_REST_Uniform_Quotes
                 'bottomLength' => sanitize_text_field((string) ($in['bottomLength'] ?? '')),
                 'sleevePreference' => sanitize_text_field((string) ($in['sleevePreference'] ?? '')),
                 'role' => sanitize_text_field((string) ($in['role'] ?? 'Player')),
-                'quantity' => max(1, min(99, absint($in['quantity'] ?? 1))),
+                'quantity' => (int) $quantity,
                 'notes' => sanitize_textarea_field((string) ($in['notes'] ?? '')),
             ];
         }

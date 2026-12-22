@@ -7,7 +7,7 @@ const routeCases = [
   ["/shop", "/shop", /Island-made\. World-ready\./i],
   ["/shop/:slug", "/shop/nonexistent-mobile-audit-product", /Product not found|not available/i],
   ["/checkout", "/checkout", /cart is empty/i],
-  ["/checkout/thank-you", "/checkout/thank-you", /Order confirmed/i],
+  ["/checkout/thank-you", "/checkout/thank-you", /Check your order status/i],
   ["/listings", "/listings", /Businesses & Professionals/],
   ["/listings/:slug", "/listings/kalinago-tours", /Kalinago Tours/],
   ["/listings/:slug/shop", "/listings/james-local-fruits/shop?designPreview=1", /James Local Fruits/],

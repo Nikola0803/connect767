@@ -5,6 +5,7 @@ import DemoModeNotice from "../components/DemoModeNotice";
 import Button from "../components/ui/Button";
 import { FormField, Input } from "../components/ui/FormField";
 import { login, register } from "../lib/authClient";
+import { finishUniformReturn } from "../lib/uniformDraftStorage";
 import { isLiveApi } from "../lib/config";
 import { getMyListings } from "../data/repository";
 import { listingOnboardingRequired } from "../lib/listingOnboarding";
@@ -51,7 +52,9 @@ export default function AuthPage() {
         signingIn ? "Welcome back" : member ? "Create your member account" : buyer ? "Create your buyer account" : "Create account"
       }
       subtitle={
-        signingIn
+        redirect === "/design-studio"
+          ? "Sign in or create an account to generate a design."
+          : signingIn
           ? member ? "Sign in to follow profiles and manage your network." : buyer ? "Sign in to continue your uniform order." : "Manage your listings, orders, and uniform designs."
           : member ? "Follow profiles with a private Connect767 account." : buyer ? "Save your team roster and continue to checkout." : "Join Connect767 and reach more customers."
       }
@@ -111,6 +114,7 @@ function LoginForm({ redirect, registerPath, rememberReturn, clearReturn }) {
         setVerificationPending(true);
         return;
       }
+      finishUniformReturn(redirect);
       clearReturn();
       if (redirect) {
         navigate(redirect, { replace: true });
@@ -252,6 +256,7 @@ function RegisterForm({ destination, loginPath, rememberReturn, clearReturn }) {
         setVerificationPending(true);
         return;
       }
+      finishUniformReturn(destination);
       clearReturn();
       navigate(destination, { replace: true });
     } catch (err) {

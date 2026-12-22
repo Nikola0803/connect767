@@ -102,8 +102,23 @@ class C767_Stripe_Listing_Checkout
             if (is_wp_error($listing)) {
                 return $listing;
             }
-            if (get_post_meta($listing_id, 'tier', true) === 'Classified' && get_post_meta($listing_id, 'payment_status', true) === 'paid') {
+            if (C767_Classified_Terms::expired($listing_id)) {
+                $expiry = C767_Classified_Terms::expire_locked($listing_id);
+                return is_wp_error($expiry) ? $expiry : new WP_Error('c767_classified_expired',
+                    'The Classified term has ended. Choose Classified under Manage Plan to renew.', ['status' => 409]);
+            }
+            // A verified term may already exist if a later tier/status write failed.
+            // Resolve it before starting checkout on either provider.
+            $paid = get_post_meta($listing_id, 'tier', true) === 'Classified'
+                && get_post_meta($listing_id, 'payment_status', true) === 'paid';
+            if ($paid || C767_Classified_Terms::expires_at($listing_id) > time()) {
                 if (!$paid_response) {
+                    if (!$paid) {
+                        $recovered = self::complete_payment($listing);
+                        if (is_wp_error($recovered)) {
+                            return $recovered;
+                        }
+                    }
                     return new WP_Error('c767_classified_already_paid', 'Classified is already paid. Refresh your listing to see the active plan.', ['status' => 409]);
                 }
                 return self::complete_payment($listing);
@@ -193,7 +208,7 @@ class C767_Stripe_Listing_Checkout
                 return $intent;
             }
             if ($intent['status'] === 'succeeded') {
-                return self::complete_payment($listing);
+                return self::complete_payment($listing, 'stripe', $intent_id);
             }
             if (in_array($intent['status'], ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
                 return self::stripe_client_response($listing_id, $intent);
@@ -249,7 +264,7 @@ class C767_Stripe_Listing_Checkout
                 return $intent;
             }
             if ($intent['status'] === 'succeeded') {
-                return self::complete_payment($listing);
+                return self::complete_payment($listing, 'stripe', $intent_id);
             }
             return rest_ensure_response(['status' => $intent['status'], 'listingId' => $listing_id]);
         });
@@ -384,7 +399,7 @@ class C767_Stripe_Listing_Checkout
                     || (int) round((float) $amount * 100) !== self::CLASSIFIED_PRICE_CENTS) {
                     return self::invalid_payment();
                 }
-                return self::complete_payment($listing);
+                return self::complete_payment($listing, 'paypal', $order_id);
             }
         }
         return rest_ensure_response(['status' => $status, 'listingId' => $listing_id]);
@@ -395,7 +410,7 @@ class C767_Stripe_Listing_Checkout
         return new WP_Error('c767_classified_payment_mismatch', 'The payment could not be verified for this listing.', ['status' => 409]);
     }
 
-    private static function complete_payment($listing)
+    private static function complete_payment($listing, $provider = '', $receipt = '')
     {
         $listing_id = (int) $listing->ID;
         wp_cache_delete($listing_id, 'posts');
@@ -408,6 +423,14 @@ class C767_Stripe_Listing_Checkout
         $upgrade_status = get_post_meta($listing_id, C767_REST_Listings::CLASSIFIED_UPGRADE_META, true);
         $pending_upgrade = $upgrade_status === 'pending';
         $newly_paid = get_post_meta($listing_id, 'payment_status', true) !== 'paid';
+        if ($newly_paid && $provider && $receipt) {
+            $term = C767_Classified_Terms::record($listing_id, $provider, $receipt);
+            if (is_wp_error($term)) {
+                return $term;
+            }
+        } elseif ($newly_paid && C767_Classified_Terms::expires_at($listing_id) <= time()) {
+            return self::invalid_payment();
+        }
         if ($pending_upgrade && get_post_meta($listing_id, 'tier', true) !== 'Classified'
             && !update_post_meta($listing_id, 'tier', 'Classified')) {
             return new WP_Error('c767_upgrade_save_failed', 'The verified Classified upgrade could not be saved. Please try confirming again.', ['status' => 500]);
