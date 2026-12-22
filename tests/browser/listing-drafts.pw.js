@@ -705,56 +705,73 @@ test("an in-flight photo upload keeps newer edits and final submission reuses th
   expect(await page.evaluate(() => localStorage.getItem("c767-listing-published"))).toBeTruthy();
 });
 
-test("a reload without local photo bytes recovers a committed upload instead of removing it", async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
-  const url = "https://cms.example.test/committed.png";
-  let server;
-  let uploads = 0;
-  await startMemberDraft(page, {
-    "POST /connect767/v1/listings/draft": (request) => {
-      const snapshot = request.postDataJSON();
-      server = acceptedDraft({ ...snapshot, form: { ...server?.form, ...snapshot.form } });
-      return server;
-    },
-    "POST /connect767/v1/listings/316/resume": () => server,
-  });
-  await page.route(mockCmsUrl + draftPath, async (route) => {
-    const request = route.request();
-    const contentType = request.headers()["content-type"];
-    if (!contentType?.startsWith("multipart/")) return route.fallback();
-    const parts = await new Request(request.url(), {
-      method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
-    }).formData();
-    const hasFile = parts.has("logo");
-    expect(JSON.parse(parts.get("media")).logo).toBe(hasFile ? "replace" : "keep");
-    server = acceptedDraft({
-      ...Object.fromEntries(parts), step: Number(parts.get("step")),
-      form: { ...JSON.parse(parts.get("form")), logoPreview: url },
+for (const [scenario, changeCrop] of [
+  ["automatic recovery", false],
+  ["reviewing an unsynced crop", true],
+]) {
+  test(`a reload without local photo bytes recovers a committed upload (${scenario})`, async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+    const url = "https://cms.example.test/committed.png";
+    let server;
+    let uploads = 0;
+    await startMemberDraft(page, {
+      "POST /connect767/v1/listings/draft": (request) => {
+        const snapshot = request.postDataJSON();
+        server = acceptedDraft({ ...snapshot, form: { ...server?.form, ...snapshot.form } });
+        return server;
+      },
+      "POST /connect767/v1/listings/316/resume": () => server,
     });
-    if (!hasFile) return route.fulfill({ json: server });
-    uploads++;
-    // Hold the response until the page is discarded.
+    await page.route(mockCmsUrl + draftPath, async (route) => {
+      const request = route.request();
+      const contentType = request.headers()["content-type"];
+      if (!contentType?.startsWith("multipart/")) return route.fallback();
+      const parts = await new Request(request.url(), {
+        method: "POST", headers: { "content-type": contentType }, body: request.postDataBuffer(),
+      }).formData();
+      const hasFile = parts.has("logo");
+      expect(JSON.parse(parts.get("media")).logo).toBe(hasFile ? "replace" : "keep");
+      server = acceptedDraft({
+        ...Object.fromEntries(parts), step: Number(parts.get("step")),
+        form: { ...JSON.parse(parts.get("form")), logoPreview: url },
+      });
+      if (!hasFile) return route.fulfill({ json: server });
+      uploads++;
+      // Hold the response until the page is discarded.
+    });
+    await finishMemberDetails(page);
+    // Establish the same acknowledged crop baseline before the file is selected.
+    await expect.poll(() => server?.form.logoZoom).toBe(1);
+    await expect(page.getByText("Draft successfully synchronized with your account.", { exact: true })).toBeVisible();
+    const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
+    await photo.locator('input[type="file"]').setInputFiles({
+      name: "profile.png", mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
+    });
+    await expect.poll(() => server?.form.logoPreview).toBe(url);
+    if (changeCrop) {
+      // Edit the crop after the upload commits, while the acknowledgement is held.
+      await photo.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect.poll(() => page.evaluate(() => {
+        const key = Object.keys(localStorage).find((entry) => entry.startsWith("c767-listing-draft:"));
+        return JSON.parse(localStorage.getItem(key) || "null")?.form.logoZoom;
+      })).toBe(1.1);
+    }
+    await page.reload();
+    await page.getByRole("button", { name: "Continue and reselect missing photos" }).click();
+    const account = page.getByRole("group", { name: "Photos and positioning" });
+    if (changeCrop) {
+      await expect(account.getByRole("img")).toHaveAttribute("src", url);
+      await page.getByRole("button", { name: "Use account changes" }).click();
+      await page.getByRole("button", { name: "Apply choices" }).click();
+    }
+    await expect(photo.getByAltText("Position preview")).toHaveAttribute("src", url);
+    await expect(account).toHaveCount(0);
+    await page.getByRole("button", { name: "Save & exit" }).click();
+    await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
+    expect(uploads).toBe(1);
   });
-  await finishMemberDetails(page);
-  const photo = page.locator("[data-form-field]").filter({ has: page.getByText("Profile Photo", { exact: true }) });
-  await photo.locator('input[type="file"]').setInputFiles({
-    name: "profile.png", mimeType: "image/png",
-    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lY8AAAAASUVORK5CYII=", "base64"),
-  });
-  await expect.poll(() => server?.form.logoPreview).toBe(url);
-  await page.reload();
-  await page.getByRole("button", { name: "Continue and reselect missing photos" }).click();
-  // The text-only snapshot omitted the pending image's crop. The owner
-  // must be able to choose the committed image when the base is ambiguous.
-  const account = page.getByRole("group", { name: "Photos and positioning" });
-  await expect(account.getByRole("img")).toHaveAttribute("src", url);
-  await page.getByRole("button", { name: "Use account changes" }).click();
-  await page.getByRole("button", { name: "Apply choices" }).click();
-  await expect(photo.getByAltText("Position preview")).toHaveAttribute("src", url);
-  await page.getByRole("button", { name: "Save & exit" }).click();
-  await expect(page).toHaveURL(mockCmsUrl + "/dashboard");
-  expect(uploads).toBe(1);
-});
+}
 
 test("a lost upload acknowledgement recovers the same batch without resending photos", async ({ page }) => {
   let server;
