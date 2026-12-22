@@ -329,7 +329,7 @@ export default function ListingProfile({ data, isPreview = false }) {
                 </div>
               )}
               <div className="@container min-w-0 flex-1">
-                <h1 className="font-heading text-[clamp(0.9375rem,9.7cqw,1.875rem)] font-medium leading-tight text-foreground-950 has-[i]:pr-[1em]">
+                <h1 className="font-heading text-[clamp(0.9375rem,9.1cqw,1.75rem)] font-medium leading-tight text-foreground-950 has-[i]:pr-[1em]">
                   <span>{data.title}</span>
                   {data.verified && (
                     <i
