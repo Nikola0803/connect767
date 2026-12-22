@@ -292,7 +292,8 @@ export async function getProducts() {
 
 export async function getProductBySlug(slug) {
   if (isLiveApi) {
-    const wc = await customClient.get("/shop/products", { slug, store: getStoreCountryCode() });
+    // Detail responses include the latest public reviews and moderation state.
+    const wc = await customClient.get("/shop/products", { slug, store: getStoreCountryCode() }, { cache: "no-store" });
     if (!wc[0] || isHiddenShopProduct(wc[0])) return null;
 
     const product = mapWcProduct(wc[0]);
@@ -317,6 +318,14 @@ export async function getProductBySlug(slug) {
     return product;
   }
   return localProducts.find((product) => product.slug === slug && !isHiddenShopProduct(product)) || null;
+}
+
+export function getShopReviews(id, page) {
+  return customClient.get(`/shop/products/${id}/reviews`, { page }, { cache: "no-store", anonymous: true });
+}
+
+export function submitShopReview(id, fields) {
+  return customClient.post(`/shop/products/${id}/reviews`, fields, { retry: false });
 }
 
 export async function getShopCategories() {

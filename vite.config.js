@@ -7,6 +7,10 @@ import generateUniformDesignHandler from './api/generate-uniform-design.js'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 
+// Co-locate related lazy modules without pulling their shared dependencies
+// (such as the homepage's blog cards or the checkout SDK) into the group.
+const featureChunk = (name, test) => ({ name, test, includeDependenciesRecursively: false })
+
 function localApiPlugin(mode) {
   const serverEnv = loadEnv(mode, process.cwd(), '')
   for (const key of ['OPENAI_API_KEY', 'OPENAI_IMAGE_MODEL', 'OPENAI_IMAGE_PREVIEW_QUALITY', 'OPENAI_IMAGE_PROOF_QUALITY', 'OPENAI_TEXT_MODEL']) {
@@ -61,22 +65,16 @@ export default defineConfig(({ mode }) => ({
           // without eagerly loading the listing editor on public pages.
           groups: [
             { name: 'app-shell', tags: ['$initial'] },
-            // Keep related small routes lazy but compress their shared UI
-            // strings together. Do not pull the homepage's blog card into
-            // the article bundle or the payment SDK into checkout receipts.
-            { name: 'info', test: /[\\/](About|Terms|Privacy|Help|NotFound)Page\.jsx$/, includeDependenciesRecursively: false },
-            { name: 'articles', test: /[\\/]Blog(Post)?Page\.jsx$/, includeDependenciesRecursively: false },
-            { name: 'booking-controls', test: /[\\/]Booking(NotificationHistory|ReminderPreferences)\.jsx$/, includeDependenciesRecursively: false },
-            { name: 'catalog', test: /[\\/](Shop|ProductDetail)Page\.jsx$/, includeDependenciesRecursively: false },
+            featureChunk('info', /[\\/](About|Terms|Privacy|Help|NotFound)Page\.jsx$/),
+            featureChunk('articles', /[\\/](Blog(Post)?Page|sanitizeHtml)\.jsx?$/),
+            featureChunk('booking-controls', /[\\/](Booking(NotificationHistory|ReminderPreferences|TimezoneSelect|AlertsInbox|CalendarActions)|bookingCalendar|customerBookings)\.jsx?$/),
+            featureChunk('catalog', /[\\/]((Shop|ProductDetail)Page|[Ss]hopReviews|ProductCard|Studio|product(Categories|Sorting|SizeGuide)|(use)?ReadyMadeImageProtection)\.jsx?$/),
             { name: 'ui', test: /[\\/](Button|FormField|DemoModeNotice|States|useAsync|TierBadge|DefaultListingCover)\.jsx?$/ },
             { name: 'account', test: /((Auth|ForgotPassword|ResetPassword)Page|AuthLayout)\.jsx/ },
-            // Compress shared listing controls together without pulling their
-            // dependencies (including the standalone cover) into this chunk.
-            {
-              name: 'listing-ui',
-              test: /[\\/](DirectoryListingCard|ListingTierCards|ShareMenu|ProfileNetworkActions|NetworkList)\.jsx$/,
-              includeDependenciesRecursively: false,
-            },
+            featureChunk('listing-ui', /[\\/](DirectoryListingCard|ListingTierCards|ShareMenu|ProfileNetworkActions|NetworkList|listingSocialMetadata|profileChoices)\.jsx?$/),
+            featureChunk('directory', /[\\/](DirectoryPage|listingSorting|MatchPage)\.jsx?$/),
+            featureChunk('delivery', /[\\/](DominicaCheckoutNotice|dominicaCheckout|readyMadeSocks)\.jsx?$/),
+            featureChunk('roster', /[\\/](ReadyMadeArtworkFiles|ReadyMadeCheckoutRoster|readyMadeArtwork|CartDrawer)\.jsx?$/),
           ],
         },
       },

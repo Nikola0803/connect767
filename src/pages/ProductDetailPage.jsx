@@ -21,6 +21,8 @@ import { ReadyMadeCaptureShield, ReadyMadeImageWatermark } from "../components/r
 import useReadyMadeImageProtection from "../hooks/useReadyMadeImageProtection";
 import { formatUsd, getCurrencyDisclosure, getStoreCountry } from "../lib/currency";
 import { rememberRecentlyViewed } from "../lib/recentlyViewed";
+import ShopReviews from "../components/ShopReviews";
+import { shopReviewPage, syncShopProductSchema } from "../lib/shopReviews";
 
 function formatKitPrice(amount) {
   return formatUsd(amount, { decimals: Number.isInteger(amount * getStoreCountry().usdRate) ? 0 : 2 });
@@ -35,6 +37,11 @@ export default function ProductDetailPage() {
   const [selectedImage, setSelectedImage] = useState("");
   const [detectedSizeChart, setDetectedSizeChart] = useState(null);
   const captureShieldActive = useReadyMadeImageProtection(Boolean(product?.readyMade));
+  const reviewPage = useMemo(() => shopReviewPage(product?.reviewData), [product]);
+
+  useEffect(() => {
+    if (!loading && product?.slug === slug) syncShopProductSchema(product, reviewPage);
+  }, [loading, product, reviewPage, slug]);
 
   useEffect(() => {
     setSelections({});
@@ -293,6 +300,14 @@ export default function ProductDetailPage() {
             <h1 className="font-heading text-3xl md:text-4xl font-light text-foreground-950 mb-4">
               {product.title}
             </h1>
+            {reviewPage && (reviewPage.ratingCount > 0 || reviewPage.reviewsOpen) && (
+              <a href="#product-reviews" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary-800 hover:underline">
+                <i aria-hidden="true" className={reviewPage.ratingCount ? "ri-star-fill text-amber-600" : "ri-star-line"} />
+                {reviewPage.ratingCount
+                  ? `${reviewPage.averageRating} out of 5 · ${reviewPage.ratingCount} rating${reviewPage.ratingCount === 1 ? "" : "s"}`
+                  : "Write the first review"}
+              </a>
+            )}
             {!product.readyMade && <div className="flex items-baseline gap-3 mb-6">
               <span className="text-2xl font-semibold text-foreground-950">
                 {formatUsd(displayPrice)}
@@ -475,6 +490,7 @@ export default function ProductDetailPage() {
             {(hasVariations ? hasPurchasableVariations : canAddToCart) && <DominicaCheckoutNotice items={[product]} className="mt-4" />}
           </div>
         </div>
+        {reviewPage && <ShopReviews key={product.id} product={product} page={reviewPage} />}
       </div>
     </div>
   );

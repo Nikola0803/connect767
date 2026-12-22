@@ -630,6 +630,8 @@ class C767_WooCommerce
             'permission_callback' => '__return_true',
         ]);
 
+        C767_Shop_Reviews::register_routes();
+
         register_rest_route(self::NAMESPACE_, '/shop/categories', [
             'methods' => 'GET',
             'callback' => [__CLASS__, 'list_categories'],
@@ -800,17 +802,34 @@ class C767_WooCommerce
         return current_filter() === 'woocommerce_get_cancel_order_url' ? esc_url($url) : esc_url_raw($url);
     }
 
+    private static function products_response($payload, $include_reviews)
+    {
+        if (!$include_reviews) {
+            return self::public_shop_response($payload);
+        }
+        // Never persist review text in catalog transients or shared HTTP caches.
+        $rows = C767_Shop_Reviews::pages(array_column($payload, 'id'));
+        foreach ($payload as $index => $product) {
+            $data = $rows[$product['id']];
+            $payload[$index]['review_data'] = $data;
+            $payload[$index]['rating_count'] = $data['ratingCount'];
+            $payload[$index]['average_rating'] = (string) $data['averageRating'];
+        }
+        return new WP_REST_Response($payload, 200, ['Cache-Control' => 'no-store']);
+    }
+
     public static function list_products(WP_REST_Request $request)
     {
         $slug = $request->get_param('slug');
         $catalog_view = !$slug && $request->get_param('view') === 'catalog';
+        $include_reviews = $slug || rest_sanitize_boolean($request->get_param('include_reviews'));
         $market = self::normalize_store_market($request->get_param('store'));
         $market_scope = $market !== '' ? ':' . $market : ':all';
         $payload_scope = $catalog_view ? 'catalog' : 'products';
         $cache_key = self::shop_cache_key(($slug ? 'product:' . sanitize_title($slug) : $payload_scope) . $market_scope);
         $cached = get_transient($cache_key);
         if ($cached !== false) {
-            return self::public_shop_response($cached);
+            return self::products_response($cached, $include_reviews);
         }
 
         // wc_get_products() doesn't recognize a 'slug' query var — WC_Product_Query
@@ -829,7 +848,7 @@ class C767_WooCommerce
             $products = ($product && $product->get_status() === 'publish' && self::product_is_available_in_market($product, $market)) ? [$product] : [];
             $payload = array_map([__CLASS__, 'format_product'], $products);
             set_transient($cache_key, $payload, self::SHOP_CACHE_TTL);
-            return self::public_shop_response($payload);
+            return self::products_response($payload, $include_reviews);
         }
 
         // Preserve the manual order set in WordPress (Products > Sorting).
@@ -851,7 +870,7 @@ class C767_WooCommerce
             $products
         );
         set_transient($cache_key, $payload, self::SHOP_CACHE_TTL);
-        return self::public_shop_response($payload);
+        return self::products_response($payload, $include_reviews);
     }
 
     /**

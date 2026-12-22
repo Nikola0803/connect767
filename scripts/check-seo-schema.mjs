@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
 import { uniformShippingPolicy } from "../src/data/uniformShippingPolicy.js";
 import { uniformShippingRate } from "../src/lib/uniformShipping.js";
+import { escapeHtml } from "../src/lib/listingSocialMetadata.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -66,6 +67,8 @@ for (const { shippingRate, shippingDestination, numItems } of shippingPolicy.shi
 
 const entries = await fs.readdir(shopDirectory, { withFileTypes: true });
 let checked = 0;
+const sampleBuild = path.resolve(process.env.C767_SEO_CONTENT_FIXTURE || "") === path.join(root, "scripts/fixtures/seo-build-content.json");
+const samples = new Set(sampleBuild ? ["sample-shirt", "sample-unrated"] : []);
 
 for (const entry of entries) {
   if (!entry.isDirectory()) continue;
@@ -100,8 +103,28 @@ for (const entry of entries) {
       || shipping.hasShippingService?.["@id"] !== shippingPolicy["@id"])) {
     throw new Error(`Product schema in ${file} references an unknown uniform shipping policy.`);
   }
+  const { aggregateRating: score, review } = product;
+  if (score && (score["@type"] !== "AggregateRating" || !Number.isInteger(score.ratingCount)
+      || score.ratingCount < 1 || !(score.ratingValue >= 1 && score.ratingValue <= 5)
+      || !html.includes(`<p>${score.ratingValue} out of 5 · ${score.ratingCount} rating`))) {
+    throw new Error(`Invalid or invisible aggregate rating in ${file}`);
+  }
+  if (review && (!score || !Array.isArray(review) || !review.length || review.length > score.ratingCount ||
+      review.some((item) => item["@type"] !== "Review" || !item.author?.name || !item.reviewBody
+        || !(item.reviewRating?.ratingValue >= 1 && item.reviewRating.ratingValue <= 5)
+        || !html.includes(`<h3>${escapeHtml(item.author.name)}</h3>`)
+        || !html.includes(`<p>${escapeHtml(item.reviewBody)}</p>`)))) {
+    throw new Error(`Invalid or invisible product reviews in ${file}`);
+  }
+  if (samples.delete(entry.name)) {
+    const rated = entry.name === "sample-shirt";
+    if (rated ? score?.ratingCount !== 2 || score.ratingValue !== 4.5 || review?.length !== 2 : score || review) {
+      throw new Error(`Unexpected review data in ${file}`);
+    }
+  }
   checked += 1;
 }
 
+if (samples.size) throw new Error(`Missing test product pages: ${[...samples].join(", ")}`);
 if (!checked) throw new Error("No generated Product schema pages were found to validate.");
 console.log(`Validated structured Product data for ${checked} generated shop pages.`);

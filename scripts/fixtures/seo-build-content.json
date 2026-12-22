@@ -34,7 +34,23 @@
       "stock_status": "instock",
       "ready_made": false,
       "images": [{ "src": "https://example.test/sample-shirt.png", "alt": "Sample Shirt" }],
-      "categories": [{ "name": "Apparel" }]
+      "categories": [{ "name": "Apparel" }],
+      "review_data": {
+        "ratingCount": 2, "averageRating": 4.5, "reviewsOpen": true, "total": 2, "totalPages": 1,
+        "reviews": [
+          { "id": 5, "author": "Alex Sample", "rating": 5, "text": "Soft fabric & a great fit.", "date": "2026-01-08T13:01:00Z", "verified": true },
+          { "id": 6, "author": "Robin Example", "rating": 4, "text": "The print looks sharp.", "date": "2026-01-07T03:11:00Z", "verified": true }
+        ]
+      }
+    },
+    {
+      "id": 1004,
+      "slug": "sample-unrated",
+      "name": "Sample Cap",
+      "price": "15.00",
+      "stock_status": "instock",
+      "images": [{ "src": "https://example.test/sample-cap.png" }],
+      "review_data": { "ratingCount": 0, "averageRating": 0, "total": 0, "reviews": [] }
     },
     {
       "id": 1002,

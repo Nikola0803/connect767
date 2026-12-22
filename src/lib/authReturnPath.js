@@ -20,7 +20,9 @@ export function isShopCheckoutReturn(value) {
 }
 
 export function isBuyerReturn(value) {
-  return ["/checkout", "/uniforms", "/design-studio"].includes(safeAuthReturnPath(value).split(/[?#]/)[0]);
+  const path = safeAuthReturnPath(value);
+  return ["/checkout", "/uniforms", "/design-studio"].includes(path.split(/[?#]/)[0])
+    || /^\/shop\/[\w-]+#product-reviews$/.test(path);
 }
 
 export function safeMemberReturnPath(value) {

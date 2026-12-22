@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { authRedirectHref, FOLLOWING_FEED_RETURN, returnPathFor, safeAuthReturnPath, safeMemberReturnPath } from "./authReturnPath";
+import { authRedirectHref, FOLLOWING_FEED_RETURN, isBuyerReturn, returnPathFor, safeAuthReturnPath, safeMemberReturnPath } from "./authReturnPath";
 
 describe("authentication return paths", () => {
+  it("allows buyer sign-in to return only to the specific Shop review section", () => {
+    const path = "/shop/island-crew-shirt#product-reviews";
+    expect(authRedirectHref("register", path, { buyer: true })).toBe("/auth/register/buyer?redirect=%2Fshop%2Fisland-crew-shirt%23product-reviews&buyer=1");
+    expect(isBuyerReturn("/shop/item")).toBe(false);
+    expect(isBuyerReturn("//outside.example" + path)).toBe(false);
+    expect(isBuyerReturn("/shop/private/item#product-reviews")).toBe(false);
+  });
+
   it("preserves the page and query while restoring the interrupted checkout step", () => {
     const path = returnPathFor({ pathname: "/checkout", search: "?coupon=TEAM", hash: "" }, { step: "review" });
     expect(path).toBe("/checkout?coupon=TEAM&step=review");
