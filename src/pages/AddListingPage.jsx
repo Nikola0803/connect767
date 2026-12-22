@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
   findIndustry,
@@ -751,6 +751,7 @@ function ListingSession(props) {
 
 function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdit, registration, entryDraftId }) {
   const navigate = useNavigate();
+  const { key: navigationKey } = useLocation();
   const quickPhotos = quickEdit === "photos";
   const quickBookings = quickEdit === "bookings";
   const quickSource = searchParams.get("from");
@@ -778,6 +779,14 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const previewStep = !quickEdit && import.meta.env.DEV ? Number(searchParams.get("previewStep")) : 0;
 
   const [step, setStep] = useState(quickEdit ? 3 : previewStep >= 1 && previewStep <= 4 ? previewStep : 1);
+  // Reopening the shortcut should return to details without reloading unsaved edits.
+  const editStartStep = isManagingPlan ? 4 : isManagingBookings ? 3
+    : auth.isAuthenticated && searchParams.get("step") === "2" ? 2 : 1;
+  useEffect(() => {
+    if (!editSlug || quickEdit) return;
+    setStep(editStartStep);
+    if (editStartStep === 2) window.scrollTo(0, 0);
+  }, [editSlug, quickEdit, editStartStep, navigationKey]);
   const [form, setForm] = useState(() => {
     const legacy = isOnboarding && auth.isAuthenticated ? getListingOnboardingDraft() : null;
     const savedDraft = legacy?.email && legacy.email.trim().toLowerCase() === auth.email?.trim().toLowerCase() ? legacy : null;
@@ -1193,9 +1202,6 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
             // Public listing data still contains enabled/price/duration;
             // only the private meeting URL is unavailable if this fails.
           });
-        // Normal edits start at the plan. Seller Center shortcuts still open
-        // the matching relocated review or booking section.
-        setStep(isManagingPlan ? 4 : isManagingBookings ? 3 : 1);
         return bookingSettings;
       })
       .catch(() => {
@@ -1207,7 +1213,7 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
     return () => {
       cancelled = true;
     };
-  }, [editRecoveryKey, editSlug, isManagingBookings, isManagingPlan, quickEdit]);
+  }, [editRecoveryKey, editSlug, quickEdit]);
 
   useEffect(() => {
     if (!isManagingBookings || loadingExisting || step !== 3) return;

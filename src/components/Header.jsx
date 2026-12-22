@@ -7,7 +7,7 @@ import { getUnreadMessageCount } from "../data/repository";
 import { imageCropStyle } from "../lib/imagePosition";
 import { prefetchNavigation } from "../lib/navigationPrefetch";
 import StoreCountrySelector from "./StoreCountrySelector";
-import ListingPhotoEditLink from "./ListingQuickEditLinks";
+import ListingEditLinks from "./ListingQuickEditLinks";
 import { NetworkIdentityPicker } from "./network/NetworkProvider";
 import { NetworkContext } from "./network/useNetwork";
 
@@ -65,7 +65,7 @@ const navItems = [
 ];
 
 export default function Header({ showQuickNavigation = true }) {
-  const { pathname, search: locationSearch } = useLocation();
+  const { pathname, search: locationSearch, key: navigationKey } = useLocation();
   const navigate = useNavigate();
   const {
     isAuthenticated,
@@ -81,7 +81,7 @@ export default function Header({ showQuickNavigation = true }) {
   const network = useContext(NetworkContext);
   const ownedProfiles = network?.authenticated && network.ready ? network.profiles : [];
   const viewedSlug = matchPath("/listings/:slug", pathname)?.params.slug;
-  const photoEditListing = ownedProfiles.find(({ id }) => Number(id) === Number(network?.actorId))
+  const editableListing = ownedProfiles.find(({ id }) => Number(id) === Number(network?.actorId))
     || ownedProfiles.find(({ slug }) => slug === viewedSlug)
     || (ownedProfiles.length === 1 ? ownedProfiles[0] : null);
   const photoEditSource = pathname === "/dashboard" ? "seller" : "";
@@ -115,12 +115,12 @@ export default function Header({ showQuickNavigation = true }) {
     return () => window.removeEventListener("scroll", onScroll);
   }, [pathname]);
 
-  // Close the mobile menu whenever the route changes.
+  // Also close the menus when a shortcut reopens the current URL.
   useEffect(() => {
     setMobileOpen(false);
     setAccountOpen(false);
     setAccountHovered(false);
-  }, [pathname, locationSearch]);
+  }, [navigationKey]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -338,8 +338,8 @@ export default function Header({ showQuickNavigation = true }) {
                     <i className="ri-dashboard-line" />
                     Dashboard
                   </Link>
-                  {accountExpanded && photoEditListing?.slug && (
-                    <ListingPhotoEditLink listing={photoEditListing} source={photoEditSource} />
+                  {accountExpanded && editableListing?.slug && (
+                    <ListingEditLinks listing={editableListing} source={photoEditSource} />
                   )}
                   <Link
                     to="/my-bookings"
@@ -494,8 +494,8 @@ export default function Header({ showQuickNavigation = true }) {
                   <i className="ri-dashboard-line" />
                   Dashboard
                 </Link>
-                {photoEditListing?.slug && (
-                  <ListingPhotoEditLink listing={photoEditListing} source={photoEditSource} mobile />
+                {editableListing?.slug && (
+                  <ListingEditLinks listing={editableListing} source={photoEditSource} mobile />
                 )}
                 <Link
                   to="/my-bookings"
