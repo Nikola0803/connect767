@@ -202,9 +202,12 @@ test("the verified listing name and featured profile actions share a row", async
     await page.setViewportSize({ width, height: 900 });
     await expectReflow(page, `featured profile at ${width}px`);
     await expect(async () => {
-      const name = await heading.getByText(title, { exact: true }).boundingBox();
+      const name = await heading.boundingBox();
+      const nameEnd = await heading.getByText(title, { exact: true }).evaluate((element) => (
+        Array.from(element.getClientRects()).at(-1).right
+      ));
       const badge = await heading.getByRole("img", { name: "Verified business" }).boundingBox();
-      expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
+      expect(badge.x).toBeGreaterThanOrEqual(nameEnd);
       let right = badge.x + badge.width;
       for (const button of buttons) {
         const box = await button.boundingBox();
@@ -235,12 +238,19 @@ test("long listing names wrap in the public profile heading", async ({ page }) =
   await expect(page.locator("main h1")).toHaveCount(1);
   const heading = page.getByRole("heading", { level: 1 });
   const name = heading.getByText(title, { exact: true });
+  const about = page.getByRole("heading", { level: 2, name: "About", exact: true });
+  const reviews = page.getByRole("heading", { level: 2, name: /^Reviews\b/ });
   await expect(name).toBeVisible();
+  await expect.poll(() => name.evaluate((element) => element.getClientRects().length)).toBeGreaterThan(1);
   await expect(page.getByRole("button", { name: /\bSave$/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Share", exact: true })).toBeVisible();
 
-  for (const width of [320, 884, 1440]) {
+  for (const width of [320, 390, 640, 884, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    const fontSize = width < 640 ? "20px" : "22px";
+    for (const profileHeading of [heading, about, reviews]) {
+      await expect(profileHeading).toHaveCSS("font-size", fontSize);
+    }
     // Inline names have no clientWidth. Check every rendered line against the heading.
     await expect.poll(() => name.evaluate((element) => {
       const bounds = element.closest("h1").getBoundingClientRect();
