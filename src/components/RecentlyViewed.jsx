@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
-import DirectoryListingCard from "./DirectoryListingCard";
+import DirectoryListingCard, { CardActionPill } from "./DirectoryListingCard";
 
 export default function RecentlyViewed() {
   const [items, setItems] = useState(() => getRecentlyViewed().slice(0, 4));
@@ -41,7 +41,7 @@ export default function RecentlyViewed() {
             <Link
               key={`${item.type}:${item.slug}`}
               to={`/shop/${item.slug}`}
-              className="@container group flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
+              className="@container group/card-action flex h-full flex-col overflow-hidden rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1.5 hover:border-primary-200 hover:shadow-[0_24px_60px_rgba(31,112,78,0.16)]"
             >
               <div className="m-2 mb-0 shrink-0 overflow-hidden rounded-[1.15rem]">
                 <div className={`relative w-full ${DIRECTORY_COVER_FRAME} bg-background-100`} aria-hidden="true">
@@ -68,9 +68,7 @@ export default function RecentlyViewed() {
                 <p className="line-clamp-1 font-heading text-card-name font-semibold leading-tight text-foreground-950">{item.title}</p>
                 <div className="mt-auto flex items-center justify-between gap-2 border-t border-background-200/70 pt-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary-700">Shop</p>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50">
-                    View product <i className="ri-arrow-right-line" />
-                  </span>
+                  <CardActionPill>View product</CardActionPill>
                 </div>
               </div>
             </Link>

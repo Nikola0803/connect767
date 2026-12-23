@@ -14,6 +14,7 @@ describe("sortShopProducts", () => {
   });
 
   it("supports the remaining shop sort controls", () => {
+    expect(sortShopProducts(products, "all").map((product) => product.id)).toEqual([1, 2, 3, 4]);
     expect(sortShopProducts(products, "newest").map((product) => product.id)).toEqual([3, 2, 4, 1]);
     expect(sortShopProducts(products, "price-low").map((product) => product.id)).toEqual([3, 1, 2, 4]);
     expect(sortShopProducts(products, "price-high").map((product) => product.id)).toEqual([4, 2, 1, 3]);

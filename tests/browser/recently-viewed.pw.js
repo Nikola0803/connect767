@@ -1,6 +1,6 @@
 import { expect, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
 
-test("recently viewed names and View profile match the directory preview", async ({ page }) => {
+test("recently viewed names and card actions match the directory preview", async ({ page }) => {
   await mockCms(page, {
     "GET /wp/v2/listing": [{ id: 212, slug: "studio", title: { rendered: "Island Studio" }, acf: {} }],
   });
@@ -24,9 +24,12 @@ test("recently viewed names and View profile match the directory preview", async
     await expect(recent.getByText(title, { exact: true })).toHaveCSS("font-size", size);
   }
   const recentListing = recent.getByRole("link", { name: /Island Studio/ });
+  const recentProduct = recent.getByRole("link", { name: /Island Tee/ });
   await expect(recentListing).toHaveAttribute("href", "/listings/studio");
+  await expect(recentProduct).toHaveAttribute("href", "/shop/tee");
   for (const [property, value] of Object.entries(buttonStyles)) {
     await expect(recentListing.getByText("View profile", { exact: true })).toHaveCSS(property, value);
+    await expect(recentProduct.getByText("View product", { exact: true })).toHaveCSS(property, value);
   }
 });
 

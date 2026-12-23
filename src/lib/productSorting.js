@@ -12,6 +12,8 @@ export function sortShopProducts(products, sort) {
   const list = [...products];
 
   switch (sort) {
+    case "all":
+      return list;
     case "price-low":
       return list.sort((a, b) => a.price - b.price);
     case "price-high":
