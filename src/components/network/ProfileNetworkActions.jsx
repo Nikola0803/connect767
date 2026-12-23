@@ -150,10 +150,12 @@ export default function ProfileNetworkActions({ profile, directoryCard = false, 
       <>
         <Follow
           {...followProps}
-          className="relative z-30 inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-primary-200 px-3.5 text-[clamp(0.78rem,4cqw,0.94rem)] font-semibold text-primary-700 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 pointer-coarse:min-h-11 @max-[18rem]:px-2.5 @[21rem]:h-10 @[21rem]:px-4 disabled:cursor-wait disabled:opacity-50 aria-pressed:border-primary-300 aria-pressed:bg-primary-50"
+          className="directory-card-action group/card-action relative z-30 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-wait disabled:opacity-50"
         >
-          <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} text-sm @max-[16rem]:hidden`} />
-          {followLabel}
+          <span className="directory-card-action-pill border border-primary-200 text-primary-700 group-hover/card-action:bg-primary-50 group-aria-pressed/card-action:border-primary-300 group-aria-pressed/card-action:bg-primary-50">
+            <i aria-hidden="true" className={`${following ? "ri-check-line" : "ri-add-line"} @max-[16rem]:hidden`} />
+            {followLabel}
+          </span>
         </Follow>
         {status.type === "personal" && <span className="order-last basis-full text-xs font-semibold text-primary-800">Professional profile</span>}
         {error && <p className="order-last basis-full text-xs text-red-700" role="alert">{error}</p>}
