@@ -18,6 +18,7 @@ export const shopCategories = [
 
 export const sortOptions = [
   { value: "featured", label: "Featured" },
+  { value: "all", label: "View all products" },
   { value: "newest", label: "Newest" },
   { value: "price-low", label: "Price: Low to High (USD)" },
   { value: "price-high", label: "Price: High to Low (USD)" },

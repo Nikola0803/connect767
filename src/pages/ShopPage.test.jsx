@@ -8,6 +8,7 @@ vi.mock("../data/repository", () => ({
   getProducts: vi.fn(async () => [
     { id: 1, slug: "ready-kit", title: "Ready Kit", image: "/ready.png", images: [], price: 30, readyMade: true, uniformCategory: "soccer", minimumOrderQuantity: 22, categories: [], tags: [] },
     { id: 2, slug: "shop-shirt", title: "Shop Shirt", image: "/shirt.png", images: [], price: 20, readyMade: false, categories: [], tags: [] },
+    { id: 3, slug: "featured-polo", title: "Featured Polo", image: "/polo.png", images: [], price: 25, featured: true, categories: [], tags: [] },
   ]),
   getShopCategories: vi.fn(async () => [
     { slug: "all", label: "All Products", icon: "ri-store-3-line" },
@@ -63,5 +64,29 @@ describe("ShopPage URL navigation", () => {
 
     expect(await screen.findByText("Shop Shirt")).toBeInTheDocument();
     expect(screen.queryByText("Ready Kit")).not.toBeInTheDocument();
+  });
+
+  it("offers View all products and restores catalog order while honoring search", async () => {
+    render(
+      <MemoryRouter initialEntries={["/shop"]}>
+        <CartProvider>
+          <Routes><Route path="/shop" element={<ShopPage />} /></Routes>
+        </CartProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole("heading", { name: "Shop Shirt" });
+    const productNames = () => screen.getAllByRole("heading", { name: /^(Shop Shirt|Featured Polo)$/ })
+      .map((heading) => heading.textContent);
+    expect(productNames()).toEqual(["Featured Polo", "Shop Shirt"]);
+    expect(screen.getByRole("option", { name: "View all products" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort products" }), { target: { value: "all" } });
+    expect(screen.getByRole("heading", { name: "All products" })).toBeInTheDocument();
+    expect(productNames()).toEqual(["Shop Shirt", "Featured Polo"]);
+    expect(screen.queryByRole("heading", { name: "Ready Kit" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "shirt" } });
+    expect(screen.getByRole("heading", { name: "Matching products" })).toBeInTheDocument();
+    expect(productNames()).toEqual(["Shop Shirt"]);
   });
 });

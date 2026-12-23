@@ -106,10 +106,11 @@ function ListingDetails({ listing, description, matchScore }) {
   );
 }
 
-function ViewProfilePill() {
+export function CardActionPill({ children }) {
   return (
     <span className="directory-card-action-pill bg-primary-700 text-background-50 group-hover/card-action:bg-primary-800">
-      View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
+      {children}
+      <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
     </span>
   );
 }
@@ -124,7 +125,7 @@ function ListingFooter({ listing, showNetwork, listView }) {
         aria-label={`View profile for ${listing.title}`}
         className={`${listView ? "max-sm:ml-auto" : "ml-auto"} directory-card-action group/card-action after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700`}
       >
-        <ViewProfilePill />
+        <CardActionPill>View profile</CardActionPill>
       </Link>
     </div>
   );
@@ -212,7 +213,7 @@ export default function DirectoryListingCard({
               {!listing.bookingEnabled && (
                 <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-700">Directory</span>
               )}
-              <ViewProfilePill />
+              <CardActionPill>View profile</CardActionPill>
             </div>
           </div>
         </Link>

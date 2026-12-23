@@ -67,6 +67,7 @@ export default function ShopPage() {
   }, [products, activeCategory, isReadyMadePage, readyMadeCategory, search, sort]);
 
   const hasActiveFilters = isReadyMadePage ? readyMadeCategory !== "all" || Boolean(search.trim()) : activeCategory !== "all" || Boolean(search.trim());
+  const catalogLabel = hasActiveFilters ? "Matching" : "All";
 
   const clearFilters = () => {
     setSearch("");
@@ -225,7 +226,10 @@ export default function ShopPage() {
                 {isReadyMadePage ? (
                   <>Ready-Made <span className="text-accent-500 italic">Uniform Designs</span></>
                 ) : (
-                  <>Featured <span className="text-accent-500 italic">products</span></>
+                  <>
+                    {sort === "featured" && !hasActiveFilters ? "Featured" : catalogLabel}{" "}
+                    <span className="text-accent-500 italic">products</span>
+                  </>
                 )}
               </h2>
               {isReadyMadePage && (
@@ -281,7 +285,7 @@ export default function ShopPage() {
               ))}
             </div>
             <p className="mt-8 text-center text-xs text-foreground-400">
-              Showing {visibleProducts.length} of {products.length} products
+              Showing {visibleProducts.length} product{visibleProducts.length === 1 ? "" : "s"}
             </p>
           </>
         )}
