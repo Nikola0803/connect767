@@ -36,7 +36,7 @@ test("Trending Listings aligns cards and profile actions with different amounts 
     firstCard.getByRole("link", { name: /View profile for/ }),
   ];
   for (const action of actions) {
-    await expect(action.locator(".directory-card-action-pill")).toHaveCSS("height", "16px");
+    await expect(action.locator(".directory-card-action-pill")).toHaveCSS("height", "20px");
     await expect(action).toHaveCSS("height", coarsePointer ? "44px" : "24px");
   }
 

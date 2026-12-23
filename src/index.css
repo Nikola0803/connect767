@@ -372,7 +372,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .directory-card-action-pill {
-  @apply inline-flex h-4 items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1 text-[0.6875rem] font-semibold leading-3 transition-colors;
+  @apply inline-flex h-5 items-center justify-center gap-0.5 whitespace-nowrap rounded-full px-1 text-[0.6875rem] font-semibold leading-3 transition-colors;
 }
 
 .directory-card-action-pill > i {
