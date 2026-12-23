@@ -106,6 +106,14 @@ function ListingDetails({ listing, description, matchScore }) {
   );
 }
 
+function ViewProfilePill() {
+  return (
+    <span className="directory-card-action-pill bg-primary-700 text-background-50 group-hover/card-action:bg-primary-800">
+      View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
+    </span>
+  );
+}
+
 function ListingFooter({ listing, showNetwork, listView }) {
   return (
     <div className={`mt-auto flex flex-wrap items-center gap-2 border-t border-background-200 pt-3 ${listView ? "sm:justify-end" : ""}`}>
@@ -116,9 +124,7 @@ function ListingFooter({ listing, showNetwork, listView }) {
         aria-label={`View profile for ${listing.title}`}
         className={`${listView ? "max-sm:ml-auto" : "ml-auto"} directory-card-action group/card-action after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700`}
       >
-        <span className="directory-card-action-pill bg-primary-700 text-background-50 group-hover/card-action:bg-primary-800">
-          View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
-        </span>
+        <ViewProfilePill />
       </Link>
     </div>
   );
@@ -197,7 +203,7 @@ export default function DirectoryListingCard({
         data-testid="recent-listing-card"
         className={`recent-listing-card @container content-auto-card group relative isolate flex flex-col rounded-[1.5rem] border border-background-200/90 bg-background-50 shadow-[0_10px_34px_rgba(37,30,20,0.07)] transition-all duration-300 hover:-translate-y-1 hover:border-primary-200 hover:shadow-[0_20px_48px_rgba(31,112,78,0.14)] ${className}`}
       >
-        <Link to={`/listings/${listing.slug}`} className="flex h-full flex-col cursor-pointer">
+        <Link to={`/listings/${listing.slug}`} className="group/card-action flex h-full flex-col cursor-pointer">
           <Cover listing={listing} />
           <div className="flex min-w-0 flex-1 flex-col p-3">
             <RecentListingIdentity listing={listing} />
@@ -206,9 +212,7 @@ export default function DirectoryListingCard({
               {!listing.bookingEnabled && (
                 <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary-700">Directory</span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-700 px-3 py-1.5 text-xs font-semibold text-background-50 shadow-[0_8px_20px_rgba(31,112,78,0.18)] transition-colors group-hover:bg-primary-800">
-                View profile <i className="ri-arrow-right-line" />
-              </span>
+              <ViewProfilePill />
             </div>
           </div>
         </Link>
