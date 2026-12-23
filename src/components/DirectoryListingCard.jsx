@@ -48,8 +48,8 @@ function BookingSignal({ listing }) {
     ? `${price} / ${normalizeRentalRateUnit(listing.bookingRentalRateUnit, listing.bookingType)}`
     : `${price} · ${listing.bookingDurationMinutes || 30} min`;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 px-2.5 py-1 text-[10px] font-semibold text-primary-800 shadow-[0_6px_18px_rgba(31,112,78,0.08)] whitespace-nowrap">
-      <i className="ri-calendar-check-line text-xs" />
+    <span className="directory-card-action-pill border border-primary-200 bg-primary-50 text-primary-800 shadow-[0_6px_18px_rgba(31,112,78,0.08)]">
+      <i aria-hidden="true" className="ri-calendar-check-line shrink-0" />
       Book · {detail}
     </span>
   );
