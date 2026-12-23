@@ -6,7 +6,7 @@ test("recently viewed names and card actions match the directory preview", async
   });
   await page.addInitScript(() => {
     localStorage.setItem("c767_recently_viewed", JSON.stringify([
-      { type: "listing", slug: "studio", title: "Island Studio", verified: true },
+      { type: "listing", slug: "studio", title: "Island Studio", verified: true, bookingEnabled: true },
       { type: "product", slug: "tee", title: "Island Tee" },
     ]));
   });
@@ -31,6 +31,9 @@ test("recently viewed names and card actions match the directory preview", async
     await expect(recentListing.getByText("View profile", { exact: true })).toHaveCSS(property, value);
     await expect(recentProduct.getByText("View product", { exact: true })).toHaveCSS(property, value);
   }
+  const booking = recentListing.getByText("Book · Free · 30 min", { exact: true });
+  await expect(booking).toHaveCSS("height", buttonStyles.height);
+  await expect(booking).toHaveCSS("font-size", buttonStyles["font-size"]);
 });
 
 test("recently viewed shop and directory photos fit the directory's 4:3 frame", async ({ page }) => {
