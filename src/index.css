@@ -367,6 +367,20 @@ h1, h2, h3, h4, h5, h6 {
   }
 }
 
+.directory-card-action {
+  @apply inline-flex items-center justify-center rounded-full;
+}
+
+.directory-card-action-pill {
+  @apply inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-xs font-semibold transition-colors;
+}
+
+@media (pointer: coarse) {
+  .directory-card-action {
+    min-height: 2.75rem;
+  }
+}
+
 .marquee-track {
   animation: marquee 40s linear infinite;
 }

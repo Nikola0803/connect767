@@ -114,9 +114,11 @@ function ListingFooter({ listing, showNetwork, listView }) {
       <Link
         to={`/listings/${listing.slug}`}
         aria-label={`View profile for ${listing.title}`}
-        className={`${listView ? "max-sm:ml-auto" : "ml-auto"} inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary-700 px-4 text-[clamp(0.78rem,4cqw,0.94rem)] font-semibold text-background-50 transition-colors after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 pointer-coarse:min-h-11 @max-[18rem]:px-3 @[21rem]:h-10 @[21rem]:px-5`}
+        className={`${listView ? "max-sm:ml-auto" : "ml-auto"} directory-card-action group/card-action after:absolute after:inset-0 after:z-20 after:rounded-[1.5rem] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700`}
       >
-        View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
+        <span className="directory-card-action-pill bg-primary-700 text-background-50 group-hover/card-action:bg-primary-800">
+          View profile <i aria-hidden="true" className="ri-arrow-right-line shrink-0 @max-[16rem]:hidden" />
+        </span>
       </Link>
     </div>
   );

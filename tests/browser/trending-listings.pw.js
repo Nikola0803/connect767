@@ -29,6 +29,17 @@ test("Trending Listings aligns cards and profile actions with different amounts 
   await cards.first().scrollIntoViewIfNeeded();
   await page.evaluate(() => document.fonts.ready);
 
+  const coarsePointer = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  const firstCard = cards.first();
+  const actions = [
+    firstCard.getByRole("link", { name: /Sign in to follow/ }),
+    firstCard.getByRole("link", { name: /View profile for/ }),
+  ];
+  for (const action of actions) {
+    await expect(action.locator(".directory-card-action-pill")).toHaveCSS("height", "24px");
+    await expect(action).toHaveCSS("height", coarsePointer ? "44px" : "24px");
+  }
+
   // Measure the articles themselves, including slides outside the mobile viewport.
   const [first, second] = await cards.evaluateAll((articles) => articles.map((article) => ({
     height: article.getBoundingClientRect().height,
