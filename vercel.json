@@ -1,7 +1,11 @@
 {
   "cleanUrls": true,
   "ignoreCommand": "if [ \"$VERCEL_GIT_COMMIT_REF\" = \"master\" ]; then exit 0; else exit 1; fi",
+  "functions": {
+    "api/shop-product.js": { "includeFiles": "src/generated/shop-products.json" }
+  },
   "rewrites": [
+    { "source": "/shop/:slug([a-z0-9-]+)", "destination": "/api/shop-product?productSlug=:slug" },
     { "source": "/listings/:slug", "destination": "/" }
   ],
   "headers": [
@@ -264,6 +268,9 @@
     { "source": "/listing/:slug/", "destination": "/listings/:slug", "permanent": true },
     { "source": "/listing-category/:category/", "destination": "/listings?category=:category", "permanent": true },
     { "source": "/shop/", "destination": "/shop", "permanent": true },
+    { "source": "/shop/:slug/index.html", "destination": "/shop/:slug", "permanent": true },
+    { "source": "/shop/:slug/index", "destination": "/shop/:slug", "permanent": true },
+    { "source": "/shop/:slug/", "destination": "/shop/:slug", "permanent": true },
     { "source": "/listings/", "destination": "/listings", "permanent": true },
     { "source": "/listings/submit/", "destination": "/listings/submit", "permanent": true },
     { "source": "/match/", "destination": "/match", "permanent": true },

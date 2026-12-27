@@ -5,6 +5,7 @@ import { shopReturnPolicy } from "../src/data/shopReturnPolicy.js";
 import { uniformShippingPolicy } from "../src/data/uniformShippingPolicy.js";
 import { uniformShippingRate } from "../src/lib/uniformShipping.js";
 import { escapeHtml } from "../src/lib/listingSocialMetadata.js";
+import { renderShopProduct } from "../shared/shopProductPage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -65,23 +66,24 @@ for (const { shippingRate, shippingDestination, numItems } of shippingPolicy.shi
   }
 }
 
-const entries = await fs.readdir(shopDirectory, { withFileTypes: true });
+const templates = JSON.parse(await fs.readFile(path.join(root, "src/generated/shop-products.json"), "utf8"));
 let checked = 0;
 const sampleBuild = path.resolve(process.env.C767_SEO_CONTENT_FIXTURE || "") === path.join(root, "scripts/fixtures/seo-build-content.json");
 const samples = new Set(sampleBuild ? ["sample-shirt", "sample-unrated"] : []);
 
-for (const entry of entries) {
-  if (!entry.isDirectory()) continue;
-  const file = path.join(shopDirectory, entry.name, "index.html");
-  let html;
-  try {
-    html = await fs.readFile(file, "utf8");
-  } catch (error) {
-    if (error?.code === "ENOENT") continue;
-    throw error;
+const fixtures = sampleBuild ? JSON.parse(await fs.readFile(process.env.C767_SEO_CONTENT_FIXTURE, "utf8")).products : [];
+for (const [slug, { id, html: base }] of Object.entries(templates)) {
+  const file = path.join(shopDirectory, slug, "index.html");
+  if (await fs.stat(file).catch(() => null)) throw new Error(`Static file bypasses product handler: ${file}`);
+  const original = schemaGraph(base, file).find(node => node["@type"] === "Product");
+  if (!original) continue;
+  if ("review" in original || "aggregateRating" in original || base.includes("data-shop-reviews")
+      || !base.includes("<!--shop-reviews-->") || !Number.isSafeInteger(id) || id < 1) {
+    throw new Error(`Invalid review-free template for ${slug}`);
   }
-  const product = schemaGraph(html, file).find((node) => node["@type"] === "Product");
-  if (!product) continue;
+  const data = fixtures.find(item => item.id === id)?.review_data;
+  const html = data ? renderShopProduct(base, slug, data) : base;
+  const product = schemaGraph(html, file).find(node => node["@type"] === "Product");
   const missing = [
     !product.name && "name",
     !product.image?.length && "image",
@@ -116,8 +118,12 @@ for (const entry of entries) {
         || !html.includes(`<p>${escapeHtml(item.reviewBody)}</p>`)))) {
     throw new Error(`Invalid or invisible product reviews in ${file}`);
   }
-  if (samples.delete(entry.name)) {
-    const rated = entry.name === "sample-shirt";
+  if (Boolean(score) !== html.includes("data-shop-reviews")
+      || (review?.length ?? 0) !== (html.match(/<article><h3>/g) ?? []).length) {
+    throw new Error(`Review markup and visible reviews differ for ${slug}`);
+  }
+  if (samples.delete(slug)) {
+    const rated = slug === "sample-shirt";
     if (rated ? score?.ratingCount !== 2 || score.ratingValue !== 4.5 || review?.length !== 2 : score || review) {
       throw new Error(`Unexpected review data in ${file}`);
     }
