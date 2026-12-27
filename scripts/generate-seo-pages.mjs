@@ -8,7 +8,6 @@ import { primaryNavigation, seoPages as pages } from "../src/data/siteNavigation
 import { uniformShippingPolicy, uniformShippingTierLabel } from "../src/data/uniformShippingPolicy.js";
 import { uniformStudioContent } from "../src/data/uniformStudioContent.js";
 import { DEFAULT_LISTING_SHARE_COVER } from "../src/lib/listingCover.js";
-import { shopReviewPage, shopReviewSchema } from "../src/lib/shopReviews.js";
 import {
   LISTING_SOCIAL_FIELDS,
   description,
@@ -20,7 +19,8 @@ import {
 } from "../src/lib/listingSocialMetadata.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(root, "dist");
+const browserFixture = process.argv.includes("--browser-fixture");
+const dist = path.join(root, browserFixture ? "node_modules/.connect767-browser-mock-cms" : "dist");
 const homeHtml = await fs.readFile(path.join(dist, "index.html"), "utf8");
 const siteUrl = "https://connect767.com";
 const cmsUrl = "https://admin.connect767.com";
@@ -39,7 +39,8 @@ const retailMarketCountries = new Map([
   ["dominica", ["DM"]],
 ]);
 const importedMediaUrl = `${cmsUrl}/wp-content/plugins/connect767-cms/assets/real-listings/`;
-const fixturePath = process.env.C767_SEO_CONTENT_FIXTURE;
+const fixturePath = browserFixture ? "scripts/fixtures/seo-build-content.json" : process.env.C767_SEO_CONTENT_FIXTURE;
+if (fixturePath && process.env.VERCEL_ENV === "production") throw new Error("SEO fixtures are for local tests only.");
 const maxFetchAttempts = 3;
 const retryableFetchStatuses = new Set([408, 429, 500, 502, 503, 504]);
 const retryableFetchErrors = new Set([
@@ -132,7 +133,7 @@ async function loadPublicContent() {
   const [listings, posts, products, productIdentifiers] = await Promise.all([
     loadListings(),
     fetchJson(`${cmsUrl}/wp-json/wp/v2/posts?per_page=100&status=publish&_embed=wp:featuredmedia&_fields=id,slug,modified,title,excerpt,content,featured_image,featured_media,acf.fallback_image,meta.fallback_image,_links,_embedded`),
-    fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100&include_reviews=1`),
+    fetchJson(`${cmsUrl}/wp-json/connect767/v1/shop/products?per_page=100`),
     loadProductIdentifiers().catch((error) => {
       console.warn(`Product identifiers unavailable. Continuing without them. ${error.message}`);
       return [];
@@ -189,14 +190,6 @@ function fallbackLink(route) {
   return { href: "/", label: "Visit Connect767" };
 }
 
-function productReviewsHtml(page) {
-  if (!page?.ratingCount) return "";
-  const entries = page.reviews.map(({ author, rating, text }) =>
-    `<article><h3>${escapeHtml(author)}</h3><p>${rating} out of 5</p><p>${escapeHtml(text)}</p></article>`
-  ).join("");
-  return `<section><h2>Customer reviews</h2><p>${page.averageRating} out of 5 · ${page.ratingCount} ${page.ratingCount === 1 ? "rating" : "ratings"}</p>${entries}</section>`;
-}
-
 function crawlableFallback(route, meta) {
   const link = fallbackLink(route);
   const studio = route === "/uniforms" ? uniformStudioContent : null;
@@ -216,7 +209,7 @@ function crawlableFallback(route, meta) {
   return (
     `<main data-seo-fallback="true" style="max-width:72rem;margin:0 auto;padding:3rem 1.25rem;font-family:system-ui,sans-serif">` +
       `<article><p>Connect767</p><h1>${heading}</h1><p>${text}</p>` +
-      sections + helpPolicies + shippingPolicyLink + productReviewsHtml(meta.product?.reviewPage) +
+      sections + helpPolicies + shippingPolicyLink + (meta.product ? "<!--shop-reviews-->" : "") +
       navigation +
       `</article>` +
     `</main>`
@@ -250,7 +243,6 @@ function structuredData(route, meta, canonical) {
       if (meta.product.brand) {
         pageNode.brand = { "@type": "Brand", name: meta.product.brand };
       }
-      Object.assign(pageNode, shopReviewSchema(meta.product.reviewPage));
       pageNode.offers = {
         "@type": "Offer",
         url: canonical,
@@ -427,7 +419,8 @@ for (const post of posts) {
 }
 
 for (const product of products) {
-  if (!validSlug(product.slug)) continue;
+  if (!validSlug(product.slug) || product.slug === "customize") continue;
+  if (!Number.isSafeInteger(product.id) || product.id < 1) throw new Error("Invalid WooCommerce product ID");
   const identifiers = identifiersById.get(Number(product.id));
   const name = plainText(product.name) || "Shop Product";
   const productDescription = product.short_description || product.description;
@@ -467,6 +460,7 @@ for (const product of products) {
   ].filter(Boolean).join(" ");
   publicEntries.push({
     route: `/shop/${product.slug}`, modified: product.date_modified || product.date_created,
+    productId: product.id,
     meta: {
       title: `${name} | Connect767 Shop`,
       description: description(productDescription, `Shop ${name} and view available options through the Connect767 Shop.`),
@@ -482,7 +476,6 @@ for (const product of products) {
         returnPolicy,
         appliesReadyMadeShippingPolicy: product.ready_made === true && product.needs_shipping === true
           && product.purchasable === true && product.store_availability === "both",
-        reviewPage: shopReviewPage(product.review_data),
         price: String(product.price),
         availability,
         images: productImages,
@@ -493,7 +486,20 @@ for (const product of products) {
 }
 
 const uniquePublicEntries = [...new Map(publicEntries.map((entry) => [entry.route, entry])).values()];
-for (const entry of uniquePublicEntries) await writeRoute(entry.route, entry.meta);
+// Static files take precedence over Vercel rewrites. Bundle only the review-free
+// templates with the product function, never as public /shop/<slug>/index.html.
+const templates = Object.create(null);
+for (const { route, meta, productId } of uniquePublicEntries) {
+  if (productId) {
+    templates[route.slice("/shop/".length)] = { id: productId, html: render(homeHtml, route, meta) };
+  } else if (!browserFixture) {
+    await writeRoute(route, meta);
+  }
+}
+const templateDir = browserFixture ? dist : path.join(root, "src/generated");
+await fs.mkdir(templateDir, { recursive: true });
+await fs.writeFile(path.join(templateDir, "shop-products.json"), JSON.stringify(templates));
+if (browserFixture) process.exit(0);
 
 const privateMeta = { title: "Connect767 Account", description: "Private Connect767 account page.", label: "Account" };
 for (const route of privateRoutes) await writeRoute(route, privateMeta, { index: false });

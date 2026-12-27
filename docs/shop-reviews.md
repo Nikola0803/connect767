@@ -4,11 +4,22 @@ This release adds reviews to individual WooCommerce product pages at `/shop/<slu
 
 ## Release and moderation
 
-1. Back up the current WordPress site. Install the **Connect767 CMS 2.17.19** plugin ZIP through **Plugins → Add Plugin → Upload Plugin**. Confirm the version in Installed Plugins. There is no new database table.
+1. Confirm **Connect767 CMS 2.17.19 or later** in Installed Plugins. The request-time review update uses the existing endpoints. No new plugin or database change is needed on a compatible site.
 2. In **WooCommerce → Settings → Products**, check that product reviews and star ratings are enabled. Check **Product data → Advanced → Enable reviews** on any product that should accept submissions. The form respects WordPress’s comment sign-in requirement.
 3. Check the public response of `/wp-json/connect767/v1/shop/products?slug=<slug>` on the CMS host. The first item should contain `review_data`. Check `reviewsOpen` and `loginRequired`. Deploy the matching frontend with a normal production build. Leave `C767_SEO_CONTENT_FIXTURE` unset in production. The previous CMS can still serve the Shop, but it does not supply the new review section.
 4. Moderate submissions under **Products → Reviews** in WordPress. Verify the review is about the product and contains no private information before approving it. New reviews from Connect767 always start pending. Submitting a review does not change the order.
-5. Refresh the product page to see the current public reviews and JSON-LD. The initial HTML for search crawlers is a snapshot from the last frontend build. Rebuild and refresh cached HTML after moderation changes, particularly if removing content. Check the product URL with [Google’s Rich Results Test](https://search.google.com/test/rich-results) after deployment.
+5. Once the public review endpoint reflects a moderation change, the next product request shows it in both the initial HTML and Product JSON-LD. No rebuild or manual purge is needed for moderation. Search engines may still display older information until they recrawl.
+
+## Hosting and verification
+
+The Vite build writes public product IDs and review-free HTML to `src/generated/shop-products.json`. Vercel bundles this file with `api/shop-product.js`. Product pages must not also exist as static files in `dist/shop/<slug>`, since those files would bypass the function. A static-only mirror of `dist` cannot serve product routes. New products, renamed slugs, and changes to base offer data still require a normal build.
+
+For each product GET or HEAD the function requests public page one from `/wp-json/connect767/v1/shop/products/<id>/reviews?page=1` on the CMS host. It sends no customer credentials. A missing or invalid service response, a body over 128 KiB, or a timeout after 1.8 seconds leaves the base product, Offer and application intact without reviews. An explicit `c767_shop_product_missing` response produces a 404 with noindex. Monitor `Server-Timing` for review latency and `shop_reviews_unavailable` for failures. The client still refreshes from the product endpoint after loading.
+
+1. Release the matching function, templates and routing together via the normal Vercel build on main. Retire any previous static product HTML in external proxy caches once at cutover. Ensure the public product and review endpoints bypass caching.
+2. On staging, approve, edit, hold, restore and delete a synthetic review. Compare the public endpoint above with the raw source of the same product URL after every change. Verify no-store on GET and HEAD, no sticky CDN hits, no stale conditional 304, and canonical redirects for index and trailing slash aliases.
+3. Compare the visible reviews with the single Product node in `#connect767-route-schema` before and after JavaScript loads. Confirm the last removal clears both review keys. Check the Offer, shipping and returns with [Google’s Rich Results Test](https://search.google.com/test/rich-results). Simulate a review outage locally and verify cart and guest checkout with synthetic orders.
+4. For emergency rollback, keep the request-time routing and serve only the generated review-free base for known public products, retaining the missing-product guard. Restore the matching tested handler once healthy. Never promote a previous build containing withdrawn review text.
 
 ## What shoppers see
 
@@ -20,6 +31,6 @@ This release adds reviews to individual WooCommerce product pages at `/shop/<slu
 
 ## Local checks
 
-Run `npm test` and `npx playwright test shop-reviews.pw.js`. Run the normal build with `C767_SEO_CONTENT_FIXTURE=scripts/fixtures/seo-build-content.json` for local sample data only. The schema check validates rated and unrated products.
+Run `npm test`. Run `npm run build` with `C767_SEO_CONTENT_FIXTURE=scripts/fixtures/seo-build-content.json` and `CI_BUDGET_STRICT=1` for local sample data only. Then run `node --test scripts/test-shop-review-html.mjs` against that single build and `npx playwright test shop-reviews.pw.js commerce.pw.js hosted-checkout.pw.js checkout-and-message-privacy.pw.js` using the built-in loopback servers.
 
-Run `scripts/test-shop-reviews.php` only in a disposable, offline WordPress instance with WooCommerce and Connect767 CMS active, local environment type and external HTTP blocked. The script creates synthetic purchases, changes review settings and exercises approval, removal, validation, and access checks. Never run it against a live database.
+Run `scripts/test-shop-reviews.php`, `scripts/test-shop-product-purchase.php` and `scripts/test-hosted-shop-checkout.php` only in a disposable, offline WordPress instance with WooCommerce and Connect767 CMS active, local environment type, mail suppressed and external HTTP blocked. These scripts create synthetic purchases and change settings. Never run them against a live database.

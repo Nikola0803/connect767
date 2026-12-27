@@ -1,4 +1,10 @@
+import { readFileSync } from "node:fs";
 import { capture, expect, expectReflow, mockCms, mockCmsUrl, openRoute, test } from "./fixtures";
+
+const samples = JSON.parse(readFileSync(new URL("../../scripts/fixtures/seo-build-content.json", import.meta.url), "utf8"));
+const shirt = samples.products.find((item) => item.slug === "sample-shirt");
+const cap = samples.products.find((item) => item.slug === "sample-unrated");
+const shirtUrl = mockCmsUrl + "/shop/" + shirt.slug;
 
 const product = {
   id: 744,
@@ -37,7 +43,7 @@ async function captureReviews(page, testInfo, name) {
   await capture(page, testInfo, name);
 }
 
-async function productSchema(page) {
+async function productSchema(page, expected = product) {
   const read = () => page.locator('script[type="application/ld+json"]').evaluateAll((scripts) =>
     scripts.flatMap((script) => {
       const data = JSON.parse(script.textContent);
@@ -46,11 +52,74 @@ async function productSchema(page) {
   );
   await expect.poll(read).toHaveLength(1);
   const [item] = await read();
-  expect(item.name).toBe(product.name);
+  expect(item.name).toBe(expected.name);
   expect(item.offers.priceCurrency).toBe("USD");
-  expect(Number(item.offers.price)).toBe(35);
+  expect(Number(item.offers.price)).toBe(Number(expected.price));
   return item;
 }
+
+test.describe("Shop product response before hydration", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("visible reviews and Product markup agree for rated and unrated pages", async ({ page }) => {
+    const response = await page.goto(shirtUrl);
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { name: "Customer reviews" })).toBeVisible();
+    await expect(main).toContainText("4.5 out of 5 · 2 ratings");
+    const rated = await productSchema(page, shirt);
+    expect(rated.aggregateRating).toMatchObject({ ratingValue: 4.5, ratingCount: 2 });
+    expect(rated.review).toHaveLength(2);
+    for (const [index, review] of shirt.review_data.reviews.entries()) {
+      await expect(main.getByText(review.text, { exact: true })).toBeVisible();
+      expect(rated.review[index]).toMatchObject({ author: { name: review.author }, reviewBody: review.text });
+    }
+
+    await page.goto(mockCmsUrl + "/shop/" + cap.slug);
+    await expect(main.getByRole("heading", { name: cap.name })).toBeVisible();
+    await expect(main).not.toContainText("Customer reviews");
+    const unrated = await productSchema(page, cap);
+    expect(unrated).not.toHaveProperty("aggregateRating");
+    expect(unrated).not.toHaveProperty("review");
+  });
+});
+
+test("a withdrawal between the HTTP response and hydration clears reviews but retains the Offer", async ({ page }) => {
+  await mockCms(page, { "GET /connect767/v1/shop/products": [{ ...shirt, review_data: empty }] });
+  const response = await page.goto(shirtUrl);
+  expect(await response.text()).toContain(shirt.review_data.reviews[0].author);
+  await expect(page.locator("#product-reviews")).toContainText("No reviews yet.");
+  for (const { author, text } of shirt.review_data.reviews) {
+    await expect(page.getByRole("main")).not.toContainText(text);
+    await expect(page.locator("#connect767-route-schema")).not.toContainText(author);
+  }
+  const current = await productSchema(page, shirt);
+  expect(current).not.toHaveProperty("aggregateRating");
+  expect(current).not.toHaveProperty("review");
+  expect(current.sku).toBe("sample-shirt-25");
+  expect(current.offers.hasMerchantReturnPolicy).toBeDefined();
+});
+
+test("a review service outage leaves the product, cart and guest checkout usable", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "x-test-review-outage": "1" });
+  await mockCms(page, {
+    "GET /connect767/v1/shop/products": [{ ...shirt, review_data: null }],
+    "GET /connect767/v1/checkout/config": { stripeEnabled: false, paypalEnabled: false },
+  });
+  const response = await page.goto(shirtUrl);
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("sample-shirt-25");
+  expect(html).not.toContain(shirt.review_data.reviews[0].author);
+  await page.getByRole("button", { name: /Add to cart$/ }).click();
+  const cart = page.getByRole("dialog", { name: /cart/i });
+  await expect(cart.getByText(shirt.name, { exact: true })).toBeVisible();
+  await cart.getByRole("button", { name: "Checkout" }).click();
+  await page.getByRole("button", { name: "Continue as Guest", exact: true }).click();
+  await expect(page.locator("#checkout-email")).toBeEditable();
+  await expectReflow(page, "Checkout during a review outage");
+});
 
 test("Shop displays approved reviews and the matching product rating across pages", async ({ page }, testInfo) => {
   const reviews = [

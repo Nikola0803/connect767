@@ -22,3 +22,5 @@ jobs:
         run: npm run build
         env:
           C767_SEO_CONTENT_FIXTURE: scripts/fixtures/seo-build-content.json
+      - name: Check raw product HTML across moderation changes
+        run: node --test scripts/test-shop-review-html.mjs
