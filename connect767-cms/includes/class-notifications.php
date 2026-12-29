@@ -25,6 +25,7 @@ class C767_Notifications
 
     const LISTING_MAIL_HOOK = 'c767_listing_mail_delivery';
     private const LISTING_MAIL_PREFIX = 'c767_listing_mail_job_';
+    private const CLASSIFIED_PAYMENT_INBOX = 'info@connect767.com';
     const PROFILE_REMINDER_HOOK = 'c767_profile_completion_reminder';
     const PROFILE_REMINDER_SWEEP_HOOK = 'c767_profile_completion_reminder_sweep';
     private const EMAIL_BRACKETS = '(?<opening_square_bracket>\[|&(?:lsqb;|lbrack;|#0*91(?:;|(?![0-9]))|#x0*5b(?:;|(?![0-9a-f]))))'
@@ -59,6 +60,7 @@ class C767_Notifications
         add_action('c767_listing_approved', [__CLASS__, 'on_listing_approved']);
         add_action('transition_post_status', [__CLASS__, 'on_listing_status_changed'], 10, 3);
         add_action('c767_listing_rejected', [__CLASS__, 'on_listing_rejected']);
+        add_action('c767_classified_payment_verified', [__CLASS__, 'on_classified_payment_verified'], 10, 2);
         add_action('c767_listing_payment_confirmed', [__CLASS__, 'on_listing_payment_confirmed'], 10, 2);
         add_action('c767_booking_cashout_requested', [__CLASS__, 'on_booking_cashout_requested'], 10, 3);
         add_action('c767_booking_payout_paid', [__CLASS__, 'on_booking_payout_paid']);
@@ -1150,6 +1152,52 @@ class C767_Notifications
 
     // ---------- Classified tier payment confirmed ----------
 
+    public static function on_classified_payment_verified($listing_id, $receipt_key)
+    {
+        $post = get_post($listing_id);
+        if ($post && $post->post_type === 'listing') {
+            self::queue_listing_mail('classified_receipt', $post->post_author, $listing_id, 'Classified',
+                self::CLASSIFIED_PAYMENT_INBOX, $receipt_key);
+        }
+    }
+
+    private static function send_classified_receipt($post, $owner, $receipt_key)
+    {
+        $payment = C767_Classified_Terms::payment_for_notice($post->ID, $receipt_key);
+        $providers = ['stripe' => 'Stripe', 'paypal' => 'PayPal'];
+        if (!$payment || !isset($providers[$payment['provider']])) {
+            return null;
+        }
+        $provider = $providers[$payment['provider']];
+        $amount = '$' . number_format($payment['amount_usd_cents'] / 100, 2, '.', ',') . ' USD';
+        $business = sanitize_text_field($post->post_title) ?: 'Listing #' . $post->ID;
+        $subject = sprintf('Classified payment received — %s via %s — %s', $amount, $provider, $business);
+        $details = [
+            'Business' => $business,
+            'Account holder' => $owner ? ($owner->display_name ?: $owner->user_login) : 'Account #' . $post->post_author,
+            'Transaction ID' => $payment['transaction_id'],
+            'Payment confirmed' => gmdate('M j, Y · H:i', $payment['confirmed']) . ' UTC',
+            'Classified expires' => gmdate('M j, Y · H:i', $payment['expires']) . ' UTC',
+        ];
+        $body = '<p style="margin:0 0 20px;"><strong style="color:#006a46;font-size:20px;">'
+            . esc_html($amount) . '</strong> via ' . esc_html($provider) . '</p>'
+            . '<table width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;border-collapse:collapse;">';
+        foreach ($details as $label => $value) {
+            $body .= '<tr><th scope="row" width="40%" align="left" valign="top" style="padding:10px 8px 10px 0;border-top:1px solid #e3dccf;color:#173e2d;">'
+                . esc_html($label) . '</th><td valign="top" style="padding:10px 0;border-top:1px solid #e3dccf;word-break:break-word;">'
+                . esc_html($value) . '</td></tr>';
+        }
+        return self::send_directory_mail(self::CLASSIFIED_PAYMENT_INBOX, $subject, $body . '</table>', [], [
+            'heading' => 'Classified payment received',
+            'preheader' => $subject,
+            'html' => true,
+            'cta_url' => admin_url('post.php?post=' . (int) $post->ID . '&action=edit'),
+            'cta_label' => 'Manage listing',
+            'show_fallback_link' => false,
+            'footer_reason' => 'This payment notification is for Connect767 administrators.',
+        ]);
+    }
+
     public static function on_listing_payment_confirmed($listing_id, $submitted_for_review = false)
     {
         $post = get_post($listing_id);
@@ -1162,7 +1210,10 @@ class C767_Notifications
         self::queue_listing_mail('payment', $post->post_author, $listing_id, $tier, '', $payment);
         if (!$submitted_for_review) {
             foreach (self::listing_notification_recipients() as $recipient) {
-                self::queue_listing_mail('payment', $post->post_author, $listing_id, $tier, $recipient, $payment);
+                // The payment inbox already gets the detailed receipt for each verified purchase.
+                if ($recipient !== self::CLASSIFIED_PAYMENT_INBOX) {
+                    self::queue_listing_mail('payment', $post->post_author, $listing_id, $tier, $recipient, $payment);
+                }
             }
         }
     }

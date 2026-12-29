@@ -22,12 +22,13 @@ const server = await bootWordPressAndRequestHandler({
   constants: { DISABLE_WP_CRON: true, WP_HTTP_BLOCK_EXTERNAL: true, WP_ENVIRONMENT_TYPE: 'local' },
 });
 const php = await server.getPrimaryPhp();
-for (const name of ['class-notifications', 'trait-listing-mail']) {
+for (const name of ['class-notifications', 'trait-listing-mail', 'class-classified-terms']) {
   php.writeFile('/tmp/' + name + '.php', await readFile(join(repo, 'connect767-cms/includes', name + '.php')));
 }
 const response = await php.run({ code: `<?php
 require_once '/wordpress/wp-load.php';
 require_once '/tmp/class-notifications.php';
+require_once '/tmp/class-classified-terms.php';
 function c767_frontend_url($path) { return 'https://fixture.test' . $path; }
 function expect_mail($condition, $name) {
     if (!$condition) { throw new Exception('FAIL ' . $name); }
@@ -130,6 +131,25 @@ do_action('c767_listing_payment_confirmed', $post, false);
 process_mail();
 expect_mail(count($mail) === 3, 'Separate upgrade still notifies administrator and owner');
 $mail = [];
+$renewed = listing($owner, 'Renewal');
+$fail = 'info@connect767.com';
+C767_Classified_Terms::record($renewed, 'paypal', 'order_old', 'capture_old', 4000);
+C767_Classified_Terms::record($renewed, 'paypal', 'order_old', 'capture_old', 4000);
+process_mail();
+process_mail();
+expect_mail(count($mail) === 1 && $mail[0]['to'] === $fail && str_contains($mail[0]['message'], 'capture_old'),
+    'A failed receipt handoff backs off and a repeated payment queues no duplicate');
+$fail = '';
+C767_Classified_Terms::retire($renewed);
+C767_Classified_Terms::record($renewed, 'stripe', 'pi_new', 'ch_new', 4000);
+process_mail();
+expect_mail(count($mail) === 2 && str_contains($mail[1]['message'], 'ch_new') && !str_contains($mail[1]['message'], 'capture_old'),
+    'A new payment gets its own notification while a prior receipt awaits retry');
+release_deferred_jobs();
+process_mail();
+process_mail();
+expect_mail(count($mail) === 3 && $mail[2] === $mail[0], 'The retry delivers the original PayPal receipt after renewal');
+$mail = [];
 $fourth = listing($owner, 'Fourth');
 do_action('c767_listing_submitted', $fourth, $owner, 'Free');
 wp_update_post(['ID' => $fourth, 'post_author' => 1]);
@@ -195,5 +215,5 @@ expect_mail(count($mail) === 2 && strpos(subjects(), 'Buyers Account') !== false
 ` });
 console.log(response.text);
 assert.equal(response.exitCode, 0, response.errors);
-assert.equal(response.text.match(/^PASS /gm)?.length, 23);
+assert.equal(response.text.match(/^PASS /gm)?.length, 26);
 process.exit(0);

@@ -19,7 +19,7 @@ final class C767_Classified_Terms
     }
 
     /** Only called under the listing plan lock, after server-side verification. */
-    public static function record($id, $provider, $receipt)
+    public static function record($id, $provider, $receipt, $transaction_id, $amount_usd_cents)
     {
         $key = hash('sha256', $provider . ':' . $receipt);
         $ledger = get_post_meta($id, self::META, true);
@@ -48,18 +48,34 @@ final class C767_Classified_Terms
             $ledger['active'] = $key;
             $ledger['payments'][$key] = [
                 'provider' => $provider,
+                'transaction_id' => $transaction_id,
+                'amount_usd_cents' => $amount_usd_cents,
                 'confirmed' => $now,
                 'expires' => $next->getTimestamp(),
             ];
             if (!update_post_meta($id, self::META, $ledger)) {
                 return self::save_error();
             }
+            // Notify once for the verified receipt, independent of later plan or publication retries.
+            do_action('c767_classified_payment_verified', $id, $key);
         }
         $args = [$id, $key];
         if (!wp_next_scheduled(self::HOOK, $args)) {
             wp_schedule_single_event($ledger['payments'][$key]['expires'], self::HOOK, $args);
         }
         return true;
+    }
+
+    /** A delayed worker must use the original payment even if the listing has since renewed. */
+    public static function payment_for_notice($id, $key)
+    {
+        $ledger = get_post_meta($id, self::META, true);
+        $payment = $ledger['payments'][$key] ?? null;
+        if (!isset($payment['provider'], $payment['transaction_id'], $payment['amount_usd_cents'],
+            $payment['confirmed'], $payment['expires'])) {
+            return null;
+        }
+        return $payment;
     }
 
     private static function save_error()
