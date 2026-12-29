@@ -25,7 +25,7 @@ const server = await bootWordPressAndRequestHandler({
 const php = await server.getPrimaryPhp();
 for (const name of [
   'class-rest-listings', 'trait-listing-draft-routes', 'class-draft-sync', 'class-listing-draft-media', 'class-classified-terms',
-  'class-stripe-listing-checkout', 'class-stripe-checkout', 'class-paypal-checkout',
+  'class-stripe-listing-checkout', 'class-stripe-checkout', 'class-paypal-checkout', 'class-notifications', 'trait-listing-mail',
 ]) {
   php.writeFile('/tmp/' + name + '.php', await readFile(join(repo, 'connect767-cms/includes', name + '.php')));
 }
@@ -174,6 +174,38 @@ expect_case(C767_REST_Listings::publication_pending($id) && $attempts[$id] === 1
 run_retry($id);
 expect_case(get_post_status($id) === 'publish' && $published[$id] === 1, 'Retry after plan lease release succeeds');
 
+require_once '/tmp/class-notifications.php';
+function c767_frontend_url($path) { return 'https://fixture.test' . $path; }
+C767_Notifications::init();
+update_option('c767_listing_notification_email', 'review@fixture.test');
+wp_update_user(['ID' => 1, 'display_name' => 'Fixture Owner']);
+$mail = [];
+add_filter('pre_wp_mail', static function ($result, $args) use (&$mail) {
+    $mail[] = $args;
+    return true;
+}, 10, 2);
+function check_receipt($id, $provider, $transaction) {
+    global $mail;
+    do_action(C767_Notifications::LISTING_MAIL_HOOK);
+    do_action(C767_Notifications::LISTING_MAIL_HOOK);
+    $admin = array_values(array_filter($mail, static fn($item) => $item['to'] === 'info@connect767.com'));
+    $body = html_entity_decode($admin[0]['message'] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $ledger = get_post_meta($id, '_c767_classified_terms', true);
+    $term = $ledger['payments'][$ledger['active']];
+    expect_case(count($admin) === 1 && str_contains($admin[0]['subject'], 'Classified payment received')
+        && str_contains($body, 'data-c767-email="1"') && str_contains($body, 'Publication fixture') && str_contains($body, 'Fixture Owner')
+        && str_contains($body, '$40.00 USD') && str_contains($body, $provider) && str_contains($body, $transaction)
+        && str_contains($body, gmdate('M j, Y · H:i', $term['confirmed']) . ' UTC')
+        && str_contains($body, gmdate('M j, Y · H:i', $term['expires']) . ' UTC') && str_contains($body, 'Manage listing')
+        && str_contains($body, admin_url("post.php?post=$id&action=edit")),
+        "$provider sends one complete, branded admin receipt for $transaction after replays");
+    $other = array_filter($mail, static fn($item) => $item['to'] !== 'info@connect767.com');
+    $owner = get_userdata(1)->user_email;
+    expect_case(count(array_filter($other, static fn($item) => $item['to'] === $owner && str_contains($item['subject'], 'Payment received'))) === 1
+        && !str_contains(wp_json_encode($other), $transaction), "$transaction stays private and the owner still gets one confirmation");
+    $mail = [];
+}
+
 $id = fixture('Classified');
 update_post_meta($id, 'payment_status', 'unpaid');
 update_post_meta($id, '_c767_stripe_payment_intent', 'pi_test');
@@ -181,7 +213,8 @@ C767_REST_Listings::publish_completed_submission($id);
 expect_case(empty($attempts[$id]) && !retries($id), 'Unpaid Classified stays private');
 $requests = 0;
 $paypal = null;
-add_filter('pre_http_request', static function ($pre, $args, $url) use ($id, &$requests, &$paypal) {
+$stripe = ['id' => 'pi_test', 'latest_charge' => 'ch_test', 'metadata' => ['listing_id' => $id, 'purpose' => 'classified_listing']];
+add_filter('pre_http_request', static function ($pre, $args, $url) use (&$stripe, &$requests, &$paypal) {
     $path = parse_url($url, PHP_URL_PATH);
     if ($args['method'] === 'POST' && $path === '/v1/oauth2/token') {
         ++$requests;
@@ -197,12 +230,11 @@ add_filter('pre_http_request', static function ($pre, $args, $url) use ($id, &$r
             ]],
         ])];
     }
-    if ($args['method'] !== 'GET' || parse_url($url, PHP_URL_PATH) !== '/v1/payment_intents/pi_test') {
+    if ($args['method'] !== 'GET' || $path !== '/v1/payment_intents/' . $stripe['id']) {
         throw new Exception('Unexpected outbound request');
     }
     ++$requests;
-    return ['response' => ['code' => 200], 'body' => wp_json_encode([
-        'id' => 'pi_test', 'metadata' => ['listing_id' => $id, 'purpose' => 'classified_listing'],
+    return ['response' => ['code' => 200], 'body' => wp_json_encode($stripe + [
         'status' => 'succeeded', 'amount' => 4000, 'amount_received' => 4000, 'currency' => 'usd',
     ]), 'headers' => []];
 }, PHP_INT_MIN, 3);
@@ -217,10 +249,12 @@ $replay = C767_Stripe_Listing_Checkout::confirm_payment($request)->get_data();
 expect_case(!$replay['publicationPending'] && $replay['listingStatus'] === 'publish' && $requests === 1
     && $submitted[$id] === [[1,'Classified']] && did_action('c767_listing_payment_confirmed') === 1,
     'Paid publication retry never calls the payment provider or repeats the payment event');
+check_receipt($id, 'Stripe', 'ch_test');
 
 $paypal = fixture('Classified');
 update_post_meta($paypal, 'payment_status', 'unpaid');
 update_post_meta($paypal, '_c767_paypal_order_id', 'order_test');
+update_post_meta($paypal, '_c767_stripe_payment_intent', 'pi_abandoned');
 $failures[$paypal] = 1;
 $request->set_param('listingId', $paypal);
 $captured = C767_Stripe_Listing_Checkout::capture_paypal_order($request)->get_data();
@@ -232,6 +266,10 @@ $replay = C767_Stripe_Listing_Checkout::capture_paypal_order($request)->get_data
 expect_case(!$replay['publicationPending'] && $replay['listingStatus'] === 'publish' && $requests === 3
     && $submitted[$paypal] === [[1,'Classified']] && did_action('c767_listing_payment_confirmed') === 2,
     'PayPal retries and replays never repeat the capture or payment event');
+$jobs = $wpdb->get_col("SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE 'c767_listing_mail_job_%'");
+expect_case(!$mail && !str_contains(implode('', $jobs), 'capture_test') && !str_contains(wp_json_encode($mine), 'capture_test'),
+    'PayPal confirmation queues asynchronously and keeps the capture ID out of jobs and dashboard data');
+check_receipt($paypal, 'PayPal', 'capture_test');
 
 $id = fixture('Classified');
 update_post_meta($id, 'payment_status', 'unpaid');
@@ -250,8 +288,31 @@ run_retry($id);
 $upgrade = C767_REST_Listings::set_tier($request)->get_data();
 expect_case($upgrade['listingStatus'] === 'publish' && !$upgrade['publicationPending'] && $upgrade['paymentRequired'],
     'Free listing can upgrade after publication');
+do_action(C767_Notifications::LISTING_MAIL_HOOK);
+$mail = [];
+update_option('c767_listing_notification_email', 'info@connect767.com');
+$request->set_param('listingId', $id);
+update_post_meta($id, '_c767_stripe_payment_intent', 'pi_test');
+$bad = C767_Stripe_Listing_Checkout::confirm_payment($request);
+do_action(C767_Notifications::LISTING_MAIL_HOOK);
+expect_case(is_wp_error($bad) && $bad->get_error_code() === 'c767_classified_payment_mismatch' && !$mail,
+    'A payment for another listing never generates a receipt');
+$stripe = ['id' => 'pi_upgrade', 'metadata' => ['listing_id' => $id, 'purpose' => 'classified_listing']];
+update_post_meta($id, '_c767_stripe_payment_intent', 'pi_upgrade');
+$interrupt = static fn($saved, $post_id, $key) => $post_id === $id && $key === 'tier' ? false : $saved;
+add_filter('update_post_metadata', $interrupt, 10, 3);
+$failed = C767_Stripe_Listing_Checkout::confirm_payment($request);
+remove_filter('update_post_metadata', $interrupt, 10);
+do_action(C767_Notifications::LISTING_MAIL_HOOK);
+expect_case(count($mail) === 1 && $mail[0]['to'] === 'info@connect767.com' && str_contains($mail[0]['message'], 'pi_upgrade'),
+    'The payment inbox receives the verified charge even before a failed plan change is recovered');
+$recovered = C767_Stripe_Listing_Checkout::confirm_payment($request)->get_data();
+C767_Stripe_Listing_Checkout::confirm_payment($request);
+expect_case(is_wp_error($failed) && $failed->get_error_code() === 'c767_upgrade_save_failed' && $recovered['status'] === 'paid',
+    'Interrupted upgrade recovers the verified receipt without a new checkout');
+check_receipt($id, 'Stripe', 'pi_upgrade');
 ` });
 console.log(response.text);
 assert.equal(response.exitCode, 0, response.errors);
-assert.equal(response.text.match(/^PASS /gm)?.length, 27);
+assert.equal(response.text.match(/^PASS /gm)?.length, 37);
 process.exit(0);

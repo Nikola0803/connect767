@@ -156,6 +156,11 @@ trait C767_Listing_Mail
             || $post->post_status === 'trash') {
             return null; // Includes ownership transfers.
         }
+        // Receipt details go only to the payment inbox, independent of listing review recipients.
+        if ($job['event'] === 'classified_receipt') {
+            return $job['recipient'] === hash('sha256', self::CLASSIFIED_PAYMENT_INBOX)
+                ? self::send_classified_receipt($post, $user, $job['payment']) : null;
+        }
         $recipient = '';
         if ($job['recipient']) {
             foreach (self::listing_notification_recipients() as $email) {

@@ -11,6 +11,14 @@ At expiry the listing returns to Free. Existing listings, including any above th
 - Each payment schedules `c767_expire_classified_term`. Check that the host runs due WordPress events. If delivery is delayed, the owner dashboard and public REST responses show Free at the boundary, and plan changes reconcile the stored tier under the checkout lock. Repeated confirmation, retries after a tier-write failure and stale jobs cannot extend the same term.
 - Back up the plugin and database before rollout. Retain private receipt history on rollback and reconcile any purchases made while running an older plugin. Older releases do not enforce term dates.
 
+## Administrator payment receipts
+
+Starting in CMS 2.17.21, the first verified term record queues a separate branded receipt for **info@connect767.com**. This applies to new Classified listings, upgrades and renewals. It is independent of publication, owner confirmations and provider emails. Other listing notification recipients continue to receive their existing notices without transaction IDs. A receipt confirms the gross customer payment. It does not confirm publication or bank settlement.
+
+The private term entry also stores the verified amount in USD cents and the PayPal capture ID or Stripe charge ID (PaymentIntent ID if the charge ID is unavailable). The mail queue uses only the hashed receipt key to look up that transaction, its CMS confirmation time and its expiration in UTC. Existing terms are unchanged. No historical emails are generated.
+
+Update the existing plugin in place. Check that the WordPress scheduler runs `c767_listing_mail_delivery` and the directory mail sender can reach the payment inbox. Failed mail handoffs retry after 1, 5 and 30 minutes. For an uncertain handoff check the mail provider logs before resending. Drain the queue before rolling back to a version that does not recognize the new receipt jobs.
+
 ## Verification
 
-Use a disposable local WordPress installation with external HTTP disabled. Run `scripts/test-classified-network-upgrade.php` with the matching CMS loaded. It exercises both provider fixtures, receipt replays, partial writes, expiry, renewal, audience retention and complimentary grants. Before production, separately verify the matching frontend and CMS against sandbox providers and the intended host scheduler.
+Use a disposable local WordPress installation with external HTTP disabled. Run `scripts/test-classified-network-upgrade.php` with the matching CMS loaded. It exercises both provider fixtures, receipt replays, partial writes, expiry, renewal, audience retention and complimentary grants. Run `node scripts/test-listing-publication.mjs` and `node scripts/test-listing-mail.mjs` in the local Playground setup for payment alerts and delivery retries. Before production, separately verify the matching frontend and CMS against sandbox providers and the intended host scheduler.

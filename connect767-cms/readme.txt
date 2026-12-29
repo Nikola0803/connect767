@@ -86,6 +86,10 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.21 =
+* Email info@connect767.com a separate receipt for each new verified Stripe or PayPal Classified payment, including upgrades and renewals.
+* Keep the transaction reference, confirmed amount and term dates tied to the original payment when delivery is delayed.
+
 = 2.17.20 =
 * Require at least two complete sentences before submitting a new directory listing.
 * Let owners save unfinished listing descriptions as drafts.

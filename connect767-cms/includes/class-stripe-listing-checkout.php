@@ -208,7 +208,7 @@ class C767_Stripe_Listing_Checkout
                 return $intent;
             }
             if ($intent['status'] === 'succeeded') {
-                return self::complete_payment($listing, 'stripe', $intent_id);
+                return self::complete_stripe_payment($listing, $intent);
             }
             if (in_array($intent['status'], ['requires_payment_method', 'requires_confirmation', 'requires_action'], true)) {
                 return self::stripe_client_response($listing_id, $intent);
@@ -264,7 +264,7 @@ class C767_Stripe_Listing_Checkout
                 return $intent;
             }
             if ($intent['status'] === 'succeeded') {
-                return self::complete_payment($listing, 'stripe', $intent_id);
+                return self::complete_stripe_payment($listing, $intent);
             }
             return rest_ensure_response(['status' => $intent['status'], 'listingId' => $listing_id]);
         });
@@ -286,6 +286,17 @@ class C767_Stripe_Listing_Checkout
             return self::invalid_payment();
         }
         return $intent;
+    }
+
+    private static function complete_stripe_payment($listing, $intent)
+    {
+        // The intent identifies the checkout, while the charge identifies the transaction.
+        $charge = $intent['latest_charge'] ?? '';
+        if (is_array($charge)) {
+            $charge = $charge['id'] ?? '';
+        }
+        return self::complete_payment($listing, 'stripe', $intent['id'],
+            is_string($charge) && $charge !== '' ? $charge : $intent['id']);
     }
 
     public static function create_paypal_order(WP_REST_Request $request)
@@ -388,7 +399,8 @@ class C767_Stripe_Listing_Checkout
         if ($status === 'completed') {
             $unit = $order['purchase_units'][0] ?? [];
             $capture = $unit['payments']['captures'][0] ?? [];
-            if ((string) ($unit['reference_id'] ?? '') !== (string) $listing_id || empty($capture['id'])) {
+            if ((string) ($unit['reference_id'] ?? '') !== (string) $listing_id
+                || !is_string($capture['id'] ?? null) || $capture['id'] === '') {
                 return self::invalid_payment();
             }
             $status = strtolower($capture['status'] ?? 'unknown');
@@ -399,7 +411,7 @@ class C767_Stripe_Listing_Checkout
                     || (int) round((float) $amount * 100) !== self::CLASSIFIED_PRICE_CENTS) {
                     return self::invalid_payment();
                 }
-                return self::complete_payment($listing, 'paypal', $order_id);
+                return self::complete_payment($listing, 'paypal', $order_id, $capture['id']);
             }
         }
         return rest_ensure_response(['status' => $status, 'listingId' => $listing_id]);
@@ -410,7 +422,7 @@ class C767_Stripe_Listing_Checkout
         return new WP_Error('c767_classified_payment_mismatch', 'The payment could not be verified for this listing.', ['status' => 409]);
     }
 
-    private static function complete_payment($listing, $provider = '', $receipt = '')
+    private static function complete_payment($listing, $provider = '', $receipt = '', $transaction_id = '')
     {
         $listing_id = (int) $listing->ID;
         wp_cache_delete($listing_id, 'posts');
@@ -424,7 +436,7 @@ class C767_Stripe_Listing_Checkout
         $pending_upgrade = $upgrade_status === 'pending';
         $newly_paid = get_post_meta($listing_id, 'payment_status', true) !== 'paid';
         if ($newly_paid && $provider && $receipt) {
-            $term = C767_Classified_Terms::record($listing_id, $provider, $receipt);
+            $term = C767_Classified_Terms::record($listing_id, $provider, $receipt, $transaction_id, self::CLASSIFIED_PRICE_CENTS);
             if (is_wp_error($term)) {
                 return $term;
             }
