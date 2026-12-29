@@ -41,7 +41,8 @@ export function monitorWebVitals() {
       if (fcp) metrics.fcp = Math.round(fcp.startTime);
     }),
     observe("largest-contentful-paint", (entries) => {
-      const latest = entries.at(-1);
+      // Some browsers support LCP observation but lack Array.prototype.at.
+      const latest = entries[entries.length - 1];
       if (latest) metrics.lcp = Math.round(latest.startTime);
     }),
     observe("layout-shift", (entries) => {

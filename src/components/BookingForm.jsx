@@ -500,7 +500,7 @@ export default function BookingForm({
         )}
       </div>
       <p className="text-xs text-foreground-600 font-label mb-5">
-        {isRental ? (rateUnit === "night" ? "Select your check-in and check-out dates. " : "Select your start and end dates. ") : `Choose a meeting length from ${formatDuration(durationOptions[0])} to ${formatDuration(durationOptions.at(-1))}. `}{isPaid
+        {isRental ? (rateUnit === "night" ? "Select your check-in and check-out dates. " : "Select your start and end dates. ") : `Choose a meeting length from ${formatDuration(durationOptions[0])} to ${formatDuration(durationOptions[durationOptions.length - 1])}. `}{isPaid
           ? isRental ? `Your total is calculated by the number of ${rateUnit}s. Date-specific prices are shown on the calendar before payment.` : "Choose a preferred time. Any date-specific rate is shown before secure payment and confirmation."
           : isRental ? "Send a request and the owner will confirm availability." : "Choose a preferred time; the business will confirm it with you."}
       </p>

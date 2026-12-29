@@ -242,7 +242,7 @@ export default function ApprovedUniformGraphic({
     const shoulderTop = region.bodyPolygon?.[left ? 0 : 1]
       || sleevePolygon?.[0]
       || [left ? region.bodyLeft - 110 : region.bodyRight + 110, region.shirtTop + 102];
-    const armhole = sleevePolygon?.at(-1)
+    const armhole = sleevePolygon?.[sleevePolygon.length - 1]
       || [left ? region.bodyLeft + 7 : region.bodyRight - 7, region.shirtTop + 122];
     const outerTop = cuffPolygon
       ? cuffPolygon[left ? 0 : 1]

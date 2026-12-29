@@ -1291,11 +1291,14 @@ let localMessageThreads = [
 
 const localMessageSummary = (message) => message?.body || (message?.attachments?.length ? "Sent an attachment" : "");
 
-const localThreadSummary = ({ messages, ...thread }) => ({
-  ...thread,
-  lastMessage: localMessageSummary(messages.at(-1)) || thread.lastMessage || "",
-  lastMessageAt: messages.at(-1)?.createdAt || thread.lastMessageAt || "",
-});
+const localThreadSummary = ({ messages, ...thread }) => {
+  const latest = messages[messages.length - 1];
+  return {
+    ...thread,
+    lastMessage: localMessageSummary(latest) || thread.lastMessage || "",
+    lastMessageAt: latest?.createdAt || thread.lastMessageAt || "",
+  };
+};
 
 export async function getMessageThreads() {
   if (!isLiveApi) return localMessageThreads.map(localThreadSummary);
