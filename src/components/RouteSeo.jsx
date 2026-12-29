@@ -143,8 +143,8 @@ function generatedRouteMeta(canonical) {
     const graph = Array.isArray(data?.["@graph"]) ? data["@graph"] : [];
     const page = graph.find((entry) => entry?.url === canonical && entry?.name && entry?.description);
     if (!page) return null;
-    const breadcrumb = graph.find((entry) => entry?.["@type"] === "BreadcrumbList");
-    const label = breadcrumb?.itemListElement?.at(-1)?.name || page.name;
+    const crumbs = graph.find((entry) => entry?.["@type"] === "BreadcrumbList")?.itemListElement;
+    const label = crumbs?.[crumbs.length - 1]?.name || page.name;
     return {
       title: page["@type"] === "Product" ? document.title : page.name,
       description: page.description,
