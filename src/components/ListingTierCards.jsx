@@ -39,6 +39,7 @@ const listingTierPlans = {
       ["ri-user-line", "Featured business profile (provided by client)"],
       ["ri-line-chart-line", "Featured on Trending Listings"],
       ["ri-share-line", "Social media promotion"],
+      ["ri-shopping-bag-line", "Early access to Shop sales and new features"],
       ["ri-customer-service-2-line", "24/7 support"],
     ],
   },

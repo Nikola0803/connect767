@@ -22,6 +22,7 @@ describe("ListingTierCards", () => {
     expect(screen.getAllByRole("button", { name: "Share" })).toHaveLength(1);
     expect(screen.getByRole("region", { name: "Connect767 listing plans" })).toBeInTheDocument();
     expect(screen.getAllByText("Connect767 Built-in Storefront")).toHaveLength(2);
+    expect(screen.getByText("Early access to Shop sales and new features").closest("article")).toHaveTextContent("Classified");
 
     fireEvent.click(screen.getByRole("button", { name: "Share" }));
     const shareMenu = screen.getByRole("menu");
@@ -65,11 +66,13 @@ describe("ListingTierCards", () => {
     fireEvent.click(freeDetails);
     expect(freeDetails).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("1 listing")).toBeVisible();
+    expect(screen.queryByText("Early access to Shop sales and new features")).toBeNull();
 
     fireEvent.click(classifiedDetails);
     expect(classifiedDetails).toHaveAttribute("aria-expanded", "true");
     expect(freeDetails).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Up to 15 listings")).toBeVisible();
+    expect(screen.getByText("Early access to Shop sales and new features")).toBeVisible();
   });
 
   it("makes the full compact card a plan selection target", () => {
