@@ -3136,7 +3136,7 @@ function ClassifiedPaymentStep({ listingId, businessName, isPrivateDraft, publis
           </h1>
           <p className="text-sm text-foreground-600 font-label">
             <span className="font-semibold">{businessName}</span>
-            {publishedUpgrade ? " stays live on the Free plan until payment is confirmed." : isPrivateDraft ? " is saved as a private draft." : " has been saved."} Pay $40 per year to activate the Classified plan.
+            {publishedUpgrade ? " stays live on the Free plan until payment is confirmed." : isPrivateDraft ? " is saved as a private draft." : " has been saved."} Pay $40 per year to activate the Classified plan, including early access to Shop sales and new features.
           </p>
         </div>
 

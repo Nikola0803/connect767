@@ -1197,6 +1197,7 @@ class C767_Notifications
             'A verified profile badge and inclusion in Trending Listings',
             'Premium homepage placement for up to three months and promotion on Connect767’s social media channels',
             'Online bookings, the option to show prices and a built-in storefront',
+            'Early access to Shop sales and new features',
             'Up to 15 listings and 24/7 support from the Connect767 team',
         ];
         $rows = '';

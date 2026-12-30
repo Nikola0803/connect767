@@ -13,8 +13,8 @@ export default function Pricing() {
             Two ways to list. <span className="italic text-primary-700">Zero pressure.</span>
           </h2>
           <p className="mt-4 text-foreground-700 text-base md:text-lg font-light">
-            Post free to test the waters. Upgrade to Classified for up to 15 listings, premium
-            placement, and a spot on Trending Listings — one payment, a full year.
+            List for free or choose Classified for up to 15 listings, premium placement,
+            a spot on Trending Listings, and early access to Shop sales and new features.
           </p>
         </div>
 
