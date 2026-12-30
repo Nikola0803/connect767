@@ -46,10 +46,17 @@ it("reads beyond the first 100 published rows and deduplicates overlapping pages
   expect(wpClient.get.mock.calls[0][1]).not.toHaveProperty("featured");
 });
 
-it("varies the lead profile between loads without losing listings", async () => {
-  wpClient.get.mockResolvedValue([row(1), row(2), row(3)]);
-  const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
-  expect((await getFeaturedListings()).map(c => c.id)).toEqual([1, 2, 3]);
-  random.mockReturnValue(0);
-  expect((await getFeaturedListings()).map(c => c.id)).toEqual([2, 3, 1]);
+it("leads with newest Classified listings, then newest promotions, consistently across loads", async () => {
+  wpClient.get.mockResolvedValue([
+    { ...row(8, "Free", { featured: true }), date_gmt: "2026-12-20T12:00:00" },
+    { ...row(7), date_gmt: "2026-12-10T09:00:00" },
+    row(9),
+    { ...row(2), date_gmt: "2026-12-10T12:00:00" },
+    { ...row(3), date_gmt: "2026-12-10T12:00:00" },
+    { ...row(1, "Featured"), date_gmt: "2026-12-21T12:00:00" },
+  ]);
+  for (let load = 0; load < 2; load++) {
+    expect((await getFeaturedListings()).map(c => c.id)).toEqual([3, 2, 7, 9, 1, 8]);
+  }
+  expect(wpClient.get.mock.calls[0][1]._fields.split(",")).toContain("date_gmt");
 });
