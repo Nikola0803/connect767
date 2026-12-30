@@ -1,0 +1,73 @@
+.c767pay {max-width:1420px;padding:18px 12px 36px;color:#152f28;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.c767pay * {box-sizing:border-box}
+.c767pay .cp-head,.c767pay .cp-controls,.c767pay .cp-summary {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.c767pay .cp-brand {font-size:11px;text-transform:uppercase;letter-spacing:1.5px;font-weight:700;color:#00704d}
+.c767pay .cp-brand span {margin:0 6px;color:#93a29b}
+.c767pay h1 {padding:5px 0 0;font-size:29px;line-height:1.2;font-weight:650;letter-spacing:-.8px;color:#132e26}
+.c767pay .cp-export,.c767pay .cp-controls button,.c767pay .cp-controls select {display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 15px;min-height:40px;color:#164636;background:white;border:1px solid #cbd7d2;border-radius:8px;text-decoration:none;font-size:14px;font-weight:600;cursor:pointer}
+.c767pay .cp-export {background:#007349;color:white;border-color:#007349}
+.c767pay .cp-export:hover {background:#004d30;color:white}
+.c767pay .cp-controls {justify-content:flex-start;margin:22px 0 16px;gap:8px}
+.c767pay .cp-controls select {display:block;margin:0;padding-right:34px;font-weight:400;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23154636' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center}
+.c767pay .cp-controls button:hover {background:#ebfaf0}
+.c767pay .cp-summary {background:#063c2e;color:#fff;padding:25px 32px;border-radius:16px;display:grid;grid-template-columns:1.6fr 1fr 1fr}
+.c767pay .cp-summary div+div {border-left:1px solid #ffffff38;padding:6px 0 6px 28px}
+.c767pay .cp-summary span {color:#d3eee2;font-size:14px;font-weight:500}
+.c767pay .cp-summary strong,.c767pay .cp-summary b {display:block;font-size:36px;line-height:1.25;letter-spacing:-1px;margin:4px 0;font-weight:650}
+.c767pay .cp-summary b {font-size:24px;letter-spacing:-.4px}
+.c767pay .cp-summary small {color:#aae6c6;font-size:13px}
+.c767pay .cp-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:12px;margin-top:14px}
+.c767pay .cp-card,.c767pay .cp-panel {border-radius:14px;background:#fff;border:1px solid #dfe6e2;box-shadow:0 2px 4px #14251d04;overflow:hidden}
+.c767pay .cp-card {overflow-wrap:anywhere;padding:16px;font-size:13px;color:#455b55;font-weight:500}
+.c767pay .cp-card .dashicons {display:block;padding:7px;width:34px;height:34px;margin-bottom:10px;border-radius:10px;color:#006b45;background:#def6e9}
+.c767pay .cp-shop .dashicons {background:#e8efff;color:#315cb5}
+.c767pay .cp-uniform .dashicons {background:#f2eaff;color:#704ab5}
+.c767pay .cp-booking .dashicons {background:#ffeddf;color:#ac4f19}
+.c767pay .cp-vendor .dashicons {background:#dbf3f7;color:#176376}
+.c767pay .cp-card strong {display:block;font-size:22px;color:#142f26;letter-spacing:-.5px}
+.c767pay .cp-note {color:#51655d;margin:12px 0 22px;font-size:13px}
+.c767pay .cp-panel .cp-head {padding:18px 21px;color:#50685f;font-size:13px}
+.c767pay h2 {font-size:18px;color:#152f28;margin:0}
+.c767pay h2 span {padding:3px 8px;background:#edf4ef;font-size:13px;border-radius:8px;vertical-align:2px;margin-left:4px}
+.c767pay table {border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+.c767pay .cp-scroll {overflow:auto}
+.c767pay td,.c767pay th {padding:14px 20px;border-top:1px solid #e6ece8;vertical-align:middle;white-space:nowrap}
+.c767pay th {background:#f7faf8;font-size:12px;font-weight:600;color:#52675e;padding-block:11px}
+.c767pay td:nth-child(2),.c767pay td:nth-child(3) {white-space:normal;min-width:155px;max-width:300px;overflow-wrap:anywhere}
+.c767pay td a {color:#005a3c;text-decoration:none;font-weight:600}
+.c767pay td a:hover {text-decoration:underline}
+.c767pay td small {display:block;color:#60746b;font-size:12px;margin-top:2px}
+.c767pay tr>:nth-last-child(-n+2) {text-align:right}
+.c767pay td:last-child {font-weight:600}
+.c767pay .cp-pill {display:inline-block;border-radius:20px;background:#fff3d9;color:#875006;font-size:12px;padding:4px 10px;font-weight:600}
+.c767pay .cp-paid {background:#e2f7ec;color:#00663e}
+.c767pay nav {padding:15px;text-align:right}
+.c767pay nav>* {padding:6px}
+.c767pay .cp-warning {background:#fff6d9;padding:12px}
+@media(max-width: 1050px){
+    .c767pay .cp-cards {grid-template-columns:repeat(3,1fr)}
+    .c767pay td,.c767pay th {padding:12px}
+}
+@media(max-width: 940px){
+    .c767pay {padding:8px 0}
+    .c767pay h1 {font-size:24px}
+    .c767pay .cp-summary,.c767pay .cp-cards,.c767pay .cp-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .c767pay .cp-summary {padding:18px;gap:16px 8px}
+    .c767pay .cp-summary div:first-child,.c767pay .cp-card:last-child {grid-column:1/-1}
+    .c767pay .cp-summary div+div {border:0;border-top:1px solid #ffffff38;padding:12px 0 0}
+    .c767pay .cp-summary b,.c767pay .cp-card strong {font-size:19px}
+    .c767pay .cp-card {padding:12px}
+    .c767pay .cp-controls select {width:100%;min-width:0;padding-left:9px}
+    .c767pay .cp-panel .cp-head {padding:14px}
+    .c767pay table,.c767pay tbody,.c767pay tr,.c767pay td {display:block}
+    .c767pay thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .c767pay tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:16px;border-top:1px solid #e6ece8}
+    .c767pay td {border:0;padding:0;white-space:normal}
+    .c767pay td:nth-child(2) {grid-area:1/1;min-width:0}
+    .c767pay td:nth-child(4) {grid-area:1/2;text-align:right}
+    .c767pay td:nth-child(3) {grid-area:2/1;min-width:0}
+    .c767pay td:first-child {text-align:right}
+    .c767pay td:nth-child(5) {text-align:left}
+    .c767pay td:nth-child(5)::before,.c767pay td:nth-child(6)::before {content:"Amount";display:block;color:#60746b;font-size:12px;font-weight:400}
+    .c767pay td:nth-child(6)::before {content:"Revenue"}
+}

@@ -19,6 +19,12 @@ The private term entry also stores the verified amount in USD cents and the PayP
 
 Update the existing plugin in place. Check that the WordPress scheduler runs `c767_listing_mail_delivery` and the directory mail sender can reach the payment inbox. Failed mail handoffs retry after 1, 5 and 30 minutes. For an uncertain handoff check the mail provider logs before resending. Drain the queue before rolling back to a version that does not recognize the new receipt jobs.
 
+## Owner follow-up (2.17.22)
+
+The first verified payment on a new Classified listing queues the benefits and blog invitation for the owner, due at the recorded confirmation time plus five minutes. Upgrades, renewals, grants and historical payments are excluded. The worker checks ownership, payment and active term again. Replies go to info@connect767.com.
+
+Replace the plugin in place. Run WordPress due events every minute using the host scheduler for predictable timing. Traffic-only WP-Cron or a backlog can delay delivery. Check the existing mail queue and mail provider logs after installation. Drain delayed jobs before rolling back to 2.17.21.
+
 ## Verification
 
 Use a disposable local WordPress installation with external HTTP disabled. Run `scripts/test-classified-network-upgrade.php` with the matching CMS loaded. It exercises both provider fixtures, receipt replays, partial writes, expiry, renewal, audience retention and complimentary grants. Run `node scripts/test-listing-publication.mjs` and `node scripts/test-listing-mail.mjs` in the local Playground setup for payment alerts and delivery retries. Before production, separately verify the matching frontend and CMS against sandbox providers and the intended host scheduler.

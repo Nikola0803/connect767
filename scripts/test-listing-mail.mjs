@@ -212,8 +212,53 @@ expect_mail(count($mail) === 1 && strpos(subjects(), 'Seventh') !== false, 'Cron
 $mail = [];
 do_action('c767_user_registered', $owner, 'customer');
 expect_mail(count($mail) === 2 && strpos(subjects(), 'Buyers Account') !== false, 'Existing buyer email flow remains immediate');
+
+$mail = [];
+update_user_meta($owner, 'first_name', 'Maya');
+foreach (['stripe','paypal'] as $provider) {
+    $new = listing($owner, 'Clay & Co');
+    update_post_meta($new, 'tier', 'Classified');
+    C767_Classified_Terms::record($new, $provider, 'verified', 'charge', 4000);
+    update_post_meta($new, 'payment_status', 'paid');
+    C767_Classified_Terms::record($new, $provider, 'verified', 'charge', 4000);
+    process_mail();
+    $ledger = get_post_meta($new, '_c767_classified_terms', true);
+    $due = $ledger['payments'][$ledger['active']]['confirmed'] + 300;
+    $pending = array_values(array_filter(jobs(), function($row) {
+        return strpos($row->option_value, 'classified_welcome') !== false;
+    }));
+    expect_mail(count($pending) === 1 && (int) substr($pending[0]->option_value, 0, 10) === $due
+        && count($mail) === 1 && $mail[0]['to'] === 'info@connect767.com',
+        "$provider receipt immediate, one follow-up due five minutes after verification even without scheduled cron");
+    $mail = [];
+    release_deferred_jobs();
+    $overlap = true;
+    process_mail();
+    process_mail();
+    expect_mail(count($mail) === 1 && $mail[0]['to'] === 'owner@fixture.test'
+        && $mail[0]['subject'] === 'Your Connect767 Classified benefits — Clay & Co'
+        && strpos($mail[0]['message'], 'Welcome to Classified, Maya') !== false
+        && strpos($mail[0]['message'], 'describing what your company does') !== false
+        && in_array('Reply-To: info@connect767.com', $mail[0]['headers'], true),
+        "$provider sends the reviewed email once to the owner");
+    $mail = [];
+}
+foreach (['retired','unpaid','transfer','upgrade','renewal'] as $case) {
+    $id = listing($owner, 'Excluded');
+    update_post_meta($id, 'tier', 'Classified');
+    if ($case === 'upgrade') update_post_meta($id, '_c767_classified_upgrade', 'pending');
+    C767_Classified_Terms::record($id, 'stripe', 'fixture-' . $case, 'charge', 4000);
+    update_post_meta($id, 'payment_status', $case === 'unpaid' ? 'unpaid' : 'paid');
+    if ($case === 'transfer') wp_update_post(['ID' => $id, 'post_author' => 1]);
+    if ($case === 'retired' || $case === 'renewal') C767_Classified_Terms::retire($id);
+    if ($case === 'renewal') C767_Classified_Terms::record($id, 'stripe', 'second', 'charge', 4000);
+    $mail = [];
+    release_deferred_jobs();
+    process_mail();
+    expect_mail(strpos(subjects(), 'Classified benefits') === false, "Skip $case follow-up");
+}
 ` });
 console.log(response.text);
 assert.equal(response.exitCode, 0, response.errors);
-assert.equal(response.text.match(/^PASS /gm)?.length, 26);
+assert.equal(response.text.match(/^PASS /gm)?.length, 35);
 process.exit(0);

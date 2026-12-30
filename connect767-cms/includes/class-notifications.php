@@ -1158,7 +1158,74 @@ class C767_Notifications
         if ($post && $post->post_type === 'listing') {
             self::queue_listing_mail('classified_receipt', $post->post_author, $listing_id, 'Classified',
                 self::CLASSIFIED_PAYMENT_INBOX, $receipt_key);
+
+            // Verification precedes the paid flag and conversion of Free upgrades.
+            $payment = C767_Classified_Terms::first_active_payment($listing_id, $receipt_key);
+            if ($payment && get_post_meta($listing_id, 'tier', true) === 'Classified'
+                && !get_post_meta($listing_id, '_c767_classified_upgrade', true)) {
+                self::queue_listing_mail('classified_welcome', $post->post_author, $listing_id, 'Classified',
+                    '', $receipt_key, $payment['confirmed'] + 5 * MINUTE_IN_SECONDS);
+            }
         }
+    }
+
+    private static function send_classified_welcome($post, $owner, $receipt_key)
+    {
+        if (!C767_Classified_Terms::first_active_payment($post->ID, $receipt_key)
+            || get_post_meta($post->ID, 'tier', true) !== 'Classified'
+            || get_post_meta($post->ID, 'payment_status', true) !== 'paid'
+            || !is_email($owner->user_email)) {
+            return null;
+        }
+        $first_name = trim(sanitize_text_field($owner->first_name));
+        $listing_name = trim(sanitize_text_field(wp_specialchars_decode($post->post_title, ENT_QUOTES)));
+        if ($listing_name === '') {
+            return null;
+        }
+
+        $story_address = 'info@connect767.com';
+        $story_link = 'mailto:' . $story_address . '?subject=' . rawurlencode('Connect767 Blog — ' . $listing_name);
+        $benefits = [
+            'A verified profile badge and inclusion in Trending Listings',
+            'Premium homepage placement for up to three months and promotion on Connect767’s social media channels',
+            'Online bookings, the option to show prices and a built-in storefront',
+            'Up to 15 listings and 24/7 support from the Connect767 team',
+        ];
+        $rows = '';
+        foreach ($benefits as $benefit) {
+            $rows .= '<tr><td width="24" valign="top" aria-hidden="true" style="padding:0 0 7px;color:#006a46;font-size:16px;line-height:23px;font-weight:700;">&#10003;</td>'
+                . '<td valign="top" style="padding:0 0 7px;font-size:15px;line-height:23px;color:#172019;">' . esc_html($benefit) . '</td></tr>';
+        }
+
+        $heading_style = 'margin:0 0 9px;font-family:Georgia,serif;font-size:20px;line-height:1.3;color:#173e2d;';
+        $link_style = 'color:#006a46;text-decoration:underline;';
+        $body = '<p style="margin:0 0 20px;">Your 12-month Classified plan for <strong>' . esc_html($listing_name) . '</strong> is now active and includes a feature on the '
+            . '<a href="' . esc_url(self::frontend_url('/blog')) . '" style="' . $link_style . '">Connect767 Blog</a>. Please begin your profile by describing what your company does, the products or services you offer, and the customers you serve.</p>'
+            . '<h2 style="' . $heading_style . '">Your company’s history</h2>'
+            . '<p style="margin:0 0 12px;">We invite you to submit a brief company profile or a completed article. Please describe who founded the company, when and where it was established, and what inspired its creation.</p>'
+            . '<p style="margin:0 0 18px;">Consider highlighting a milestone that shaped your business, such as your first major project or expansion into a new market.</p>'
+            . '<p style="margin:0 0 10px;"><a href="' . esc_url($story_link) . '" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#006a46;color:#ffffff;font-size:15px;line-height:21px;font-weight:700;text-decoration:none;">Submit your company profile &rarr;</a></p>'
+            . '<p style="margin:0 0 23px;font-size:13px;line-height:20px;color:#515e56;">Please email one profile per listing to '
+            . '<a href="' . esc_url($story_link) . '" style="' . $link_style . '">' . esc_html($story_address) . '</a> with the listing name in the subject line.</p>'
+            . '<div style="border-top:1px solid #ded8cb;padding-top:20px;"><h2 style="' . $heading_style . '">Additional Classified benefits</h2>'
+            . '<table role="presentation" border="0" width="100%" cellspacing="0" cellpadding="0">' . $rows . '</table></div>';
+
+        $message = [
+            'subject' => 'Your Connect767 Classified benefits — ' . $listing_name,
+            'body' => $body,
+            'headers' => ['Reply-To: ' . $story_address],
+            'args' => [
+                'heading' => $first_name === '' ? 'Welcome to Classified' : 'Welcome to Classified, ' . $first_name,
+                'preheader' => 'We invite you to submit a company profile for your feature on the Connect767 Blog.',
+                'html' => true,
+                'cta_url' => self::frontend_url('/dashboard'),
+                'cta_label' => 'Manage your listings',
+                'show_fallback_link' => false,
+                'footer_reason' => 'You received this email because you activated a Classified listing on Connect767.',
+            ],
+        ];
+        return self::send_directory_mail($owner->user_email, $message['subject'], $message['body'],
+            $message['headers'], $message['args']);
     }
 
     private static function send_classified_receipt($post, $owner, $receipt_key)
