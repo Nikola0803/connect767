@@ -627,7 +627,7 @@ export async function getRecentListingBadges(slugs) {
 
 // Fetch card fields only, without embedding full profiles or unrelated storefront data.
 const trendingFields = [
-  "id,slug,title,content.rendered,listing_category_hierarchy,featured_image,booking_price_unit,booking_rate_unit",
+  "id,slug,date_gmt,title,content.rendered,listing_category_hierarchy,featured_image,booking_price_unit,booking_rate_unit",
   "acf.tier,acf.payment_status,acf.featured,acf.featured_until,acf.verified,acf.description",
   "acf.category_slug,acf.category_label,acf.location,acf.location_display,acf.rating,acf.review_count",
   "acf.years_experience,acf.years_experience_as_of_year,acf.cover_position,acf.cover_zoom,acf.cover_fit",
@@ -646,14 +646,12 @@ export async function getFeaturedListings() {
     }
   }
 
-  // Shuffle once per load so every profile has an equal chance to lead.
-  // Switching tabs or scrolling keeps the same relative order.
-  const cards = [...eligible.values()];
-  for (let i = cards.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [cards[i], cards[j]] = [cards[j], cards[i]];
-  }
-  return cards;
+  // WordPress date_gmt is a fixed-width ISO publication date. Empty dates sort last.
+  return [...eligible.values()].sort((a, b) =>
+    Number(b.badge === "Classified") - Number(a.badge === "Classified") ||
+    (b.dateCreated || "").localeCompare(a.dateCreated || "") ||
+    b.id - a.id
+  );
 }
 
 export async function getHomeCategories() {
