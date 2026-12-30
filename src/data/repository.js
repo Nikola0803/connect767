@@ -454,6 +454,10 @@ export async function createCartQuoteRequest(items, email, shipping, orderContex
 // ---------- Directory (WordPress `listing` CPT) ----------
 
 export async function getListings({ search = "" } = {}) {
+  return loadListingCards(search, false);
+}
+
+async function loadListingCards(search, trending) {
   if (isLiveApi) {
     const results = [];
     let page = 1;
@@ -467,7 +471,7 @@ export async function getListings({ search = "" } = {}) {
         wp = await wpClient.get("/listing", {
           per_page: 100,
           page,
-          _fields: "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
+          _fields: trending ? trendingFields : "id,slug,date_gmt,title,content,acf,listing_category_hierarchy,booking_price_unit,booking_rate_unit,booking_rate_rules,featured_image",
           status: "publish",
           search: search.trim() || undefined,
         }, { cache: "no-cache" });
@@ -480,7 +484,14 @@ export async function getListings({ search = "" } = {}) {
         }
         throw error;
       }
-      results.push(...wp.map(mapListingCpt));
+      for (const row of wp) {
+        if (trending && row.acf?.tier === "Classified") {
+          // Older and complimentary Classified grants use n/a or no payment field.
+          const status = String(row.acf.payment_status || "n/a").trim().toLowerCase();
+          if (status !== "paid" && status !== "n/a") continue;
+        }
+        results.push(mapListingCpt(row));
+      }
       if (wp.length < 100) break;
       page += 1;
     }
@@ -614,16 +625,35 @@ export async function getRecentListingBadges(slugs) {
   return rows.map(mapListingCpt);
 }
 
+// Fetch card fields only, without embedding full profiles or unrelated storefront data.
+const trendingFields = [
+  "id,slug,title,content.rendered,listing_category_hierarchy,featured_image,booking_price_unit,booking_rate_unit",
+  "acf.tier,acf.payment_status,acf.featured,acf.featured_until,acf.verified,acf.description",
+  "acf.category_slug,acf.category_label,acf.location,acf.location_display,acf.rating,acf.review_count",
+  "acf.years_experience,acf.years_experience_as_of_year,acf.cover_position,acf.cover_zoom,acf.cover_fit",
+  "acf.gallery,acf.fallback_image,acf.booking_enabled,acf.booking_type,acf.booking_duration_minutes",
+  "acf.booking_price_cents,acf.booking_price_unit,acf.booking_rate_unit",
+].join(",");
+
 export async function getFeaturedListings() {
-  if (isLiveApi) {
-    const wp = await wpClient.get("/listing", { per_page: 6, featured: true, _embed: 1 }, { cache: "no-cache" });
-    return wp.map(mapListingCpt);
+  // Public tiers reflect membership expiry. A separate promotion can also
+  // qualify a Free listing without shortening a Classified membership.
+  const listings = await loadListingCards("", true);
+  const eligible = new Map();
+  for (const listing of listings) {
+    if (listing.badge === "Classified" || listing.isFeatured) {
+      eligible.set(listing.slug, listing);
+    }
   }
-  // Use the same enriched listing models as Browse Directory. The legacy
-  // homepage fixture omitted descriptions, exact experience, industry labels,
-  // booking state, and image positioning, so the shared redesigned card could
-  // only render a stripped-down version of itself on the homepage.
-  return (await getListings()).filter((listing) => listing.isFeatured).slice(0, 6);
+
+  // Shuffle once per load so every profile has an equal chance to lead.
+  // Switching tabs or scrolling keeps the same relative order.
+  const cards = [...eligible.values()];
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  return cards;
 }
 
 export async function getHomeCategories() {
