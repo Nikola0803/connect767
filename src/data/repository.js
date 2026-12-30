@@ -603,6 +603,17 @@ export async function matchListings(criteria) {
 
 // ---------- Homepage ----------
 
+// Refresh only the visible history entries. Never persist a paid entitlement in local history.
+export async function getRecentListingBadges(slugs) {
+  if (!isLiveApi || !slugs.length) return [];
+  const rows = await wpClient.get("/listing", {
+    slug: slugs.join(","),
+    status: "publish",
+    _fields: "id,slug,acf.tier,acf.payment_status,acf.verified",
+  }, { cache: "no-cache" });
+  return rows.map(mapListingCpt);
+}
+
 export async function getFeaturedListings() {
   if (isLiveApi) {
     const wp = await wpClient.get("/listing", { per_page: 6, featured: true, _embed: 1 }, { cache: "no-cache" });

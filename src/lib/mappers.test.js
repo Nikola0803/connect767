@@ -369,6 +369,19 @@ describe("mapListingCpt", () => {
     expect(free.badge).toBe("Free");
   });
 
+  it.each([
+    ["Classified", "paid", true],
+    ["Classified", "unpaid", false],
+    ["Classified", "refunded", false],
+    ["Classified", "n/a", false],
+    ["Free", "paid", false],
+  ])("keeps %s / %s membership separate from verification and filters", (tier, payment_status, paidClassified) => {
+    const wp = { id: 1, slug: "a", title: "A", acf: { tier, payment_status } };
+    for (const map of [mapListingCpt, mapListingDetail]) {
+      expect(map(wp)).toMatchObject({ badge: tier, paidClassified, verified: false });
+    }
+  });
+
   it("allows a Classified listing to carry an active Featured promotion", () => {
     const listing = mapListingCpt({
       id: 4,

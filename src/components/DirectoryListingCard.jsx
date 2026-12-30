@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import TierBadge from "./ui/TierBadge";
+import ListingNameBadge from "./ui/ListingNameBadge";
 import { directoryCategories } from "../data/directory";
 import { findIndustry } from "../data/industries";
 import { isRentalBookingType, normalizeRentalRateUnit } from "../lib/bookingTypes";
@@ -63,9 +64,7 @@ function ListingDetails({ listing, description, matchScore }) {
       <div className="flex items-start justify-between gap-2">
         <h3 className="flex min-w-0 flex-1 items-center gap-1.5 font-heading text-card-name font-semibold leading-tight tracking-tight text-primary-950 transition-colors group-hover:text-primary-700">
           <span className="line-clamp-2 [overflow-wrap:anywhere]">{listing.title}</span>
-          {listing.verified && (
-            <i className="ri-verified-badge-fill shrink-0 text-base text-primary-600" role="img" aria-label="Verified profile" title="Verified profile" />
-          )}
+          <ListingNameBadge listing={listing} />
         </h3>
         {matchScore !== undefined && (
           <span className="shrink-0 rounded-full bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-700">{matchScore}% Match</span>
@@ -150,14 +149,7 @@ function RecentListingIdentity({ listing }) {
           </div>
           <h3 className="mt-1 flex items-center gap-1.5 font-heading text-card-name font-semibold leading-tight tracking-[-0.02em] text-foreground-950 transition-colors group-hover:text-primary-700">
             <span className="line-clamp-1">{listing.title}</span>
-            {listing.verified && (
-              <i
-                className="ri-verified-badge-fill text-primary-600 text-base leading-none flex-shrink-0"
-                title="Verified profile"
-                aria-label="Verified profile"
-                role="img"
-              />
-            )}
+            <ListingNameBadge listing={listing} />
           </h3>
         </div>
       </div>
@@ -183,7 +175,9 @@ function Cover({ listing, view = "grid" }) {
           sizes={listView ? "(min-width: 640px) 256px, 100vw" : "(min-width: 1280px) 25vw, (min-width: 768px) 33vw, 100vw"}
         />
       </div>
-      <TierBadge tier={listing.badge} featured={listing.isFeatured} className="absolute left-3 top-3 z-20 shadow-[0_8px_22px_rgba(0,0,0,0.18)]" />
+      {String(listing.badge).trim().toLowerCase() !== "classified" && (
+        <TierBadge tier={listing.badge} featured={listing.isFeatured} className="absolute left-3 top-3 z-20 shadow-[0_8px_22px_rgba(0,0,0,0.18)]" />
+      )}
     </div>
   );
 }

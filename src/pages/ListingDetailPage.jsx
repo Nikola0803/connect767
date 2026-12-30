@@ -102,6 +102,7 @@ function ListingDetail({ slug }) {
     badge: summary.badge,
     badgeIcon: summary.badgeIcon,
     verified: summary.verified,
+    paidClassified: summary.paidClassified,
     rating: summary.rating,
     reviewCount: summary.reviews.replace(/[()]/g, ""),
     location: summary.location,
