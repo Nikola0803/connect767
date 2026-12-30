@@ -113,6 +113,7 @@ function c767_require_includes()
         'includes/class-stripe-listing-checkout.php',
         'includes/class-rest-vendor-products.php',
         'includes/class-admin-dashboard.php',
+        'includes/class-payments-dashboard.php',
         'includes/class-marketing-growth.php',
         'includes/class-marketing-strategy.php',
         'includes/class-campaign-workspace.php',
@@ -170,6 +171,7 @@ function c767_init_plugin()
     C767_Stripe_Listing_Checkout::init();
     C767_Rest_Vendor_Products::init();
     C767_Admin_Dashboard::init();
+    C767_Payments_Dashboard::init();
     C767_Marketing_Growth::init();
     C767_Marketing_Strategy::init();
     C767_Campaign_Workspace::init();

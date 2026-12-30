@@ -86,6 +86,12 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.23 =
+* Add the administrator Payments Dashboard, period filters and CSV export. Record the time of newly verified booking payments.
+
+= 2.17.22 =
+* Queue the owner's Classified benefits and blog invitation five minutes after a new listing's verified payment. Exclude upgrades and renewals.
+
 = 2.17.21 =
 * Email info@connect767.com a separate receipt for each new verified Stripe or PayPal Classified payment, including upgrades and renewals.
 * Keep the transaction reference, confirmed amount and term dates tied to the original payment when delivery is delayed.

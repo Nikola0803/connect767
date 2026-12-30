@@ -877,6 +877,10 @@ class C767_Rest_Bookings
             }
         }
 
+        // Replayed confirmations must never move an older payment into this month.
+        if ($previous_payment_status !== 'paid' && $processor_reference !== '') {
+            add_post_meta($booking_id, '_c767_booking_paid_at', time(), true);
+        }
         if ($processor_reference !== '' && get_post_meta($booking_id, 'payment_reference', true) === '') {
             add_post_meta($booking_id, 'payment_reference', sanitize_text_field($processor_reference), true);
         }

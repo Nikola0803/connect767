@@ -30,7 +30,7 @@ trait C767_Listing_Mail
             || wp_schedule_event(time() + MINUTE_IN_SECONDS, 'c767_listing_mail_minute', self::LISTING_MAIL_HOOK);
     }
 
-    private static function queue_listing_mail($event, $user_id, $post_id = 0, $tier = '', $recipient = '', $payment = '')
+    private static function queue_listing_mail($event, $user_id, $post_id = 0, $tier = '', $recipient = '', $payment = '', $due = 0)
     {
         global $wpdb;
         $job = [
@@ -42,7 +42,7 @@ trait C767_Listing_Mail
             'payment' => $payment,
         ];
         $key = self::LISTING_MAIL_PREFIX . hash('sha256', wp_json_encode($job));
-        $value = self::listing_mail_value(time(), 0, $job);
+        $value = self::listing_mail_value($due ?: time(), 0, $job);
         // Unique option_name prevents duplicate jobs even for concurrent hooks.
         $inserted = $wpdb->query($wpdb->prepare(
             "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')",
@@ -51,6 +51,10 @@ trait C767_Listing_Mail
         if ($inserted === false) {
             // Keep the original synchronous handoff if the outbox is unavailable.
             error_log('Connect767 listing mail storage unavailable for ' . $key);
+            if ($due) {
+                // Never turn a delayed welcome into an immediate payment-path send.
+                return;
+            }
             try {
                 if (self::send_listing_job($job) === false) {
                     error_log('Connect767 listing mail fallback failed for ' . $key);
@@ -58,7 +62,7 @@ trait C767_Listing_Mail
             } catch (Throwable $error) {
                 error_log('Connect767 listing mail fallback outcome unknown for ' . $key);
             }
-        } elseif ($inserted && !self::ensure_listing_mail_schedule()) {
+        } elseif ($inserted && !self::ensure_listing_mail_schedule() && !$due) {
             // Cron disabled by a scheduling filter. Claim this job only; any
             // failed handoff remains available for the next healthy sweep.
             self::claim_listing_mail($key, $value);
@@ -184,6 +188,8 @@ trait C767_Listing_Mail
             case 'submitted':
                 return in_array($post->post_status, ['pending', 'publish'], true)
                     ? self::send_listing_submission($post, $user, $job['tier'], $recipient) : null;
+            case 'classified_welcome':
+                return self::send_classified_welcome($post, $user, $job['payment']);
             case 'payment':
                 return self::send_listing_payment($post, $user, $job['tier'], $recipient);
         }

@@ -78,6 +78,16 @@ final class C767_Classified_Terms
         return $payment;
     }
 
+    public static function first_active_payment($id, $key)
+    {
+        $ledger = get_post_meta($id, self::META, true);
+        if (($ledger['active'] ?? '') !== $key || count($ledger['payments'] ?? []) !== 1) {
+            return null;
+        }
+        $payment = self::payment_for_notice($id, $key);
+        return $payment && $payment['expires'] > time() ? $payment : null;
+    }
+
     private static function save_error()
     {
         return new WP_Error('c767_classified_term_save_failed', 'The Classified term could not be saved. Retry confirmation or contact support.', ['status' => 500]);
