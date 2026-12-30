@@ -1,3 +1,4 @@
+import ListingNameBadge from "./ui/ListingNameBadge";
 import { useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import StarRating from "./ui/StarRating";
@@ -342,14 +343,7 @@ export default function ListingProfile({ data, isPreview = false }) {
               <div className="@container min-w-0 flex-1">
                 <h1 className={`${profileHeading} font-semibold has-[i]:pr-[1em]`}>
                   <span className="wrap-anywhere">{data.title}</span>
-                  {data.verified && (
-                    <i
-                      className="ri-verified-badge-fill -mr-[1.25em] ml-[0.25em] inline-block align-[-0.06em] text-[0.75em] text-primary-600"
-                      title="Verified business"
-                      aria-label="Verified business"
-                      role="img"
-                    />
-                  )}
+                  <ListingNameBadge listing={data} profile />
                 </h1>
               </div>
               <div role="group" aria-label="Profile actions" className="profile-actions contents">

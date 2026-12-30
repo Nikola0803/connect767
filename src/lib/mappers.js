@@ -504,6 +504,8 @@ export function mapListingCpt(wp) {
     isFeatured,
     featuredUntil: acf.featured_until || "",
     verified: isTruthyMeta(acf.verified),
+    // The CMS downgrades expired plans in public responses. Keep identity verification independent.
+    paidClassified: listingTier === "Classified" && acf.payment_status === "paid",
     // Backed by the CMS's `booking_enabled` meta (class-meta-fields.php) and
     // class-rest-bookings.php, both of which already existed — the frontend
     // simply never read or wrote it, so the owner had no way to turn bookings

@@ -62,7 +62,7 @@ describe("directory preview actions", () => {
 });
 
 describe("directory card details", () => {
-  it("shows only Classified when the tier also includes featured placement", () => {
+  it("keeps Classified covers clear even with featured placement", () => {
     render(
       <MemoryRouter>
         <DirectoryListingCard
@@ -71,7 +71,8 @@ describe("directory card details", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Classified")).toBeInTheDocument();
+    expect(screen.queryByText("Classified")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Classified/)).toBeNull();
     expect(screen.queryByText("Featured")).not.toBeInTheDocument();
   });
 
@@ -346,14 +347,20 @@ describe("directory card details", () => {
     expect(screen.getByRole("img", { name: /Connect767 default cover/ })).toBeVisible();
   });
 
-  it("keeps promoted listing badges in front of the cover photo", () => {
+  it.each(["grid", "list", "recent"])("shows one membership check beside the %s name", (view) => {
     render(
       <MemoryRouter>
-        <DirectoryListingCard listing={{ ...listing, badge: "Classified" }} />
+        <DirectoryListingCard
+          listing={{ ...listing, badge: "Classified", paidClassified: true, verified: view === "list" }}
+          view={view}
+          compactRecent={view === "recent"}
+        />
       </MemoryRouter>,
     );
-
-    expect(screen.getByText("Classified").parentElement).toHaveClass("z-20");
+    const badge = screen.getByRole("img", { name: /Active Classified membership/ });
+    expect(badge.parentElement).toHaveTextContent(listing.title);
+    expect(screen.queryByText("Classified")).toBeNull();
+    expect(document.querySelectorAll(".ri-verified-badge-fill")).toHaveLength(1);
   });
 
   it.each(["Free", "Classified"])(

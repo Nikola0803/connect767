@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getRecentListingBadges } from "../data/repository";
 import { Link } from "react-router-dom";
 import { DIRECTORY_COVER_FRAME } from "../lib/imagePosition";
 import { getRecentlyViewed } from "../lib/recentlyViewed";
@@ -17,6 +18,18 @@ export default function RecentlyViewed() {
     };
   }, []);
 
+  const [badges, setBadges] = useState([]);
+  useEffect(() => {
+    let current = true;
+    const slugs = items.filter((item) => item.type === "listing").map((item) => item.slug);
+    getRecentListingBadges(slugs).then((rows) => {
+      if (current) setBadges(rows.map(({ slug, verified, paidClassified }) => ({ slug, verified, paidClassified })));
+    }).catch(() => {
+      if (current) setBadges([]);
+    });
+    return () => { current = false; };
+  }, [items]);
+
   if (items.length === 0) return null;
 
   return (
@@ -33,7 +46,7 @@ export default function RecentlyViewed() {
           {items.map((item) => item.type === "listing" ? (
             <DirectoryListingCard
               key={`${item.type}:${item.slug}`}
-              listing={item}
+              listing={{ ...item, ...badges.find((row) => row.slug === item.slug) }}
               className="h-full"
               compactRecent
             />
