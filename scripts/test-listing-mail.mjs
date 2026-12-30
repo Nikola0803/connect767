@@ -34,6 +34,24 @@ function expect_mail($condition, $name) {
     if (!$condition) { throw new Exception('FAIL ' . $name); }
     echo "PASS $name\\n";
 }
+$branded = C767_Notifications::branded_email_html('Hello', 'Test');
+expect_mail(substr_count($branded, 'connect767-favicon.png') === 2, 'Logo in both header and footer');
+expect_mail(C767_Notifications::branded_email_html($branded) === $branded, 'No duplicated branding');
+$stock = new ReflectionMethod(C767_Notifications::class, 'default_profile_reminder_template');
+$key = new ReflectionMethod(C767_Notifications::class, 'profile_reminder_template_option');
+$render = new ReflectionMethod(C767_Notifications::class, 'profile_reminder_email');
+foreach ([1, 2] as $stage) {
+    $option = $key->invoke(null, $stage);
+    $user_fixture = (object) ['display_name' => 'Tester'];
+    $old = $stock->invoke(null, $stage, false);
+    $old['subject'] = 'Original subject';
+    update_option($option, $old);
+    [$subject, $html] = $render->invoke(null, $user_fixture, $stage, 'https://fixture.test/listing');
+    expect_mail($subject === $old['subject'] && substr_count($html, 'connect767-favicon.png') === 2, "Stock reminder $stage logos");
+    update_option($option, ['html' => '<p>Custom</p>']);
+    expect_mail($render->invoke(null, $user_fixture, $stage, 'https://fixture.test/listing')[1] === '<p>Custom</p>', "Custom reminder $stage unchanged");
+    delete_option($option);
+}
 function jobs() {
     global $wpdb;
     return $wpdb->get_results($wpdb->prepare(
@@ -260,5 +278,5 @@ foreach (['retired','unpaid','transfer','upgrade','renewal'] as $case) {
 ` });
 console.log(response.text);
 assert.equal(response.exitCode, 0, response.errors);
-assert.equal(response.text.match(/^PASS /gm)?.length, 35);
+assert.equal(response.text.match(/^PASS /gm)?.length, 41);
 process.exit(0);
