@@ -256,6 +256,7 @@ foreach (['stripe','paypal'] as $provider) {
     expect_mail(count($mail) === 1 && $mail[0]['to'] === 'owner@fixture.test'
         && $mail[0]['subject'] === 'Your Connect767 Classified benefits — Clay & Co'
         && strpos($mail[0]['message'], 'Welcome to Classified, Maya') !== false
+        && substr_count($mail[0]['message'], 'Early access to Shop sales and new features') === 1
         && strpos($mail[0]['message'], 'describing what your company does') !== false
         && in_array('Reply-To: info@connect767.com', $mail[0]['headers'], true),
         "$provider sends the reviewed email once to the owner");

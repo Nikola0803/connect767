@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.25 =
+* Include early access to Shop sales and new features in the Classified benefits email.
+
 = 2.17.24 =
 * Add the Connect767 logo to shared HTML signatures and stock profile reminder headers. Preserve custom reminders.
 

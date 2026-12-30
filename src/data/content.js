@@ -66,7 +66,7 @@ export const steps = [
     num: "03",
     icon: "ri-megaphone-line",
     title: "Publish",
-    text: "Own a business? Post a free listing in minutes, or upgrade to Classified for the spotlight.",
+    text: "Own a business? List for free or choose Classified for added visibility and early access to Shop sales and new features.",
   },
   {
     num: "04",
