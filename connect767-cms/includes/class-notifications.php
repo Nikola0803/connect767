@@ -163,6 +163,7 @@ class C767_Notifications
         $footer_reason = trim((string) ($args['footer_reason'] ?? ''));
         $footer_html = wp_kses_post((string) ($args['footer_html'] ?? ''));
         $website_url = esc_url(self::frontend_url('/'));
+        $logo_url = esc_url($args['logo_url'] ?? self::frontend_url('/connect767-favicon.png'));
         return '</div></td></tr><tr>'
             . '<td class="c767-email-stripe" align="right" bgcolor="#f8f5ef" style="padding-right:38px;border-right:1px solid #e3dccf;border-left:1px solid #e3dccf;">'
             . '<table role="presentation" aria-hidden="true" width="132" cellspacing="0" cellpadding="0" border="0"><tr>'
@@ -171,6 +172,7 @@ class C767_Notifications
             . '<td width="44" height="4" bgcolor="#f77b5a" style="height:4px;font-size:0;line-height:0;background-image:linear-gradient(to right,#a7b88a,#f77b5a);">&nbsp;</td>'
             . '</tr></table></td></tr><tr>'
             . '<td class="c767-email-footer" align="center" style="padding:26px 24px 0;font-size:12px;line-height:1.6;color:#5d675f;">'
+            . ($logo_url !== '' ? '<img src="' . $logo_url . '" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;margin:0 auto 6px;" />' : '')
             . '<p style="margin:0 0 7px;color:#28503d;font-family:Georgia,serif;font-size:17px;font-weight:700;">Connect767</p>'
             . ($footer_reason !== '' ? '<p style="margin:0 0 6px;">' . esc_html($footer_reason) . '</p>' : '')
             . ($footer_html !== '' ? '<div style="margin:0 0 6px;">' . $footer_html . '</div>' : '')
@@ -540,7 +542,7 @@ class C767_Notifications
         return 'c767_profile_reminder_template_' . ((int) $stage === 2 ? 2 : 1);
     }
 
-    private static function default_profile_reminder_template($stage)
+    private static function default_profile_reminder_template($stage, $include_header_logo = true)
     {
         $is_follow_up = (int) $stage === 2;
         $subject = $is_follow_up
@@ -555,6 +557,7 @@ class C767_Notifications
 
         $html = '<div data-c767-email="1" style="margin:0;padding:32px 16px;background:#f8f5ef;font-family:Arial,sans-serif;color:#172019;">'
             . '<div style="max-width:620px;margin:0 auto;padding:36px;border:1px solid #e4ded2;border-radius:18px;background:#fffdf9;">'
+            . ($include_header_logo ? '<img src="{{favicon_url}}" alt="" width="42" height="42" style="display:block;width:42px;height:42px;border:0;margin:0 0 12px;" />' : '')
             . '<p style="margin:0 0 20px;color:#006a46;font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;">Connect767 Directory</p>'
             . '<h1 style="margin:0 0 18px;font-family:Georgia,serif;font-size:30px;line-height:1.2;color:#111a14;">{{greeting}}</h1>'
             . '<p style="margin:0 0 16px;font-size:16px;line-height:1.7;">' . esc_html($intro) . '</p>'
@@ -586,6 +589,11 @@ class C767_Notifications
         if (!is_array($saved)) {
             add_option(self::profile_reminder_template_option($stage), $default, '', false);
             return $default;
+        }
+
+        // Upgrade only the original stock HTML at render time. Keep custom copy and subjects intact.
+        if (($saved['html'] ?? '') === self::default_profile_reminder_template($stage, false)['html']) {
+            $saved['html'] = $default['html'];
         }
 
         return [

@@ -86,6 +86,9 @@ regular posts.
 
 == Changelog ==
 
+= 2.17.24 =
+* Add the Connect767 logo to shared HTML signatures and stock profile reminder headers. Preserve custom reminders.
+
 = 2.17.23 =
 * Add the administrator Payments Dashboard, period filters and CSV export. Record the time of newly verified booking payments.
 
