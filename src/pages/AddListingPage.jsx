@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import {
@@ -885,9 +885,13 @@ function ListingEditor({ editSlug, searchParams, setSearchParams, auth, quickEdi
   const lock = useDraftEditorLock(draftOwner, !isEditing && !previewStep && !submitted && !pendingPayment ? activeDraftId : "");
   const draftSyncEnabled = Boolean(lock === "active" && draftStarted && !isEditing && !previewStep && !loadingLocalDraft &&
     !draftOwnerChanged && !localDraftError && !pendingPayment && !submitted);
+  const normalizeDraftStep = useCallback((values, requestedStep) =>
+    listingDraftProgress(values, requestedStep, coverPhotoError, meetingMaximumError).step,
+  [coverPhotoError, meetingMaximumError]);
   const sync = useListingDraftSync({
     owner: draftOwner, localId: activeDraftId, enabled: draftSyncEnabled,
     form, step: progress.step, progress, setForm, normalize: normalizeListingLocationFields,
+    defaults: initialForm, setStep, normalizeStep: normalizeDraftStep,
     busy, finished: draftFinished,
   });
   const { restore, isActive } = sync;

@@ -12,6 +12,7 @@ import {
   draftGallery,
   isListingDraftId,
   reconcileListingDraft,
+  reconcileListingDraftStep,
   removeListingAccountRecovery,
   removeListingDraft,
   saveListingDraft,
@@ -46,6 +47,7 @@ function acknowledged(remote) {
     savedListingId: remote.id,
     revision: remote.revision,
     baseForm: remote.form,
+    baseStep: remote.step,
     clientDraftId: remote.clientDraftId,
     writeAttempted: true,
   };
@@ -103,7 +105,7 @@ export function useDraftEditorLock(owner, id) {
 // One instance belongs to one keyed editor only. Queuing is for local ordering.
 // WordPress owns both the canonical ID and the revision comparison.
 export function useListingDraftSync({
-  owner, localId, enabled, form, step, progress, setForm, normalize, busy, finished,
+  owner, localId, enabled, form, step, progress, setForm, normalize, defaults, setStep, normalizeStep, busy, finished,
 }) {
   const [device, setDevice] = useState("saving");
   const [account, setAccount] = useState("");
@@ -203,8 +205,9 @@ export function useListingDraftSync({
       throw invalid();
     }
     const local = latest.current.form;
-    const clean = session.syncedForm === local && !pendingPhotos(local, session.meta.baseForm);
-    const result = reconcileListingDraft(clean ? local : session.meta.baseForm || null, local, remote.form, choices);
+    const clean = session.syncedForm === local && session.syncedStep === latest.current.step
+      && !pendingPhotos(local, session.meta.baseForm);
+    const result = reconcileListingDraft(clean ? local : session.meta.baseForm || null, local, remote.form, choices, defaults);
     if (result.conflicts.length) {
       session.conflict = remote;
       setConflict({ remote, keys: result.conflicts });
@@ -212,6 +215,10 @@ export function useListingDraftSync({
       void persist("conflict");
       return;
     }
+    const merged = normalize(result.form);
+    const nextStep = normalizeStep(merged, reconcileListingDraftStep(
+      clean ? latest.current.step : session.meta.baseStep, latest.current.step, remote.step,
+    ));
     session.conflict = null;
     session.upload = null;
     session.meta = acknowledged(remote);
@@ -219,14 +226,14 @@ export function useListingDraftSync({
     session.retries = 0;
     session.blocked = false;
     setConflict(null);
-    const merged = normalize(result.form);
     if (clean) {
       session.syncedForm = merged;
-      session.syncedStep = latest.current.step;
+      session.syncedStep = nextStep;
     }
     setAccount(clean ? "saved" : "merged");
     setForm(merged);
-  }, [isActive, normalize, persist, session, setForm]);
+    setStep(nextStep);
+  }, [defaults, isActive, normalize, normalizeStep, persist, session, setForm, setStep]);
 
   const captureConflict = useCallback((error) => {
     if (!isActive() || error?.status !== 409) return false;

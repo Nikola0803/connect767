@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getListingDraft,
   reconcileListingDraft,
+  reconcileListingDraftStep,
   mergeListingDrafts,
   restoreListingDraftForm,
   getListingDrafts,
@@ -146,6 +147,41 @@ describe("mobile-safe listing persistence", () => {
     expect(resolved.form).toMatchObject({ photoPreview: "https://a/new", website: "" });
     expect(resolved.conflicts).toEqual([]);
     expect(reconcileListingDraft(null, local, remote).conflicts).toContain("businessName");
+  });
+  it("honors an account choice for missing legacy fields without writing invalid wizard defaults", () => {
+    const local = {
+      businessName: "Studio", website: "https://old.example.test",
+      logoPosition: "top", logoZoom: 2, coverFit: "contain",
+      bookingEnabled: true, bookingDurationMinutes: "60", bookingRateRules: [{ label: "Local" }],
+      bookingMeetingUrl: "private local detail",
+    };
+    const remote = { businessName: "Studio" };
+    const defaults = { logoPosition: "center", logoZoom: 1, coverFit: "smart", bookingDurationMinutes: "30" };
+    const unresolved = reconcileListingDraft(null, local, remote, {}, defaults);
+    expect(unresolved.conflicts.sort()).toEqual(["bookingEnabled", "media", "website"]);
+    expect(unresolved.form).toEqual(local);
+    const resolved = reconcileListingDraft(null, local, remote, {
+      website: "remote", media: "remote", bookingEnabled: "remote",
+    }, defaults);
+    expect(resolved.conflicts).toEqual([]);
+    expect(resolved.form).toMatchObject({
+      website: "", logoPosition: "center", logoZoom: 1, coverFit: "smart",
+      bookingEnabled: false, bookingDurationMinutes: "30", bookingRateRules: [],
+      bookingMeetingUrl: "private local detail",
+    });
+    expect(reconcileListingDraft(null, local, remote, { website: "local", bookingEnabled: "local", media: "local" }, defaults).form).toEqual(local);
+  });
+  it("reconciles wizard navigation independently of the saved form", () => {
+    expect(reconcileListingDraftStep(2, 2, 3)).toBe(3);
+    expect(reconcileListingDraftStep(3, 2, 3)).toBe(2);
+    expect(reconcileListingDraftStep(2, 3, 4)).toBe(4);
+    expect(reconcileListingDraftStep(3, 2, 4)).toBe(4);
+    expect(reconcileListingDraftStep(undefined, 2, 3)).toBe(3);
+    expect(reconcileListingDraftStep(2, 3, 7)).toBe(3);
+  });
+  it("preserves the last acknowledged step separately from current progress on reload", async () => {
+    await saveListingDraft("1", draftId, { businessName: "Studio" }, { step: 3, baseStep: 2, revision: 5 });
+    expect((await getListingDraft("1", draftId)).progress).toMatchObject({ step: 3, baseStep: 2, revision: 5 });
   });
   it("deduplicates by canonical key or numeric ID, never title, and prefers payment over stale recovery", () => {
     const local = { id: draftId, title: "Same", syncStatus: "pending" };
