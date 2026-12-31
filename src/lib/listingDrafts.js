@@ -53,7 +53,7 @@ function comparable(form, keys) {
 
 // Never promote an unbased local snapshot to a newer revision. Treat interdependent
 // fields as a unit, including every reference and transformation for the photos.
-export function reconcileListingDraft(base, local, remote, choices = {}) {
+export function reconcileListingDraft(base, local, remote, choices = {}, defaults = {}) {
   const form = { ...local };
   const conflicts = [];
   const groups = { location: ["location", "locationArea", "locationCountry"], media: mediaFields, bookingEnabled: allowed.filter((k) => k.startsWith("booking")) };
@@ -75,7 +75,15 @@ export function reconcileListingDraft(base, local, remote, choices = {}) {
       else if (field.endsWith("Files") || field === "galleryPreviews") form[field] = [];
       else if (field.endsWith("File")) form[field] = null;
       else if (field === "galleryAltByUrl") form[field] = {};
-      else if (Object.hasOwn(base || {}, field)) form[field] = field === "bookingRateRules" ? [] : "";
+      // An omitted account field represents its default, not the value in
+      // the local snapshot. In particular, honor an explicit account choice
+      // even for migrated drafts without a common base. Use wizard defaults
+      // for typed fields (e.g. zoom, cover fit and booking duration).
+      else if (Object.hasOwn(local, field) || Object.hasOwn(base || {}, field)) {
+        form[field] = Object.hasOwn(defaults, field) ? defaults[field]
+          : field === "bookingRateRules" ? []
+          : typeof local[field] === "boolean" ? false : "";
+      }
     }
     if (key === "location" && !Object.hasOwn(remote, "locationArea") && !Object.hasOwn(remote, "locationCountry")) {
       delete form.locationArea;
@@ -83,6 +91,18 @@ export function reconcileListingDraft(base, local, remote, choices = {}) {
     }
   }
   return { form, conflicts };
+}
+
+// Navigation is not a listing field. Preserve an independent local step
+// change, prefer the account when the local step is unchanged/unknown, and
+// choose the furthest reached step when both editors navigated independently.
+// The wizard must still clamp the result to its actual completed fields.
+export function reconcileListingDraftStep(base, local, remote) {
+  const valid = (step) => Number.isInteger(step) && step >= 1 && step <= 4;
+  if (!valid(remote)) return valid(local) ? local : 1;
+  if (!valid(base) || !valid(local) || local === base) return remote;
+  if (remote === base) return local;
+  return Math.max(local, remote);
 }
 
 let database;
@@ -160,7 +180,7 @@ function serializableDraftValues(form) {
 
 function safeProgress(progress = {}) {
   const result = pick(progress, ["step", "completed", "total", "savedListingId", "revision", "operationId",
-    "clientDraftId", "submittedContactId", "legacyAttempted", "syncStatus", "photosPending", "writeAttempted"]);
+    "clientDraftId", "submittedContactId", "legacyAttempted", "syncStatus", "photosPending", "writeAttempted", "baseStep"]);
   if (Array.isArray(progress.remaining)) result.remaining = progress.remaining.filter((v) => typeof v === "string");
   if (progress.baseForm) result.baseForm = serializableDraftValues(progress.baseForm);
   return result;
