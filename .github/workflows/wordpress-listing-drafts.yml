@@ -1,0 +1,48 @@
+name: WordPress listing draft integration
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-wordpress-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: tests/wordpress-playground/package-lock.json
+      - name: Prepare pinned WordPress Playground lab
+        id: lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          lab="$RUNNER_TEMP/connect767-wordpress-lab"
+          mkdir -p "$lab"
+          cp tests/wordpress-playground/package.json tests/wordpress-playground/package-lock.json "$lab/"
+          npm ci --prefix "$lab" --ignore-scripts --no-audit --no-fund
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://wordpress.org/wordpress-7.1.5.zip -o "$lab/wordpress.zip"
+          echo "cd44160a3fcce179fe170331132fcfc05e84e2f9284e2aad38df2aea6edaeab1  $lab/wordpress.zip" | sha256sum --check --strict
+          echo "C767_PLAYGROUND_DIR=$lab" >> "$GITHUB_ENV"
+      - name: PHP syntax check
+        run: node scripts/test-draft-sync.mjs --lint
+      - name: REST, concurrency and registration integration
+        if: ${{ !cancelled() && steps.lab.outcome == 'success' }}
+        run: node scripts/test-draft-sync.mjs
+      - name: Private media and rollback integration
+        if: ${{ !cancelled() && steps.lab.outcome == 'success' }}
+        run: timeout 300 node scripts/test-listing-draft-media.mjs
+      - name: Checkout idempotency integration
+        if: ${{ !cancelled() && steps.lab.outcome == 'success' }}
+        run: timeout 300 node scripts/test-listing-checkout-idempotency.mjs

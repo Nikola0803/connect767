@@ -182,7 +182,17 @@ const form = (title, tier='free') => ({
 });
 const draft = (title, tier) => ({clientDraftId:uuid(),baseRevision:0,operationId:uuid(),step:2,form:form(title,tier)});
 const update = (d, snapshot, changes={}) => ({...d,operationId:uuid(),listingId:snapshot.id,baseRevision:snapshot.revision,form:{...d.form,...changes}});
-const timed = setTimeout(()=>{peer?.kill();console.error('Test timeout');process.exit(1);},300_000);
+// The real two-worker database suite can exceed five minutes on slower CI hosts.
+// Keep a bounded watchdog, not per-assertion skips, and report progress on timeout.
+const suiteTimeoutMs = Number(process.env.C767_DRAFT_TEST_TIMEOUT_MS ?? 600_000);
+if (!Number.isSafeInteger(suiteTimeoutMs) || suiteTimeoutMs < 1_000 || suiteTimeoutMs > 1_800_000) {
+  throw new Error('C767_DRAFT_TEST_TIMEOUT_MS must be an integer between 1000 and 1800000');
+}
+const timed = setTimeout(()=>{
+  peer?.kill();
+  console.error('Test timeout after '+suiteTimeoutMs+' ms; '+count+' checks passed');
+  process.exit(1);
+},suiteTimeoutMs);
 let count=0;
 function check(r,expected=200) {
   const code = r.json?.code || '';

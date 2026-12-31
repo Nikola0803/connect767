@@ -439,6 +439,35 @@ test("reconnection after browser restart reconciles a newer server edit with ind
   }
 });
 
+test("a synchronized editor follows a newer account step without saving its stale navigation", async ({ page }) => {
+  let writes = 0;
+  let server = {
+    id: 316, status: "draft", stage: "details", revision: 8, step: 2, clientDraftId: "a".repeat(32),
+    form: {
+      businessName: "Roseau Catering", description: "We cater community events. We offer menus for all group sizes.",
+      category: "catering", tier: "free", email: owner.email, location: "Roseau, Dominica",
+      locationArea: "Roseau", locationCountry: "Dominica", yearsExperience: "3", priceTier: "$",
+    },
+  };
+  await signInFixture(page, {
+    "POST /connect767/v1/listings/316/resume": () => server,
+    "POST /connect767/v1/listings/draft": (request) => {
+      writes++;
+      const snapshot = request.postDataJSON();
+      server = acceptedDraft({ ...snapshot, form: { ...server.form, ...snapshot.form } });
+      return server;
+    },
+  });
+  await openRoute(page, mockCmsUrl + "/listings/submit?savedDraft=316", /Tell us about your listing/i);
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  server = { ...server, revision: 9, step: 3 };
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("heading", { name: "Help customers connect" })).toBeVisible();
+  await expect(page.getByText(/Draft successfully synchronized/)).toBeVisible();
+  await expect.poll(() => server.step).toBe(3);
+  expect(writes).toBe(0);
+});
+
 test("a delayed acknowledgement cannot mark newer edits as saved or overwrite them", async ({ page }) => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
