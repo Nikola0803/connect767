@@ -4,12 +4,17 @@ test("Trending Listings aligns cards and profile actions with different amounts 
   const business = { type: "business", canFollow: true };
   await mockCms(page, {
     "GET /wp/v2/listing": [
-      { id: 41, slug: "island-it", title: { rendered: "Island IT" }, acf: { category_slug: "it-support", years_experience: "4" } },
+      {
+        id: 41, slug: "island-it", title: { rendered: "Island IT" },
+        acf: { tier: "Classified", payment_status: "paid", category_slug: "it-support", years_experience: "4" },
+      },
       {
         id: 42,
         slug: "island-tours",
         title: { rendered: "Island Hiking and Rainforest Tours" },
         acf: {
+          tier: "Free",
+          featured: true,
           description: "Discover waterfalls, hot springs and coastal trails with a local guide.",
           booking_enabled: true,
           booking_duration_minutes: 30,
@@ -47,4 +52,29 @@ test("Trending Listings aligns cards and profile actions with different amounts 
   })));
   expect(Math.abs(first.height - second.height)).toBeLessThanOrEqual(1);
   expect(Math.abs(first.actionTop - second.actionTop)).toBeLessThanOrEqual(1);
+});
+
+test("Trending Listings filters eligible profiles and shows newest Classified first", async ({ page }) => {
+  const paid = { tier: "Classified", payment_status: "paid", featured: false };
+  await mockCms(page, {
+    "GET /wp/v2/listing": [
+      { id: 51, slug: "promoted", title: { rendered: "Promoted" }, date_gmt: "2026-12-03T12:00:00", acf: { tier: "Free", featured: true } },
+      { id: 52, slug: "older", title: { rendered: "Older" }, date_gmt: "2026-12-01T12:00:00", acf: paid },
+      { id: 53, slug: "regular", title: { rendered: "Regular" }, acf: { tier: "Free" } },
+      { id: 50, slug: "newer", title: { rendered: "Newer" }, date_gmt: "2026-12-02T12:00:00", acf: paid },
+    ],
+    "GET /connect767/v1/network/status": { profiles: {} },
+  });
+  const main = await openRoute(page, mockCmsUrl, "Trending Listings");
+  const section = main.locator("section").filter({ has: page.getByRole("heading", { name: "Trending Listings" }) });
+  const titles = section.locator("[data-carousel-card] h3");
+  await expect(titles).toHaveText(["Newer", "Older", "Promoted"]);
+  for (const [tab, expected] of [
+    ["Classified", ["Newer", "Older"]],
+    ["Free", ["Promoted"]],
+    ["All", ["Newer", "Older", "Promoted"]],
+  ]) {
+    await section.getByRole("button", { name: tab, exact: true }).click();
+    await expect(titles).toHaveText(expected);
+  }
 });
